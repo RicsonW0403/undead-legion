@@ -1,0 +1,341 @@
+// The Undead Legion rules shared by the server, the page and the tools: the V5.9-R2 tables as one rules
+// object, the stage multipliers, weighted picks, the rule checks and a seeded random source.
+// All units are integers (design "Units"): probabilities in bp out of 10,000, pays and multipliers in
+// hundredths of the bet, HP and attack in points, money in cents. This module imports nothing at runtime,
+// so the page can load it in a browser.
+
+export const BP = 10_000
+
+export type Label = 'opening' | 'featureTier' | 'soldierType' | 'soldierLevel' | 'hpMult' | 'atkMult'
+  | 'protected' | 'tier' | 'config' | 'crit' | 'heal' | 'healAmount' | 'gold' | 'goldMult' | 'featureChest' | 'reel'
+/** A uniform integer in [0, n). */
+export type Draw = (n: number, label: Label) => number
+/** `weight` is in bp. */
+export interface Weighted { value: number; weight: number }
+/** `tier` 1..5; `pay` in hundredths of the bet. */
+export interface Monster { tier: number; hp: number; pay: number }
+export interface Rules {
+  maxWin: number
+  betSteps: number[]
+  /** soldier[type 0..2][level-1], feature[tier-1], blank; bp. */
+  opening: { soldier: number[][]; feature: number[]; blank: number }
+  /** Index = type: 0 Footman, 1 Armoured, 2 Death Knight. */
+  soldiers: { hp: number; atk: number[] }[]
+  featureSoldiers: { type: number[]; level: number[]; mults: Weighted[] }
+  featureTierFromChest: number[]
+  critBp: number
+  protectedKills: { normal: number; feature: number }
+  stageLength: { normal: number; feature: number }
+  /** Stages 1..5 by tiers 1..5. */
+  stageWeights: number[][]
+  /** Per-stage growth from stage 6, in hundredths. */
+  growth: number
+  /** 25 each, tier-major, in table order. */
+  monsters: { normal: Monster[]; feature: Monster[] }
+  chests: { healBp: number; heal: Weighted[]; goldBp: number; gold: Weighted[]; featureBp: number }
+}
+
+export const RULES: Rules = {
+  maxWin: 1_000_000,
+  betSteps: [100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500],
+  opening: {
+    soldier: [
+      [1220, 645, 48],
+      [645, 342, 25],
+      [48, 25, 2],
+    ],
+    feature: [15, 10, 4],
+    blank: 6971,
+  },
+  soldiers: [
+    {
+      hp: 100,
+      atk: [50, 140, 250],
+    },
+    {
+      hp: 200,
+      atk: [120, 220, 300],
+    },
+    {
+      hp: 300,
+      atk: [160, 250, 390],
+    },
+  ],
+  featureSoldiers: {
+    type: [6000, 3000, 1000],
+    level: [6000, 3000, 1000],
+    mults: [
+      { value: 200, weight: 6000 },
+      { value: 400, weight: 2500 },
+      { value: 600, weight: 1000 },
+      { value: 800, weight: 500 },
+    ],
+  },
+  featureTierFromChest: [5000, 3500, 1500],
+  critBp: 500,
+  protectedKills: { normal: 1, feature: 5 },
+  stageLength: { normal: 3, feature: 5 },
+  stageWeights: [
+    [2000, 2000, 2000, 2000, 2000],
+    [1887, 2453, 1887, 1887, 1886],
+    [1887, 1887, 2453, 1887, 1886],
+    [1887, 1887, 1887, 2453, 1886],
+    [1887, 1887, 1887, 1887, 2452],
+  ],
+  growth: 130,
+  monsters: {
+    normal: [
+      { tier: 1, hp: 50, pay: 43 },
+      { tier: 1, hp: 75, pay: 64 },
+      { tier: 1, hp: 125, pay: 107 },
+      { tier: 1, hp: 130, pay: 111 },
+      { tier: 1, hp: 150, pay: 128 },
+      { tier: 2, hp: 180, pay: 95 },
+      { tier: 2, hp: 200, pay: 105 },
+      { tier: 2, hp: 210, pay: 110 },
+      { tier: 2, hp: 225, pay: 118 },
+      { tier: 2, hp: 230, pay: 121 },
+      { tier: 3, hp: 300, pay: 172 },
+      { tier: 3, hp: 320, pay: 183 },
+      { tier: 3, hp: 345, pay: 198 },
+      { tier: 3, hp: 360, pay: 206 },
+      { tier: 3, hp: 385, pay: 221 },
+      { tier: 4, hp: 400, pay: 328 },
+      { tier: 4, hp: 425, pay: 348 },
+      { tier: 4, hp: 450, pay: 369 },
+      { tier: 4, hp: 475, pay: 389 },
+      { tier: 4, hp: 500, pay: 410 },
+      { tier: 5, hp: 520, pay: 573 },
+      { tier: 5, hp: 545, pay: 601 },
+      { tier: 5, hp: 570, pay: 628 },
+      { tier: 5, hp: 590, pay: 650 },
+      { tier: 5, hp: 615, pay: 678 },
+    ],
+    feature: [
+      { tier: 1, hp: 75, pay: 64 },
+      { tier: 1, hp: 113, pay: 96 },
+      { tier: 1, hp: 188, pay: 160 },
+      { tier: 1, hp: 195, pay: 167 },
+      { tier: 1, hp: 225, pay: 192 },
+      { tier: 2, hp: 270, pay: 142 },
+      { tier: 2, hp: 300, pay: 157 },
+      { tier: 2, hp: 315, pay: 165 },
+      { tier: 2, hp: 338, pay: 177 },
+      { tier: 2, hp: 345, pay: 181 },
+      { tier: 3, hp: 450, pay: 258 },
+      { tier: 3, hp: 480, pay: 275 },
+      { tier: 3, hp: 518, pay: 297 },
+      { tier: 3, hp: 540, pay: 310 },
+      { tier: 3, hp: 578, pay: 331 },
+      { tier: 4, hp: 600, pay: 491 },
+      { tier: 4, hp: 638, pay: 522 },
+      { tier: 4, hp: 675, pay: 553 },
+      { tier: 4, hp: 713, pay: 584 },
+      { tier: 4, hp: 750, pay: 614 },
+      { tier: 5, hp: 780, pay: 860 },
+      { tier: 5, hp: 818, pay: 901 },
+      { tier: 5, hp: 855, pay: 943 },
+      { tier: 5, hp: 885, pay: 976 },
+      { tier: 5, hp: 923, pay: 1017 },
+    ],
+  },
+  chests: {
+    healBp: 2000,
+    heal: [
+      { value: 50, weight: 5000 },
+      { value: 80, weight: 2800 },
+      { value: 120, weight: 1200 },
+      { value: 200, weight: 700 },
+      { value: 350, weight: 300 },
+    ],
+    goldBp: 2000,
+    gold: [
+      { value: 200, weight: 5250 },
+      { value: 300, weight: 3050 },
+      { value: 500, weight: 1450 },
+      { value: 1000, weight: 175 },
+      { value: 2000, weight: 75 },
+    ],
+    featureBp: 29,
+  },
+}
+
+const MAX_TOTAL = 2 ** 48
+const MAX_WIN_LIMIT = 10_000_000
+const MAX_PAYOUT_CENTS = 10 ** 12
+
+/** round(num / den) with halves rounding up, for non-negative integers. */
+export function roundHalfUp(num: bigint, den: bigint): number {
+  return Number((2n * num + den) / (2n * den))
+}
+
+/** floor(kills / length) + 1. */
+export function stageOf(kills: number, length: number): number {
+  return Math.floor(kills / length) + 1
+}
+
+const multCache = new Map<number, number[]>()
+
+/** 100 for stage <= 5; from stage 6, roundHalfUp(growth^k / 100^(k-1)) with k = stage - 5, from the exact power. */
+export function stageMult(rules: Rules, stage: number): number {
+  if (stage <= 5) return 100
+  let cache = multCache.get(rules.growth)
+  if (!cache) multCache.set(rules.growth, cache = [])
+  const k = stage - 5
+  let m = cache[k]
+  if (m === undefined) {
+    m = roundHalfUp(BigInt(rules.growth) ** BigInt(k), 100n ** BigInt(k - 1))
+    cache[k] = m
+  }
+  return m
+}
+
+/** The stage's tier weights in bp: its row for stages 1..5, then 2000 each. Always a fresh array. */
+export function tierWeights(rules: Rules, stage: number): number[] {
+  return stage <= 5 ? rules.stageWeights[stage - 1].slice() : [2000, 2000, 2000, 2000, 2000]
+}
+
+/** A monster of the world's table with HP and pay scaled by the stage multiplier, rounded half up. */
+export function scaledMonster(rules: Rules, world: 'normal' | 'feature', index: number, stage: number): Monster {
+  const base = rules.monsters[world][index]
+  const m = BigInt(stageMult(rules, stage))
+  return { tier: base.tier, hp: roundHalfUp(BigInt(base.hp) * m, 100n), pay: roundHalfUp(BigInt(base.pay) * m, 100n) }
+}
+
+/** The index whose cumulative range holds `r`, for `r` in [0, sum of weights). */
+export function pickWeighted(weights: number[], r: number): number {
+  let upTo = 0
+  for (let i = 0; i < weights.length; i++) {
+    upTo += weights[i]
+    if (r < upTo) return i
+  }
+  throw new RangeError(`pickWeighted: ${r} is outside the weights`)
+}
+
+/** A seeded randInt (mulberry32), for the simulator and tests. Uniform below n for n up to 2^48. */
+export function seeded(seed: number): (n: number) => number {
+  let s = seed >>> 0
+  const next32 = () => {
+    s = (s + 0x6d2b79f5) >>> 0
+    let t = s
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return (t ^ (t >>> 14)) >>> 0
+  }
+  return (n: number) => {
+    if (!Number.isInteger(n) || n < 1 || n > MAX_TOTAL) throw new Error(`randInt: n must be 1–2^48, not ${n}`)
+    const range = n <= 2 ** 32 ? 2 ** 32 : MAX_TOTAL
+    const limit = Math.floor(range / n) * n
+    let v: number
+    do v = range === 2 ** 32 ? next32() : (next32() & 0xffff) * 2 ** 32 + next32()
+    while (v >= limit)
+    return v % n
+  }
+}
+
+/** A Draw from `seeded(seed)` that ignores the label. */
+export function seededDraw(seed: number): Draw {
+  const next = seeded(seed)
+  return (n) => next(n)
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+const isIntArr = (v: unknown, len: number): v is number[] => Array.isArray(v) && v.length === len && v.every(isInt)
+
+/** The faults in `rules`, as messages; an empty array means the rules are valid. */
+export function checkRules(rules: unknown): string[] {
+  const errs: string[] = []
+  if (!isObj(rules)) return ['rules must be an object']
+  const r = rules as Record<string, any>
+  const bpSum = (name: string, a: unknown, len: number) => {
+    if (!isIntArr(a, len) || a.some((x) => x < 0)) errs.push(`${name} must be ${len} non-negative integers`)
+    else if (a.reduce((x, y) => x + y, 0) !== BP) errs.push(`${name} must sum to ${BP}`)
+  }
+  const weighted = (name: string, a: unknown, len: number, minValue: number, whole: boolean) => {
+    if (!Array.isArray(a) || a.length !== len || !a.every((e) => isObj(e) && isInt(e.value) && isInt(e.weight) && e.weight >= 0)) {
+      errs.push(`${name} must be ${len} { value, weight } integer pairs`)
+      return
+    }
+    for (const e of a as Weighted[]) {
+      if (e.value < minValue) errs.push(`${name} values must be at least ${minValue}`)
+      else if (whole && e.value % 100 !== 0) errs.push(`${name} values must be multiples of 100`)
+    }
+    if ((a as Weighted[]).reduce((x, e) => x + e.weight, 0) !== BP) errs.push(`${name} weights must sum to ${BP}`)
+  }
+
+  if (!isInt(r.maxWin) || r.maxWin < 1 || r.maxWin > MAX_WIN_LIMIT) errs.push(`maxWin must be an integer from 1 to ${MAX_WIN_LIMIT}`)
+
+  const steps = r.betSteps
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > 30 || !steps.every((s) => isInt(s) && s > 0 && s % 100 === 0)) {
+    errs.push('betSteps must be 1 to 30 positive whole-coin cent amounts')
+  } else {
+    if (!steps.every((s, i) => i === 0 || s > steps[i - 1])) errs.push('betSteps must be strictly ascending')
+    if (isInt(r.maxWin) && BigInt(steps[steps.length - 1]) * BigInt(r.maxWin) / 100n > BigInt(MAX_PAYOUT_CENTS)) {
+      errs.push('the largest bet times maxWin must not exceed 10^12 cents')
+    }
+  }
+
+  const o = r.opening
+  if (!isObj(o) || !Array.isArray(o.soldier) || o.soldier.length !== 3 || !o.soldier.every((row: unknown) => isIntArr(row, 3))
+    || !isIntArr(o.feature, 3) || !isInt(o.blank)) {
+    errs.push('opening must hold soldier 3x3, feature 3 and blank')
+  } else {
+    const all = [...o.soldier.flat(), ...o.feature, o.blank]
+    if (all.some((x: number) => x < 0)) errs.push('opening entries must not be negative')
+    if (all.reduce((x: number, y: number) => x + y, 0) !== BP) errs.push(`opening must sum to ${BP}`)
+  }
+
+  if (!Array.isArray(r.soldiers) || r.soldiers.length !== 3 || !r.soldiers.every((s: any) => isObj(s) && isInt(s.hp) && s.hp > 0 && isIntArr(s.atk, 3) && s.atk.every((a: number) => a > 0))) {
+    errs.push('soldiers must be 3 types with hp > 0 and 3 attacks > 0')
+  }
+
+  const fs = r.featureSoldiers
+  if (!isObj(fs)) errs.push('featureSoldiers must be an object')
+  else {
+    bpSum('featureSoldiers.type', fs.type, 3)
+    bpSum('featureSoldiers.level', fs.level, 3)
+    weighted('featureSoldiers.mults', fs.mults, 4, 100, true)
+  }
+  bpSum('featureTierFromChest', r.featureTierFromChest, 3)
+
+  if (!isInt(r.critBp) || r.critBp < 0 || r.critBp > BP) errs.push(`critBp must be an integer from 0 to ${BP}`)
+  for (const k of ['protectedKills', 'stageLength'] as const) {
+    const v = r[k]
+    if (!isObj(v) || !isInt(v.normal) || !isInt(v.feature)) errs.push(`${k} must hold integer normal and feature`)
+    else if (k === 'protectedKills' && (v.normal < 0 || v.feature < 0)) errs.push('protectedKills must not be negative')
+    else if (k === 'stageLength' && (v.normal < 1 || v.feature < 1)) errs.push('stageLength must be at least 1')
+  }
+
+  if (!Array.isArray(r.stageWeights) || r.stageWeights.length !== 5) errs.push('stageWeights must have 5 rows')
+  else r.stageWeights.forEach((row: unknown, i: number) => bpSum(`stageWeights[${i}]`, row, 5))
+
+  if (!isInt(r.growth) || r.growth < 100) errs.push('growth must be an integer of at least 100')
+
+  const m = r.monsters
+  for (const w of ['normal', 'feature'] as const) {
+    const list = isObj(m) ? m[w] : undefined
+    if (!Array.isArray(list) || list.length !== 25) {
+      errs.push(`monsters.${w} must have 25 entries, tier-major 1..5 x 5`)
+      continue
+    }
+    list.forEach((e: any, i: number) => {
+      if (!isObj(e) || !isInt(e.tier) || !isInt(e.hp) || !isInt(e.pay)) errs.push(`monsters.${w}[${i}] must hold integer tier, hp and pay`)
+      else {
+        if (e.tier !== Math.floor(i / 5) + 1) errs.push(`monsters.${w}[${i}] must be tier ${Math.floor(i / 5) + 1}`)
+        if (e.hp < 1) errs.push(`monsters.${w}[${i}] hp must be at least 1`)
+        if (e.pay < 1) errs.push(`monsters.${w}[${i}] pay must be at least 1`)
+      }
+    })
+  }
+
+  const c = r.chests
+  if (!isObj(c)) errs.push('chests must be an object')
+  else {
+    if (!isInt(c.healBp) || !isInt(c.goldBp) || !isInt(c.featureBp) || c.healBp < 0 || c.goldBp < 0 || c.featureBp < 0
+      || c.healBp + c.goldBp + c.featureBp > BP) errs.push(`chests healBp, goldBp and featureBp must be non-negative and sum to at most ${BP}`)
+    weighted('chests.heal', c.heal, 5, 1, false)
+    weighted('chests.gold', c.gold, 5, 100, false)
+  }
+  return errs
+}
