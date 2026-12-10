@@ -30,7 +30,7 @@ const SAMPLES = {
       { id: 3, type: 0, level: 1, hp: 200, atk: 300, hpMult: 200, atkMult: 600 },
       { id: 4, type: 2, level: 1, hp: 600, atk: 320, hpMult: 200, atkMult: 200 },
     ],
-    monster: { tier: 3, hp: 78, maxHp: 518, pay: 297, protected: true },
+    monster: { tier: 3, hp: 78, maxHp: 518, pay: 297, protected: false },
     kills: 2,
     stage: 1,
     total: 1250,
@@ -41,7 +41,6 @@ const SAMPLES = {
 const state = SAMPLES[q.get('scene')] ?? SAMPLES.forest;
 
 const $ = (id) => document.getElementById(id);
-document.title = 'Undead Legion';
 $('logo').textContent = S.title;
 const bet = 100; // cents
 for (const [id, label, value] of [
