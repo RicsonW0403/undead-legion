@@ -1,22 +1,27 @@
 // The /api handler: the status check, and (with a database) the player API. Opens the database,
-// creates the tables (the sweep that retries spins left waiting on the wallet arrives with Task 7).
+// creates the tables and runs the sweep that retries spins left waiting on the wallet.
 // Without DATABASE_URL, PLATFORM_URL and PLATFORM_GAME_KEY the page runs in local mode (the browser
 // alone) and the player routes answer 503.
 //
 //   GET  /api/status    { platform: boolean, hub?: string }   platform: a database and a platform wallet
 //                                                          are configured; hub: PLATFORM_URL
 //   POST /api/session   { launch } → { token, player: { id, name }, balance }   404 bad_launch, 502 unreachable
-//   /api/legion/*       player routes (x-session-token, 401 no_session without a live session); spins arrive with Task 7
+//   /api/legion/*       player routes (x-session-token, 401 no_session without a live session); see legion-api.ts
 //   /api/admin/*        admin routes arrive with Task 8 (404 until then)
 //
 // Errors are { error, code? } with the HTTP status.
 
+import { randomInt } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ApiHandler } from './app.ts'
 import { connect, migrate, type Sql } from './db.ts'
 import { HttpError, errorBody, readJson, requireJson, send } from './http.ts'
+import { createLegionApi } from './legion-api.ts'
 import { createPlatform, type Platform } from './platform-client.ts'
+import { createRulesStore } from './rules-store.ts'
 import { createSessions, type Sessions } from './sessions.ts'
+import { createSpins, type Spins } from './spins.ts'
+import type { Draw } from './legion-rules.ts'
 
 export interface ApiOptions {
   databaseUrl?: string
@@ -25,9 +30,13 @@ export interface ApiOptions {
   platformKey?: string
   /** ADMIN_SERVICE_KEY: game-hub's Medusa admin calls /api/admin/* with it (Contract 3). */
   adminServiceKey?: string
-  /** Tests only: the draw. Default crypto.randomInt. */
+  /** Tests only: the random source. Default crypto.randomInt. */
   randInt?: (n: number) => number
-  /** How often spins left waiting on the wallet are retried, in ms (default 60_000, and once at start; 0 = never). Takes effect when Task 7 adds spins. */
+  /** Tests only: the round's draw (labelled). Default: randInt, ignoring the label. */
+  draw?: Draw
+  /** Tests only: the draw that lays out the reels (recorded rounds only). Default: randInt. */
+  reelDraw?: Draw
+  /** How often spins left waiting on the wallet are retried, in ms (default 60_000, and once at start; 0 = never). */
   sweepMs?: number
   ipOf?: (req: IncomingMessage) => string
   log?: (...a: unknown[]) => void
@@ -36,7 +45,7 @@ export interface ApiOptions {
 export type Api = ApiHandler & {
   ready: Promise<void>
   close(): Promise<void>
-  /** Settle every spin waiting on the wallet now (what the sweep does). Nothing to settle until Task 7 adds spins. */
+  /** Settle every spin waiting on the wallet now (what the sweep does). */
   settlePending(): Promise<void>
 }
 
@@ -47,7 +56,24 @@ export function createApi(opts: ApiOptions): Api {
   let error: string | null = opts.databaseUrl ? null : 'DATABASE_URL is not set'
   const platform: Platform | null = platformUrl && opts.platformKey ? createPlatform({ url: platformUrl, key: opts.platformKey }) : null
   let sessions: Sessions | null = null
+  let spins: Spins | null = null
+  let legionApi: ReturnType<typeof createLegionApi> | null = null
   let closed = false
+  let timer: ReturnType<typeof setInterval> | null = null
+  let sweeping: Promise<void> | null = null
+  const sweepMs = opts.sweepMs ?? 60_000
+  const randInt = opts.randInt ?? ((n: number) => randomInt(n))
+
+  /** One sweep at a time; a tick while one runs is skipped. Never throws. */
+  function sweep(): Promise<void> {
+    if (!spins || closed) return Promise.resolve()
+    if (sweeping) return sweeping
+    sweeping = spins
+      .settlePending()
+      .catch((err) => log('[sweep] failed:', err))
+      .finally(() => (sweeping = null))
+    return sweeping
+  }
 
   // A database that can't be reached at start (a Neon outage) is tried again every 10 s; meanwhile
   // /api/status answers 503, so the host's health check sees it.
@@ -61,12 +87,22 @@ export function createApi(opts: ApiOptions): Api {
       sql = db
       if (platform) {
         sessions = createSessions(db, platform, log)
+        const rules = createRulesStore(db)
+        spins = createSpins({ sql: db, platform, rules, draw: opts.draw ?? ((n) => randInt(n)), reelDraw: opts.reelDraw ?? ((n) => randInt(n)), log })
+        legionApi = createLegionApi({ spins, rules })
+        if (sweepMs > 0 && !closed) {
+          void sweep() // spins a previous server left waiting
+          timer = setInterval(sweep, sweepMs)
+          timer.unref()
+        }
       } else log(`[api] ${[platformUrl ? '' : 'PLATFORM_URL', opts.platformKey ? '' : 'PLATFORM_GAME_KEY'].filter(Boolean).join(' and ')} not set: not in platform mode (the page runs in local mode)`)
       error = null
     } catch (err) {
       error = String(err instanceof Error ? err.message : err).replaceAll(opts.databaseUrl, '<DATABASE_URL>')
       log(`[api] could not start (trying again in 10 s): ${error}`)
       sql = null
+      spins = null
+      legionApi = null
       await db.end({ timeout: 1 }).catch(() => {})
       if (!closed) {
         retryTimer = setTimeout(() => void start(), 10_000)
@@ -99,17 +135,18 @@ export function createApi(opts: ApiOptions): Api {
       if (!sql) throw new HttpError(503, error ?? 'Starting up', 'no_database')
       const path = url.pathname
       if (path === '/api/session' || path.startsWith('/api/legion/')) {
-        if (!sessions) throw new HttpError(503, 'No platform wallet is configured: play in local mode', 'no_platform')
+        if (!sessions || !spins || !legionApi) throw new HttpError(503, 'No platform wallet is configured: play in local mode', 'no_platform')
         if (path === '/api/session') {
           if (req.method !== 'POST') throw new HttpError(405, 'Use POST')
           const body = await readJson(req, 2_000)
           const started = await sessions.start(body.launch)
+          spins.remember(started.player.id, started.balance)
           return send(res, 200, started), true
         }
         const raw = req.headers['x-session-token']
         const player = await sessions.playerOf(typeof raw === 'string' ? raw : undefined)
         if (!player) throw new HttpError(401, 'Open Undead Legion from the games site', 'no_session')
-        void player // the spin routes (Task 7) answer here
+        if (await legionApi.handle(req, res, url, player)) return true
       }
       return send(res, 404, { error: 'Not found' }), true
     } catch (err) {
@@ -125,11 +162,15 @@ export function createApi(opts: ApiOptions): Api {
     ready,
     settlePending: async () => {
       await ready
+      await spins?.settlePending()
     },
     async close() {
       closed = true
       await ready.catch(() => {})
       if (retryTimer) clearTimeout(retryTimer)
+      if (timer) clearInterval(timer)
+      await sweeping
+      await spins?.idle()
       await sql?.end({ timeout: 5 })
       sql = null
     },

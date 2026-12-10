@@ -78,16 +78,16 @@ describe('x-session-token', () => {
   it('a newer launch replaces the session: the older token is 401 no_session', async () => {
     const id = fake.addPlayer(500)
     const first = (await client(server.base).post('/api/session', { launch: fake.launch(id) })).json.token
-    expect((await me(first)).status).toBe(404)
+    expect((await me(first)).status).toBe(200)
     const second = (await client(server.base).post('/api/session', { launch: fake.launch(id) })).json.token
     expect((await me(first)).json.code).toBe('no_session')
-    expect((await me(second)).status).toBe(404)
+    expect((await me(second)).status).toBe(200)
   })
 
   it('expires: a login past its expires_at is 401 no_session', async () => {
     const id = fake.addPlayer(500)
     const token = (await client(server.base).post('/api/session', { launch: fake.launch(id) })).json.token
-    expect((await me(token)).status).toBe(404)
+    expect((await me(token)).status).toBe(200)
     await sql`update legion_logins set expires_at = now() - interval '1 second' where player_id = ${id}`
     expect((await me(token)).json.code).toBe('no_session')
   })

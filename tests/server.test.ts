@@ -139,6 +139,7 @@ describe('the player API', () => {
     const s = await startServer({ databaseUrl: await freshDatabase(), platformUrl: fake.url, platformKey: fake.key, sweepMs: 0 })
     try {
       const session = await client(s.base).post('/api/session', { launch: fake.launch(fake.addPlayer(1_000, 'Ann')) })
+      expect((await client(s.base, session.json.token).get('/api/legion/me')).status).toBe(200)
       expect((await client(s.base, session.json.token).get('/api/legion/nothing')).status).toBe(404)
       expect((await client(s.base).get('/api/legion/me')).json.code).toBe('no_session')
     } finally {

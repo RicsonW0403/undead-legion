@@ -1,0 +1,371 @@
+// Spins on the server: debit the bet, play the whole round from the rules snapshot, store its events, pay the win
+// through the platform wallet, retried until settled. The round's draws are forced through the injected draw.
+
+import { afterEach, describe, expect, it } from 'vitest'
+import { connect, type Sql } from '../server/db.ts'
+import { RULES, seededDraw, type Rules } from '../server/legion-rules.ts'
+import { createRulesStore } from '../server/rules-store.ts'
+import { forced, QUIET } from './draws.ts'
+import { startFakePlatform, type FakePlatform } from './fake-platform.ts'
+import { client, freshDatabase, startServer, until } from './helpers.ts'
+
+const closers: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) await c()
+})
+
+let keys = 0
+const newKey = () => `key-${Date.now().toString(36)}-${++keys}`
+
+type Plan = Parameters<typeof forced>[0]
+/** Footman L1 opens, kills the protected 43-pay monster, then dies to the 520-HP one: total 43. */
+const WIN43: Plan = { opening: [0], protected: [0], heal: [9999], gold: [9999], featureChest: [9999], tier: [8000], config: [0], crit: [9999] }
+/** Plays the same, but the first two kills (43 each) and a third reach a cap of 100. */
+const CAP: Plan = { opening: [0], protected: [0], tier: [0, 0], config: [0, 0] }
+const BLANK: Plan = { opening: [9999] }
+
+/** A platform, a database, an Undead Legion server and one launched player with `balance` cents. */
+async function setup(opts: { balance?: number; sweepMs?: number } = {}) {
+  const fake: FakePlatform = await startFakePlatform()
+  closers.push(fake.close)
+  const databaseUrl = await freshDatabase()
+  let draw = forced({})
+  const logs: unknown[][] = []
+  const start = (sweepMs: number) =>
+    startServer({ databaseUrl, platformUrl: fake.url, platformKey: fake.key, draw: (n, l) => draw(n, l), reelDraw: seededDraw(7), sweepMs, log: (...a) => logs.push(a) })
+  let server = await start(opts.sweepMs ?? 0)
+  const sql: Sql = connect(databaseUrl)
+  closers.push(() => sql.end())
+  closers.push(() => server.close())
+  const playerId = fake.addPlayer(opts.balance ?? 100_000, 'Ann')
+  const session = await client(server.base).post('/api/session', { launch: fake.launch(playerId) })
+  const c = client(server.base, session.json.token)
+  return {
+    fake, sql, playerId, logs, c,
+    get server() {
+      return server
+    },
+    /** The draws the next spins use (a fresh forced script, on QUIET-free RULES unless rules were saved). */
+    script(plan: Plan) {
+      draw = forced(plan)
+    },
+    spin(plan?: Plan, body: Record<string, unknown> = {}) {
+      if (plan) draw = forced(plan)
+      return c.post('/api/legion/spins', { key: newKey(), bet: 100, ...body })
+    },
+    seen: (id: number) => c.post(`/api/legion/spins/${id}/seen`, {}),
+    rules: createRulesStore(sql),
+    status: async (id: number) => (await sql<{ status: string }[]>`select status from legion_spins where id = ${id}`)[0].status,
+    calls: (kind: 'debit' | 'credit') => fake.requests.filter((q) => q.path === `/api/wallet/${kind}`).length,
+    async restart(sweepMs: number) {
+      await server.close()
+      server = await start(sweepMs)
+      Object.assign(c, client(server.base, session.json.token))
+    },
+  }
+}
+
+const refOf = async (sql: Sql, id: number) => (await sql<{ tx_ref: string }[]>`select tx_ref from legion_spins where id = ${id}`)[0].tx_ref
+const saveRules = async (t: Awaited<ReturnType<typeof setup>>, edit: (r: Rules) => void, base: Rules = RULES) => {
+  const rules = structuredClone(base)
+  edit(rules)
+  const live = await t.rules.live()
+  await t.rules.save(rules, live.version, 'test')
+}
+
+const SPIN_KEYS = ['bet', 'capped', 'createdAt', 'events', 'feature', 'id', 'kills', 'normal', 'opening', 'payout', 'seenAt', 'status', 'total']
+
+describe('a spin', () => {
+  it('a blank spin: one debit, no credit, settled with payout 0 and events [reels, end]', async () => {
+    const t = await setup({ balance: 10_000 })
+    const r = await t.spin(BLANK)
+    expect(r.status).toBe(200)
+    expect(Object.keys(r.json.spin).sort()).toEqual(SPIN_KEYS)
+    expect(r.json.spin).toMatchObject({ bet: 100, status: 'settled', payout: 0, total: 0, kills: 0, capped: false, seenAt: null })
+    expect(r.json.spin.opening).toEqual({ kind: 'blank' })
+    expect(r.json.spin.events.map((e: { e: string }) => e.e)).toEqual(['reels', 'end'])
+    const ref = await refOf(t.sql, r.json.spin.id)
+    expect(ref).toMatch(/^[0-9a-f]{32}$/)
+    expect(t.fake.moves).toEqual([{ kind: 'debit', txId: `bet:${ref}`, amount: 100 }])
+    expect(t.calls('credit')).toBe(0)
+    expect(r.json.balance).toBe(9_900)
+    const debit = t.fake.requests.find((q) => q.path === '/api/wallet/debit')
+    expect(debit?.body).toEqual({ player_id: t.playerId, tx_id: `bet:${ref}`, amount: 100, ref: `undead legion spin ${r.json.spin.id}` })
+  })
+
+  it('a winning spin: pays floor(bet x total / 100) once, returns the events, and GET gives the same', async () => {
+    const t = await setup({ balance: 10_000 })
+    const r = await t.spin(WIN43)
+    expect(r.status).toBe(200)
+    const spin = r.json.spin
+    expect(spin).toMatchObject({ total: 43, normal: 43, feature: 0, kills: 1, payout: 43, status: 'settled', capped: false })
+    expect(spin.events[spin.events.length - 1]).toEqual({ e: 'end', total: 43, normal: 43, feature: 0, capped: false })
+    expect(spin.events.some((e: { e: string }) => e.e === 'kill')).toBe(true)
+    const ref = await refOf(t.sql, spin.id)
+    expect(t.fake.moves).toEqual([
+      { kind: 'debit', txId: `bet:${ref}`, amount: 100 },
+      { kind: 'credit', txId: `win:${ref}`, amount: 43 },
+    ])
+    expect(r.json.balance).toBe(10_000 - 100 + 43)
+    expect(t.fake.balance(t.playerId)).toBe(9_943)
+    const got = await t.c.get(`/api/legion/spins/${spin.id}`)
+    expect(got.json.spin).toEqual(spin)
+    expect(got.json.balance).toBe(9_943)
+  })
+
+  it('floors the payout in cents at a bet of 2500', async () => {
+    const t = await setup({ balance: 100_000 })
+    const r = await t.spin(WIN43, { bet: 2500 })
+    expect(r.json.spin.payout).toBe(Math.floor((2500 * 43) / 100))
+    expect(t.fake.balance(t.playerId)).toBe(100_000 - 2500 + 1075)
+  })
+
+  it('the cap: with maxWin 100 the spin is capped, total 100, and pays the bet back', async () => {
+    const t = await setup({ balance: 10_000 })
+    await saveRules(t, (r) => { r.maxWin = 100 }, QUIET)
+    const r = await t.spin(CAP)
+    expect(r.json.spin).toMatchObject({ capped: true, total: 100, payout: 100, status: 'settled' })
+    expect(t.fake.balance(t.playerId)).toBe(10_000)
+    expect(t.fake.moves.map((m) => [m.kind, m.amount])).toEqual([['debit', 100], ['credit', 100]])
+  })
+})
+
+describe('retries and the same key', () => {
+  it('the same key twice is the same spin: one debit, one credit', async () => {
+    const t = await setup({ balance: 10_000 })
+    t.script(WIN43)
+    const body = { key: newKey(), bet: 100 }
+    const a = await t.c.post('/api/legion/spins', body)
+    const b = await t.c.post('/api/legion/spins', body)
+    expect(b.status).toBe(200)
+    expect(b.json.spin).toEqual(a.json.spin)
+    expect(t.calls('debit')).toBe(1)
+    expect(t.calls('credit')).toBe(1)
+    expect(t.fake.balance(t.playerId)).toBe(9_943)
+  })
+
+  it('two identical requests at once make one spin, one debit and one credit', async () => {
+    const t = await setup({ balance: 10_000 })
+    t.script(WIN43)
+    const body = { key: newKey(), bet: 100 }
+    const [a, b] = await Promise.all([t.c.post('/api/legion/spins', body), t.c.post('/api/legion/spins', body)])
+    expect([a.status, b.status]).toEqual([200, 200])
+    expect(a.json.spin.id).toBe(b.json.spin.id)
+    const [{ n }] = await t.sql<{ n: number }[]>`select count(*) as n from legion_spins`
+    expect(n).toBe(1)
+    await t.server.api.settlePending()
+    expect(t.fake.moves.filter((m) => m.kind === 'debit')).toHaveLength(1)
+    expect(t.fake.moves.filter((m) => m.kind === 'credit')).toHaveLength(1)
+    expect(t.fake.balance(t.playerId)).toBe(9_943)
+  })
+
+  it('a retried spin after the bet steps changed still answers with the original spin', async () => {
+    const t = await setup({ balance: 10_000 })
+    const body = { key: newKey(), bet: 100 }
+    t.script(BLANK)
+    const a = await t.c.post('/api/legion/spins', body)
+    await saveRules(t, (r) => { r.betSteps = [200, 300] })
+    const b = await t.c.post('/api/legion/spins', body)
+    expect([b.status, b.json.spin.id]).toEqual([200, a.json.spin.id])
+    expect(t.calls('debit')).toBe(1)
+  })
+})
+
+describe('seen and unseen', () => {
+  it('a settled spin is /me unseen; seen clears it and a repeat leaves seenAt unchanged', async () => {
+    const t = await setup({ balance: 10_000 })
+    const r = await t.spin(WIN43)
+    const id = r.json.spin.id
+    const me = await t.c.get('/api/legion/me')
+    expect(me.json.unseen.id).toBe(id)
+    expect(me.json.unseen.events).toEqual(r.json.spin.events)
+    expect(me.json.last.id).toBe(id)
+    expect(me.json.open).toEqual([])
+    const first = await t.seen(id)
+    expect(first.status).toBe(200)
+    expect(typeof first.json.spin.seenAt).toBe('number')
+    expect((await t.c.get('/api/legion/me')).json.unseen).toBeNull()
+    await new Promise((r) => setTimeout(r, 20))
+    const again = await t.seen(id)
+    expect(again.json.spin.seenAt).toBe(first.json.spin.seenAt)
+  })
+
+  it('unseen is the newest unseen spin; a void spin is never unseen', async () => {
+    const t = await setup({ balance: 150 })
+    const a = await t.spin(BLANK)
+    const b = await t.spin(BLANK)
+    expect(a.json.spin.status).toBe('settled')
+    const v = await t.spin(BLANK)
+    expect(v.json.spin.status).toBe('void')
+    expect((await t.c.get('/api/legion/me')).json.unseen.id).toBe(a.json.spin.id)
+    void b
+  })
+
+  it("seen on another player's spin or an unknown id is 404 no_spin", async () => {
+    const t = await setup({ balance: 10_000 })
+    const r = await t.spin(BLANK)
+    const other = t.fake.addPlayer(1_000, 'Bob')
+    const session = await client(t.server.base).post('/api/session', { launch: t.fake.launch(other) })
+    const bob = client(t.server.base, session.json.token)
+    const mine = await bob.post(`/api/legion/spins/${r.json.spin.id}/seen`, {})
+    expect([mine.status, mine.json.code]).toEqual([404, 'no_spin'])
+    expect((await bob.get(`/api/legion/spins/${r.json.spin.id}`)).status).toBe(404)
+    expect((await t.seen(999_999)).status).toBe(404)
+    expect((await t.c.post('/api/legion/spins/abc/seen', {})).status).toBe(404)
+    expect((await t.c.get(`/api/legion/spins/${r.json.spin.id}`)).json.spin.seenAt).toBeNull()
+  })
+})
+
+describe('the wallet failing', () => {
+  for (const how of ['down', 'lost'] as const) {
+    it(`debit ${how}: the spin waits as debiting, and the next GET plays it with one debit`, async () => {
+      const t = await setup({ balance: 10_000 })
+      t.fake.failNext('debit', how)
+      const r = await t.spin(WIN43)
+      expect(r.status).toBe(200)
+      expect(r.json.spin).toMatchObject({ status: 'debiting', opening: null, payout: 0, events: null })
+      expect(t.fake.balance(t.playerId)).toBe(how === 'lost' ? 9_900 : 10_000)
+      const later = await t.c.get(`/api/legion/spins/${r.json.spin.id}`)
+      expect(later.json.spin).toMatchObject({ status: 'settled', payout: 43, total: 43 })
+      expect(later.json.spin.events.length).toBeGreaterThan(2)
+      expect(t.fake.moves).toEqual([
+        { kind: 'debit', txId: `bet:${await refOf(t.sql, r.json.spin.id)}`, amount: 100 },
+        { kind: 'credit', txId: `win:${await refOf(t.sql, r.json.spin.id)}`, amount: 43 },
+      ])
+      expect(t.fake.balance(t.playerId)).toBe(9_943)
+    })
+  }
+
+  it('credit down: the spin waits as paying (events kept), settlePending pays it once', async () => {
+    const t = await setup({ balance: 10_000 })
+    t.fake.failNext('credit', 'down')
+    const r = await t.spin(WIN43)
+    expect(r.json.spin).toMatchObject({ status: 'paying', payout: 43 })
+    expect(r.json.spin.events).not.toBeNull()
+    expect(r.json.balance).toBe(9_900)
+    await t.server.api.settlePending()
+    expect(await t.status(r.json.spin.id)).toBe('settled')
+    expect(t.fake.moves.filter((m) => m.kind === 'credit')).toHaveLength(1)
+    expect(t.fake.balance(t.playerId)).toBe(9_943)
+  })
+
+  it('credit down: a restarted server pays it from its own sweep', async () => {
+    const t = await setup({ balance: 10_000 })
+    t.fake.down('credit', true)
+    const r = await t.spin(WIN43)
+    expect(r.json.spin.status).toBe('paying')
+    t.fake.down('credit', false)
+    await t.restart(100)
+    await until(async () => (await t.status(r.json.spin.id)) === 'settled')
+    expect(t.fake.moves.filter((m) => m.kind === 'credit')).toHaveLength(1)
+    expect(t.fake.balance(t.playerId)).toBe(9_943)
+  })
+
+  it('refused for balance: void, no events, no credit', async () => {
+    const t = await setup({ balance: 50 })
+    const r = await t.spin(WIN43)
+    expect(r.status).toBe(200)
+    expect(r.json.spin).toMatchObject({ status: 'void', opening: null, events: null, payout: 0 })
+    expect(t.calls('credit')).toBe(0)
+    expect(t.fake.balance(t.playerId)).toBe(50)
+    expect((await t.c.get('/api/legion/me')).json.open).toEqual([])
+  })
+
+  it('five spins stuck debiting make the sixth 429 too_many_open; once the wallet is back each is debited once', async () => {
+    const t = await setup({ balance: 10_000 })
+    t.fake.down('debit', true)
+    const keys5 = Array.from({ length: 5 }, newKey)
+    const ids: number[] = []
+    for (const key of keys5) {
+      const r = await t.c.post('/api/legion/spins', { key, bet: 100 })
+      expect(r.json.spin.status).toBe('debiting')
+      ids.push(r.json.spin.id)
+    }
+    const sixth = await t.spin(BLANK)
+    expect([sixth.status, sixth.json.code]).toEqual([429, 'too_many_open'])
+    const retry = await t.c.post('/api/legion/spins', { key: keys5[4], bet: 100 })
+    expect([retry.status, retry.json.spin.id]).toEqual([200, ids[4]])
+    expect((await t.c.get('/api/legion/me')).json.open.map((s: { id: number }) => s.id)).toEqual(ids)
+    t.fake.down('debit', false)
+    t.script({})
+    const after = await t.c.get('/api/legion/me')
+    expect(after.json.open).toEqual([])
+    expect(t.fake.moves.filter((m) => m.kind === 'debit')).toHaveLength(5)
+    expect(t.fake.moves.filter((m) => m.kind === 'debit').map((m) => m.txId).sort())
+      .toEqual((await Promise.all(ids.map(async (id) => `bet:${await refOf(t.sql, id)}`))).sort())
+  })
+
+  it('answers with the last known balance, marked stale, when the wallet cannot be read', async () => {
+    const t = await setup({ balance: 7_000 })
+    t.fake.down('player', true)
+    const me = await t.c.get('/api/legion/me')
+    expect(me.status).toBe(200)
+    expect(me.json).toMatchObject({ balance: 7_000, stale: true })
+  })
+})
+
+describe('rules changed by an admin', () => {
+  it('a bet no longer offered is 400 bad_spin; a spin made before keeps its snapshot, events and payout', async () => {
+    const t = await setup({ balance: 10_000 })
+    const before = await t.spin(WIN43)
+    const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins where id = ${before.json.spin.id}`
+    expect(rules).toEqual({ ...RULES, revisionId: null })
+    await saveRules(t, (r) => { r.betSteps = [200, 300]; r.maxWin = 500 })
+    const stale = await t.spin(WIN43, { bet: 100 })
+    expect([stale.status, stale.json.code, stale.json.error]).toEqual([400, 'bad_spin', "That bet isn't offered any more"])
+    const got = await t.c.get(`/api/legion/spins/${before.json.spin.id}`)
+    expect(got.json.spin).toEqual(before.json.spin)
+    const live = await t.rules.live()
+    const ok = await t.spin(WIN43, { bet: 200 })
+    expect(ok.json.spin).toMatchObject({ bet: 200, payout: 86 })
+    const [{ rules: snap }] = await t.sql<{ rules: Rules & { revisionId: number } }[]>`select rules from legion_spins where id = ${ok.json.spin.id}`
+    expect(snap.revisionId).toBe(live.revisionId)
+    expect(snap.maxWin).toBe(500)
+    expect((await t.c.get('/api/legion/me')).json.rules).toEqual(live.rules)
+    expect((await t.c.get('/api/legion/me')).json.rules).not.toHaveProperty('revisionId')
+  })
+})
+
+describe('the player API', () => {
+  it('/me gives the player, balance, the live rules, open spins, the last spin and unseen', async () => {
+    const t = await setup({ balance: 7_000 })
+    const me = await t.c.get('/api/legion/me')
+    expect(me.status).toBe(200)
+    expect(me.json).toEqual({ player: { id: t.playerId, name: 'Ann' }, balance: 7_000, rules: RULES, open: [], last: null, unseen: null })
+  })
+
+  it('refuses a malformed spin with 400 bad_spin', async () => {
+    const t = await setup({ balance: 10_000 })
+    const bad = async (body: unknown) => {
+      const r = await t.c.post('/api/legion/spins', body)
+      return [r.status, r.json.code]
+    }
+    expect(await bad([])).toEqual([400, 'bad_spin'])
+    expect(await bad('x')).toEqual([400, 'bad_spin'])
+    expect(await bad({ bet: 100 })).toEqual([400, 'bad_spin'])
+    expect(await bad({ key: 'short', bet: 100 })).toEqual([400, 'bad_spin'])
+    expect(await bad({ key: 'has spaces in it!', bet: 100 })).toEqual([400, 'bad_spin'])
+    expect(await bad({ key: newKey() })).toEqual([400, 'bad_spin'])
+    expect(await bad({ key: newKey(), bet: '100' })).toEqual([400, 'bad_spin'])
+    expect(await bad({ key: newKey(), bet: 100.5 })).toEqual([400, 'bad_spin'])
+    expect(await bad({ key: newKey(), bet: 150 })).toEqual([400, 'bad_spin'])
+    expect(t.calls('debit')).toBe(0)
+    const raw = await fetch(`${t.server.base}/api/legion/spins`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-session-token': t.c.token! }, body: '{nope' })
+    expect([raw.status, (await raw.json()).code]).toEqual([400, 'bad_spin'])
+  })
+
+  it('lists spins newest first, 20 a page, without events', async () => {
+    const t = await setup({ balance: 100_000 })
+    const ids: number[] = []
+    t.script({})
+    for (let i = 0; i < 25; i++) ids.push((await t.c.post('/api/legion/spins', { key: newKey(), bet: 100 })).json.spin.id)
+    const p1 = await t.c.get('/api/legion/spins')
+    expect(p1.json.spins.map((s: { id: number }) => s.id)).toEqual(ids.slice().reverse().slice(0, 20))
+    expect(p1.json.next).toBe(ids[5])
+    expect(p1.json.spins.every((s: object) => !('events' in s))).toBe(true)
+    const p2 = await t.c.get(`/api/legion/spins?before=${p1.json.next}`)
+    expect(p2.json.spins.map((s: { id: number }) => s.id)).toEqual(ids.slice(0, 5).reverse())
+    expect(p2.json.next).toBeNull()
+    expect((await t.c.get('/api/legion/spins?before=x')).status).toBe(400)
+  })
+})
