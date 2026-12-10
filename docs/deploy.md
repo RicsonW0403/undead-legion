@@ -136,6 +136,31 @@ that decision is with the product owner, and changing it is a data change in the
 The stand-in page `/admin.html` only edits the rules for local mode; in platform mode it shows the JSON to send, but
 its fields start from the local rules, so fetch the live ones with `GET /api/admin/rules` before building a `PUT`.
 
+## Changing the rules in production
+
+Until game-hub's admin has an Undead Legion section, the rules are changed with the admin API directly, with the
+`ADMIN_SERVICE_KEY` from Render. Always start from the live rules: `PUT` replaces the whole rules object, and needs
+the `version` it was read at (a stale one is `409 stale_version`). Don't build the body from the stand-in
+`/admin.html`: in platform mode its fields start from the local rules, not the live ones.
+
+```sh
+BASE=https://<undead-legion>.onrender.com
+H=(-H "x-admin-key: $ADMIN_SERVICE_KEY" -H "x-admin-email: you@example.com" -H "x-admin-role: admin")
+
+# 1. The live rules and their version
+curl -s "${H[@]}" "$BASE/api/admin/rules" > live.json
+
+# 2. Change them (here: every Feature Spin tier brings one soldier) and send them back with that version and a note
+jq '{ rules: (.rules | .featureSoldiers.perTier = [1, 1, 1]), version, note: "One soldier per Feature Spin tier" }' \
+  live.json > put.json
+curl -s -X PUT "${H[@]}" -H 'content-type: application/json' --data @put.json "$BASE/api/admin/rules"
+```
+
+The reply is the saved rules with the new `version`. Bad rules are `400 bad_rules` with a `problems` list, and
+nothing is saved. Spins already played keep the rules they were played under; every change is a new revision in
+`GET /api/admin/rules/history`, and `POST /api/admin/rules/history/:id/restore` with `{ "version": <live version> }`
+brings an older one back.
+
 ## Local production check
 
 `docker compose up --build` runs the built server with its own Postgres on http://localhost:8787. With game-hub's

@@ -30,8 +30,8 @@ npm run db         # a local Postgres for development (port 54333); prints the D
 - **Platform mode** (`DATABASE_URL`, `PLATFORM_URL` and `PLATFORM_GAME_KEY` set): game-hub opens Undead Legion in an
   iframe with a one-time `?launch=` token (the session is kept in `undead-legion-session-v1`). The server plays every
   round, stores it with its event script in Postgres and moves coins only through the platform's wallet API. There
-  are no free coins. Inside the iframe the page posts `hub:balance` (after a round has finished playing) and
-  `hub:close` (the ⌂ button) to the hub's origin, and the server sends `frame-ancestors 'self' <hub origin>`. See
+  are no free coins. Inside the iframe the page posts `hub:balance` (once per round, after it has finished playing
+  and been marked seen) and `hub:close` (the ⌂ button) to the hub's origin, and the server sends `frame-ancestors 'self' <hub origin>`. See
   `.env.example`. In production `DATABASE_URL` is the `undead_legion` database in game-hub's Neon project, under its
   own SQL-created role (`docs/deploy.md`); locally `npm run db`.
 - Which mode: the page asks `GET /api/status`. No answer means local mode, except inside an iframe or with a
@@ -67,7 +67,8 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 - **Feature Spin** is a hell world with demons. Tier N summons N soldiers (the count comes from `featureSoldiers.perTier`,
   currently `[1, 2, 3]`), each with boosted HP and attack and each with its own reels. The first fights and
   the rest wait in a queue; when one dies the next takes over the same monster. A purple chest inside Feature Spin
-  adds one more soldier. When the last one falls the normal world resumes with a fresh monster.
+  adds one more soldier. When the last one falls, the normal world resumes with a fresh monster if the Feature Spin
+  came from a purple chest; a round that opened on Feature Spin ends there.
 - **The cap.** A round pays at most 10,000.00× the bet. The payment that reaches the cap is cut to fit and ends the
   round at once.
 - **Money.** Bets are whole coins: 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25. The win is `floor(bet × total / 100)` cents,
@@ -78,9 +79,11 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   `void` and costs nothing. If the wallet is down, a spin waits (`debiting` or `paying`) and is retried by the next
   request and every minute, with the same transaction ids, so nothing is charged or paid twice.
 - **Playback.** The page shows the stored events one beat at a time at 1×, 2× or 4×; **Skip** jumps to the end and
-  shows the total. **Auto** plays 10, 25, 50 or 100 spins and stops early when a Feature Spin starts, when the balance
-  is below the bet, or when a round wins 100× the bet or more. The balance and the win are held back until the round
-  has been shown. After a reload an unseen round replays from the start, with no new spin. Reduced-motion turns off
+  shows the total. **Auto** plays 10, 25, 50 or 100 spins and stops early when a round entered Feature Spin (the stop
+  comes after that round has played, Feature Spin included), when the balance is below the bet, when a round wins
+  100× the bet or more, on an error (a spin that failed, or a round that couldn't be saved as shown), on a refunded
+  round, and when Stop is pressed. The balance and the win are held back until the round has been shown, and the
+  next spin waits until it has been saved as shown. After a reload an unseen round replays from the start, with no new spin. Reduced-motion turns off
   shaking and flashes.
 - **Scenes.** The normal world is a forest with beasts; Feature Spin is hell with demons. All art is original pixel
   art drawn in code (`src/sprites.js`) behind an asset manifest (`src/assets.js`).
