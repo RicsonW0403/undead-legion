@@ -39,6 +39,8 @@ interface Foe { hp: number; pay: number }
 /** One world's state. `kills` drives its stage and protection (R4, R5). */
 interface WorldState { kind: World; kills: number; soldier: Soldier | null; queue: Soldier[]; monster: Foe | null }
 
+export { MAX_EXCHANGES }
+
 /** Payout in cents: floor(bet × total / 100) (R11). */
 export function payoutCents(bet: number, total: number): number {
   return Math.floor(bet * total / 100)

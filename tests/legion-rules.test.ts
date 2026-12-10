@@ -132,7 +132,7 @@ describe('checkRules', () => {
     ['growth over 1,000', (r) => { r.growth = 1001 }],
     ['maxWin over 100,000 times the smallest pay', (r) => { r.maxWin = 43 * 100_000 + 43 }],
     ['bet step over 100,000,000 cents', (r) => { r.betSteps = [100_000_100]; r.maxWin = 10_000 }],
-    ['perTier missing', (r) => { delete r.featureSoldiers.perTier }],
+    ['perTier null', (r) => { r.featureSoldiers.perTier = null }],
     ['perTier of 2', (r) => { r.featureSoldiers.perTier = [1, 2] }],
     ['perTier 0', (r) => { r.featureSoldiers.perTier[0] = 0 }],
     ['perTier 11', (r) => { r.featureSoldiers.perTier[2] = 11 }],
@@ -156,6 +156,7 @@ describe('checkRules', () => {
       (r) => { r.maxWin = 43 * 100_000 },
       (r) => { r.betSteps = [100_000_000]; r.maxWin = 10_000 },
       (r) => { r.featureSoldiers.perTier = [1, 10, 5] },
+      (r) => { delete r.featureSoldiers.perTier },
     ]
     for (const mutate of ok) expect(faulty(mutate)).toEqual([])
   })

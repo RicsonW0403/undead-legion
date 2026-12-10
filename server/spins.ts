@@ -7,6 +7,9 @@
 //   3. Only after a confirmed debit, in one transaction with the spin row locked and still `debiting`: play the
 //      whole round from the snapshot (recording its events), store the reels, totals, kills, payout and events,
 //      and set `paying` (payout > 0) or `settled` (payout 0).
+//      A round the engine cannot finish (it throws 'round too long': rules that passed checkRules but never end, or
+//      only after too many exchanges) is not played: the spin stores events [] and payout = bet with `refunded`
+//      true, and goes to `paying` so step 4 gives the bet back. Any other error is logged and retried.
 //   4. Credit the payout, tx_id "win:<tx_ref>" → `settled`. Any failure → stays `paying`, logged, retried.
 //
 // Status moves: debiting → paying → settled, debiting → settled (payout 0), debiting → void. One accepted
@@ -54,6 +57,8 @@ export interface SpinView {
   /** Cents; 0 for a blank spin and until played. */
   payout: number
   status: SpinStatus
+  /** True when the round could not be played and the bet is returned: events is [], total 0, payout = bet. */
+  refunded: boolean
   /** Epoch ms: when the player's page confirmed it had shown the spin; null until then. */
   seenAt: number | null
   createdAt: number
@@ -85,13 +90,14 @@ interface SpinRow {
   payout: number
   events: RoundEvent[] | null
   status: SpinStatus
+  refunded: boolean
   seen_at: Date | null
   created_at: Date
 }
 
 const view = (s: SpinRow, withEvents: boolean): SpinView => ({
   id: s.id, bet: s.bet, opening: s.opening, total: s.total, normal: s.normal, feature: s.feature, capped: s.capped,
-  kills: s.kills, payout: s.payout, status: s.status, seenAt: s.seen_at ? s.seen_at.getTime() : null,
+  kills: s.kills, payout: s.payout, status: s.status, refunded: s.refunded, seenAt: s.seen_at ? s.seen_at.getTime() : null,
   createdAt: s.created_at.getTime(), ...(withEvents ? { events: s.events } : {}),
 })
 
@@ -125,7 +131,18 @@ export function createSpins(o: {
       // gets its round, so a charged spin is never left unplayed
       if (s.events !== null || (s.status !== 'debiting' && s.status !== 'void')) return s
       const { revisionId: _revisionId, ...rules } = s.rules
-      const r = playRound(rules, o.draw, { record: true, reelDraw: o.reelDraw })
+      let r: ReturnType<typeof playRound>
+      try {
+        r = playRound(rules, o.draw, { record: true, reelDraw: o.reelDraw })
+      } catch (err) {
+        if (!(err instanceof Error && err.message === 'round too long')) throw err
+        log(`[spins] spin ${s.id} (player ${s.player_id}): round too long, refunding the bet`)
+        const [refunded] = await tx<SpinRow[]>`
+          update legion_spins set total = 0, normal = 0, feature = 0, kills = 0, capped = false, payout = ${s.bet},
+            events = ${tx.json([] as never)}, refunded = true, status = 'paying'
+          where id = ${id} returning *`
+        return refunded
+      }
       const payout = payoutCents(s.bet, r.total)
       const [next] = await tx<SpinRow[]>`
         update legion_spins set opening = ${tx.json(r.opening as never)}, total = ${r.total}, normal = ${r.normal},
@@ -253,7 +270,7 @@ export function createSpins(o: {
     async list(playerId: string, before?: number): Promise<{ spins: SpinView[]; next: number | null }> {
       const rows = await sql<SpinRow[]>`
         select id, player_id, key, tx_ref, bet, rules, opening, total, normal, feature, capped, kills, payout,
-          null::jsonb as events, status, seen_at, created_at
+          null::jsonb as events, status, refunded, seen_at, created_at
         from legion_spins where player_id = ${playerId} ${before === undefined ? sql`` : sql`and id < ${before}`}
         order by id desc limit ${PAGE + 1}`
       const page = rows.slice(0, PAGE)

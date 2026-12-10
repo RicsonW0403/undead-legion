@@ -5,8 +5,8 @@
 // so the page can load it in a browser.
 
 export const BP = 10_000
-/** Attack exchanges after which the engine gives up on a round (checkRules keeps real rules far below this). */
-export const MAX_EXCHANGES = 1_000_000
+/** Attack exchanges after which the engine gives up on a round (shipped rules use a few hundred). checkRules does not bound a round's length, so a round past this is refunded: the engine throws 'round too long' and the server returns the bet. */
+export const MAX_EXCHANGES = 100_000
 
 export type Label = 'opening' | 'featureTier' | 'soldierType' | 'soldierLevel' | 'hpMult' | 'atkMult'
   | 'protected' | 'tier' | 'config' | 'crit' | 'heal' | 'healAmount' | 'gold' | 'goldMult' | 'featureChest' | 'reel'
@@ -313,7 +313,8 @@ export function checkRules(rules: unknown): string[] {
     bpSum('featureSoldiers.type', fs.type, 3)
     bpSum('featureSoldiers.level', fs.level, 3)
     weighted('featureSoldiers.mults', fs.mults, 4, 100, true, MAX_FEATURE_MULT)
-    if (!isIntArr(fs.perTier, 3) || fs.perTier.some((n: number) => n < 1 || n > 10)) errs.push('featureSoldiers.perTier must be 3 integers from 1 to 10')
+    // absent in old snapshots, and then the engine summons as many as the tier; checked only when present
+    if (fs.perTier !== undefined && (!isIntArr(fs.perTier, 3) || fs.perTier.some((n: number) => n < 1 || n > 10))) errs.push('featureSoldiers.perTier must be 3 integers from 1 to 10')
   }
   bpSum('featureTierFromChest', r.featureTierFromChest, 3)
 

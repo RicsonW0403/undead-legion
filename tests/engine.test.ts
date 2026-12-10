@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RULES, scaledMonster, seededDraw, type Label, type Rules } from '../server/legion-rules.ts'
-import { payoutCents, playRound, protectedWeights, type RoundEvent } from '../server/engine.ts'
+import { MAX_EXCHANGES, payoutCents, playRound, protectedWeights, type RoundEvent } from '../server/engine.ts'
 import { forced, QUIET } from './draws.ts'
 
 type Plan = Partial<Record<Label, number[]>>
@@ -282,5 +282,25 @@ describe('forced', () => {
     expect(() => forced({ crit: [1.5] })(10_000, 'crit')).toThrow()
     expect(forced({ crit: [9999] })(10_000, 'crit')).toBe(9999)
     expect(forced({ crit: [0] })(10_000, 'crit')).toBe(0)
+  })
+})
+
+describe('the exchange backstop', () => {
+  /** One monster of `hp`, an attack of 1, no crits and a soldier no counter can fell: the round is exactly `hp` exchanges. */
+  const longFight = (hp: number) => withRules(QUIET, (r) => {
+    r.critBp = 0
+    r.maxWin = 100
+    r.soldiers[0] = { hp: 1e13, atk: [1, 1, 1] }
+    for (const m of r.monsters.normal) { m.hp = hp; m.pay = 100 }
+  })
+
+  it('is 100,000 exchanges', () => {
+    expect(MAX_EXCHANGES).toBe(100_000)
+  })
+
+  it('a fight of exactly MAX_EXCHANGES exchanges completes, and one more throws round too long', () => {
+    const run = (hp: number) => playRound(longFight(hp), forced({ opening: [0] }), { record: false })
+    expect(run(MAX_EXCHANGES)).toMatchObject({ total: 100, capped: true, kills: 1 })
+    expect(() => run(MAX_EXCHANGES + 1)).toThrow('round too long')
   })
 })

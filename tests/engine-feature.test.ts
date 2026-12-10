@@ -168,7 +168,7 @@ describe('playRound, Feature Spin', () => {
     const old = withRules(QUIET, (r) => { delete r.featureSoldiers.perTier })
     const { ev } = play(old, { opening: [TIER[1]], soldierType: [0, 0], soldierLevel: [0, 0], hpMult: [0, 0], atkMult: [0, 0] })
     expect(of(ev, 'summon').slice(0, 2).map((x) => x.queued)).toEqual([false, true])
-    expect(of(ev, 'summon').filter((x) => x.world === 'feature').length).toBeGreaterThanOrEqual(2)
+    expect(of(ev, 'summon').filter((x) => x.world === 'feature')).toHaveLength(2)
   })
 
   it('the first 5 Feature Spin monsters are protected within the attack, at stage 1; the 6th is not, at stage 2 (5)', () => {

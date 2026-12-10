@@ -80,7 +80,10 @@ export async function migrate(sql: Sql) {
         created_at timestamptz not null default now(),
         unique (player_id, key)
       )`
-    await tx`create index if not exists legion_spins_player on legion_spins (player_id, created_at desc)`
+    // every query orders by id; the (player_id, created_at) index of the first version is unused
+    await tx`drop index if exists legion_spins_player`
+    // a round the engine could not play is refunded: events [], payout = bet, refunded true
+    await tx`alter table legion_spins add column if not exists refunded boolean not null default false`
     await tx`create index if not exists legion_spins_player_id on legion_spins (player_id, id desc)`
     // the sweep looks only at spins still waiting on the wallet
     await tx`create index if not exists legion_spins_open on legion_spins (status) where status in ('debiting', 'paying')`
