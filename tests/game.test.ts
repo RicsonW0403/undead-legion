@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { RULES } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
 import { AUTO_COUNTS, autoNext, canSpin, paytableRows, stepBet, validBet } from '../src/game.js'
+// @ts-expect-error plain JS module without types
+import { S } from '../src/strings.js'
 
 const STEPS = [100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500]
 const plain = (over = {}) => ({ id: 1, total: 43, payout: 43, refunded: false, events: [{ e: 'reels' }, { e: 'end', total: 43 }], ...over })
@@ -104,9 +106,9 @@ describe('autoNext', () => {
   it('does nothing without an auto run', () => {
     expect(autoNext(null, ctx())).toEqual({ auto: null, stop: null })
   })
-  it('a refunded spin (no events) goes on', () => {
+  it('a refunded spin (no events) stops with error', () => {
     expect(autoNext({ left: 3 }, ctx({ spin: plain({ refunded: true, events: [], total: 0, payout: 100 }) })))
-      .toEqual({ auto: { left: 2 }, stop: null })
+      .toEqual({ auto: null, stop: 'error' })
   })
 })
 
@@ -143,5 +145,43 @@ describe('paytableRows', () => {
     expect(p.crit).toBe('5.00%')
     expect(p.maxWin).toBe('10,000.00×')
     expect(p.protectedKills).toEqual({ normal: 1, feature: 5 })
+  })
+})
+
+describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
+  const withFs = (fs: Record<string, unknown>) => ({ ...RULES, featureSoldiers: { ...RULES.featureSoldiers, ...fs } })
+  const featureLine = (rules: typeof RULES) => S.ptRuleLines(paytableRows(rules)).find((l: string) => l.startsWith(`${S.feature} is`))
+  it('the shipped rules: tier 1/2/3 brings 1/2/3 soldiers, HP and attack ×2 to ×8', () => {
+    const p = paytableRows(RULES)
+    expect(p.perTier).toEqual([1, 2, 3])
+    expect(p.featureMultRange).toEqual({ min: 2, max: 8 })
+    expect(featureLine(RULES)).toContain('Tier 1/2/3 brings 1/2/3 soldiers (HP and attack ×2 to ×8)')
+  })
+  it('perTier absent (an old snapshot): the default [1, 2, 3]', () => {
+    const { perTier: _, ...fs } = RULES.featureSoldiers
+    const rules = { ...RULES, featureSoldiers: fs } as typeof RULES
+    expect(paytableRows(rules).perTier).toEqual([1, 2, 3])
+    expect(featureLine(rules)).toContain('Tier 1/2/3 brings 1/2/3 soldiers')
+  })
+  it('perTier [1, 1, 1]: each Feature Spin brings one soldier', () => {
+    const rules = withFs({ perTier: [1, 1, 1] })
+    expect(paytableRows(rules).perTier).toEqual([1, 1, 1])
+    const line = featureLine(rules)
+    expect(line).toContain('Each Feature Spin brings one soldier (HP and attack ×2 to ×8)')
+    expect(line).not.toContain('Tier 1/2/3')
+  })
+  it('the multiplier range follows featureSoldiers.mults', () => {
+    const rules = withFs({ mults: [{ value: 300, weight: 5000 }, { value: 1250, weight: 5000 }] })
+    expect(paytableRows(rules).featureMultRange).toEqual({ min: 3, max: 12.5 })
+    expect(featureLine(rules)).toContain('(HP and attack ×3 to ×12.5)')
+  })
+  it('says the normal fight resumes only after a chest-entered Feature Spin', () => {
+    const line = featureLine(RULES)
+    expect(line).toContain('the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends')
+    expect(line).not.toContain('forest fight goes on')
+  })
+  it('the cap: the payment that reaches it ends the round, a kill or a gold chest', () => {
+    const cap = S.ptRuleLines(paytableRows(RULES)).find((l: string) => l.startsWith('A round pays at most'))
+    expect(cap).toBe('A round pays at most 10,000.00× the bet; the payment that reaches it (a kill or a gold chest) ends the round.')
   })
 })

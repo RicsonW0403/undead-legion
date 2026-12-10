@@ -1,4 +1,11 @@
 // Every word the player sees, in one place (English only).
+
+/** How many soldiers a Feature Spin brings, from the rules' perTier ([tier 1, tier 2, tier 3]). */
+const ptBrings = (perTier) => (perTier.every((n) => n === 1)
+  ? `Each ${S.feature} brings one soldier`
+  : `Tier 1/2/3 brings ${perTier.join('/')} soldiers`);
+/** The soldiers' multipliers, { min, max } (×): "×2 to ×8", or "×4" when they are all the same. */
+const ptMultRange = ({ min, max }) => (min === max ? `×${min}` : `×${min} to ×${max}`);
 export const S = {
   title: 'UNDEAD LEGION',
   balance: 'Balance',
@@ -120,8 +127,8 @@ Object.assign(S, {
     `The soldier strikes first. An attack that would not kill has a ${p.crit} chance to crit and kill at once. A monster that survives a hit strikes back for the HP it has left.`,
     `Every ${p.stageLength.normal} kills (${p.stageLength.feature} in ${S.feature}) the stage rises and stronger monsters come more often. From stage 6, their HP and pay grow ${p.growth} every stage.`,
     'After each kill a chest may drop: green heals the soldier, gold multiplies that kill\'s pay, and purple opens Feature Spin.',
-    `${S.feature} is a world of demons. Tier 1, 2 or 3 brings that many soldiers with boosted HP and attack (×2 to ×8), who fight in turn. Its first ${p.protectedKills.feature} demons always fall. A purple chest there adds one more soldier. When the last one falls, the forest fight goes on.`,
-    `A round pays at most ${p.maxWin} the bet; the kill that reaches it ends the round.`,
+    `${S.feature} is a world of demons. ${ptBrings(p.perTier)} (HP and attack ${ptMultRange(p.featureMultRange)}). Its first ${p.protectedKills.feature} demons always fall. A purple chest there adds one more soldier, and the soldiers fight in turn. When the last one falls, the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends.`,
+    `A round pays at most ${p.maxWin} the bet; the payment that reaches it (a kill or a gold chest) ends the round.`,
     'The round is decided when you press Spin. Its win is shown once it has played.',
   ],
 });

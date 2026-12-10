@@ -33,7 +33,8 @@ export function validBet(steps, bet) {
 /**
  * After an Auto round has played (and been marked seen): go on with one spin fewer, or stop and say why. `auto.left`
  * counts the spins still to play, the one just played included. Checked in this order:
- * error, 'feature' (the round entered Feature Spin), 'bigWin' (total ≥ 100× the bet), 'done' (that was the last),
+ * error (seen failed, or the spin was refunded: its round couldn't be played), 'feature' (the round entered Feature
+ * Spin), 'bigWin' (total ≥ 100× the bet), 'done' (that was the last),
  * 'balance' (the balance shown is below the bet), then 'hidden': the tab is hidden, so wait. 'hidden' returns the
  * same `auto` (left kept), and the caller calls again once the tab is shown. Other fields of `auto` (the run's token)
  * are kept.
@@ -42,7 +43,7 @@ export function validBet(steps, bet) {
 export function autoNext(auto, { spin, balanceShown, bet, error, hidden }) {
   if (!auto) return { auto: null, stop: null };
   const stop = (reason) => ({ auto: null, stop: reason });
-  if (error) return stop('error');
+  if (error || spin?.refunded) return stop('error');
   if (spin?.events?.some((ev) => ev.e === 'enterFeature')) return stop('feature');
   if ((spin?.total ?? 0) >= BIG_WIN) return stop('bigWin');
   if (auto.left <= 1) return stop('done');
@@ -65,7 +66,9 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * - monsters: [{ tier, normal: [{ hp, pay }], feature: [{ hp, pay }] }], pay as "0.43×";
  * - chests: heal { chance, values: [{ value, chance }] }, gold { chance, values: [{ value (×), chance }] },
  *   feature { chance, tiers: [tier 1, 2, 3] };
- * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength, featureMults: [{ value (×), chance }].
+ * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength, featureMults: [{ value (×), chance }];
+ * - perTier: the soldiers a Feature Spin of tier 1, 2, 3 brings ([1, 2, 3] when the rules don't say, as in old
+ *   snapshots); featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
  */
 export function paytableRows(rules) {
   const tiers = [1, 2, 3, 4, 5];
@@ -86,6 +89,11 @@ export function paytableRows(rules) {
       feature: { chance: percent(rules.chests.featureBp), tiers: rules.featureTierFromChest.map((w) => share(w, tierAll)) },
     },
     featureMults: weighted(rules.featureSoldiers.mults, 100),
+    perTier: (rules.featureSoldiers.perTier ?? [1, 2, 3]).slice(),
+    featureMultRange: {
+      min: Math.min(...rules.featureSoldiers.mults.map((m) => m.value)) / 100,
+      max: Math.max(...rules.featureSoldiers.mults.map((m) => m.value)) / 100,
+    },
     crit: percent(rules.critBp),
     maxWin: mult(rules.maxWin),
     growth: mult(rules.growth),
