@@ -3,7 +3,7 @@
 import { playRound } from './engine.ts'
 import { seededDraw, type Rules } from './legion-rules.ts'
 
-export interface CapStats { cap: number; rtp: number; rtpNormal: number; rtpFeature: number; se: number; capHits: number } // rtp as fractions of the bet
+export interface CapStats { cap: number; rtp: number; rtpNormal: number; rtpFeature: number; se: number; seNormal: number; seFeature: number; capHits: number } // rtp as fractions of the bet
 export interface SimStats {
   rounds: number; byCap: CapStats[]                                   // one per cap, same seed = same battle paths
   openings: { soldier: number; feature: number; blank: number }
@@ -35,6 +35,7 @@ export function simulate(rules: Rules, rounds: number, seed: number, caps: numbe
   onRound?: (i: number, totals: number[]) => void): SimStats {
   const variants = caps.map((cap) => ({ ...rules, maxWin: cap }))
   const sum = caps.map(() => 0), sumN = caps.map(() => 0), sumF = caps.map(() => 0), sumSq = caps.map(() => 0)
+  const sumSqN = caps.map(() => 0), sumSqF = caps.map(() => 0)
   const hits = caps.map(() => 0)
   const openings = { soldier: 0, feature: 0, blank: 0 }
   const entries = { opening: 0, chest: 0 }
@@ -48,6 +49,9 @@ export function simulate(rules: Rules, rounds: number, seed: number, caps: numbe
       sum[c] += r.total; sumN[c] += r.normal; sumF[c] += r.feature
       const t = r.total / 100
       sumSq[c] += t * t
+      const tn = r.normal / 100, tf = r.feature / 100
+      sumSqN[c] += tn * tn
+      sumSqF[c] += tf * tf
       if (r.capped) hits[c]++
       if (c === 0) {
         openings[r.opening.kind]++
@@ -63,10 +67,13 @@ export function simulate(rules: Rules, rounds: number, seed: number, caps: numbe
     }
     onRound?.(i, totals)
   }
-  const byCap = caps.map((cap, c): CapStats => {
-    const mean = sum[c] / 100 / rounds
-    const variance = rounds > 1 ? Math.max(0, (sumSq[c] - rounds * mean * mean) / (rounds - 1)) : 0
-    return { cap, rtp: mean, rtpNormal: sumN[c] / 100 / rounds, rtpFeature: sumF[c] / 100 / rounds, se: Math.sqrt(variance / rounds), capHits: hits[c] }
-  })
+  const se = (sq: number, total: number) => {
+    const mean = total / 100 / rounds
+    return Math.sqrt((rounds > 1 ? Math.max(0, (sq - rounds * mean * mean) / (rounds - 1)) : 0) / rounds)
+  }
+  const byCap = caps.map((cap, c): CapStats => ({
+    cap, rtp: sum[c] / 100 / rounds, rtpNormal: sumN[c] / 100 / rounds, rtpFeature: sumF[c] / 100 / rounds,
+    se: se(sumSq[c], sum[c]), seNormal: se(sumSqN[c], sumN[c]), seFeature: se(sumSqF[c], sumF[c]), capHits: hits[c],
+  }))
   return { rounds, byCap, openings, featureEntries: entries, reinforcements, kills: { mean: killsSum / rounds, max: killsMax }, maxTotal, hitRate: hitRounds / rounds }
 }

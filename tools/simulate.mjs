@@ -50,10 +50,10 @@ const capLine = (hits) => hits === 0
 console.log(`${n.toLocaleString('en')} rounds · seed ${seed} · caps ${caps.join(', ')}${flags.rules ? ` · rules ${flags.rules}` : ''}`);
 console.log(`${'cap'.padEnd(11)}${'total'.padEnd(18)}${'normal'.padEnd(18)}Feature Spin`);
 for (const c of stats.byCap) {
-  console.log(`${String(c.cap).padEnd(11)}${cell(c.rtp, c.se).padEnd(18)}${cell(c.rtpNormal, c.se).padEnd(18)}${cell(c.rtpFeature, c.se)}`);
+  console.log(`${String(c.cap).padEnd(11)}${cell(c.rtp, c.se).padEnd(18)}${cell(c.rtpNormal, c.seNormal).padEnd(18)}${cell(c.rtpFeature, c.seFeature)}`);
 }
 console.log(`${'docx'.padEnd(11)}${pct(target.total).padEnd(18)}${pct(target.normal).padEnd(18)}${pct(target.feature)}`);
-console.log('(± is 1 standard error of the total; normal and Feature Spin share it as a bound, they are correlated parts of one total)');
+console.log('(± is 1 standard error of each figure)');
 console.log(`openings        soldier ${pct(stats.openings.soldier / n, 3)} · Feature Spin ${pct(stats.openings.feature / n, 3)} · blank ${pct(stats.openings.blank / n, 3)}`);
 console.log(`Feature Spin entries per million rounds: ${perMillion(stats.featureEntries.opening + stats.featureEntries.chest)} (opening ${perMillion(stats.featureEntries.opening)}, chest ${perMillion(stats.featureEntries.chest)})`);
 console.log(`reinforcements per million rounds: ${perMillion(stats.reinforcements)}`);
@@ -64,4 +64,4 @@ if (payouts) {
   writeFileSync(flags.payouts, new Uint8Array(payouts.buffer));
   console.log(`payouts: ${n} rows written to ${flags.payouts}`);
 }
-console.log(`${secs.toFixed(1)} s · ${Math.round((n * caps.length) / secs).toLocaleString('en')} rounds per second (${caps.length} caps, single thread)`);
+console.log(`${secs.toFixed(1)} s · ${Math.round((n * caps.length) / secs).toLocaleString('en')} round-plays per second (${caps.length} caps, single thread)`);

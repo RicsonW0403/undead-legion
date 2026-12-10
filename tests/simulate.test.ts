@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { RULES } from '../server/legion-rules.ts'
+import { playRound } from '../server/engine.ts'
+import { RULES, seededDraw } from '../server/legion-rules.ts'
 import { roundSeed, simulate } from '../server/simulate.ts'
 
 describe('simulate', () => {
@@ -40,5 +41,27 @@ describe('simulate', () => {
     const seen = new Set<number>()
     for (let i = 0; i < 100_000; i++) seen.add(roundSeed(1, i))
     expect(seen.size).toBe(100_000)
+  })
+
+  it('reports each part with its own standard error, from the same rounds a direct replay plays', () => {
+    const n = 5_000, seed = 11
+    const totals: number[] = []
+    simulate(RULES, 1, seed) // warm
+    const st = simulate(RULES, n, seed, [1_000_000], (_i, t) => { totals.push(t[0]) })
+    const tot: number[] = [], nor: number[] = [], fea: number[] = []
+    for (let i = 0; i < n; i++) {
+      const r = playRound(RULES, seededDraw(roundSeed(seed, i)))
+      expect(totals[i]).toBe(r.total)
+      tot.push(r.total / 100); nor.push(r.normal / 100); fea.push(r.feature / 100)
+    }
+    const se = (xs: number[]) => {
+      const m = xs.reduce((a, b) => a + b, 0) / xs.length
+      return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1) / xs.length)
+    }
+    const c = st.byCap[0]
+    expect(c.se).toBeCloseTo(se(tot), 9)
+    expect(c.seNormal).toBeCloseTo(se(nor), 9)
+    expect(c.seFeature).toBeCloseTo(se(fea), 9)
+    expect(c.seNormal).not.toBeCloseTo(c.se, 6)
   })
 })
