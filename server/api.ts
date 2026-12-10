@@ -7,12 +7,13 @@
 //                                                          are configured; hub: PLATFORM_URL
 //   POST /api/session   { launch } → { token, player: { id, name }, balance }   404 bad_launch, 502 unreachable
 //   /api/legion/*       player routes (x-session-token, 401 no_session without a live session); see legion-api.ts
-//   /api/admin/*        admin routes arrive with Task 8 (404 until then)
+//   /api/admin/*        admin routes (x-admin-key + x-admin-email + x-admin-role, Contract 3); see admin-api.ts
 //
 // Errors are { error, code? } with the HTTP status.
 
 import { randomInt } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createAdminApi } from './admin-api.ts'
 import type { ApiHandler } from './app.ts'
 import { connect, migrate, type Sql } from './db.ts'
 import { HttpError, errorBody, readJson, requireJson, send } from './http.ts'
@@ -58,6 +59,7 @@ export function createApi(opts: ApiOptions): Api {
   let sessions: Sessions | null = null
   let spins: Spins | null = null
   let legionApi: ReturnType<typeof createLegionApi> | null = null
+  let adminApi: ReturnType<typeof createAdminApi> | null = null
   let closed = false
   let timer: ReturnType<typeof setInterval> | null = null
   let sweeping: Promise<void> | null = null
@@ -85,9 +87,10 @@ export function createApi(opts: ApiOptions): Api {
     try {
       await migrate(db)
       sql = db
+      const rules = createRulesStore(db)
+      adminApi = createAdminApi({ rules, serviceKey: opts.adminServiceKey })
       if (platform) {
         sessions = createSessions(db, platform, log)
-        const rules = createRulesStore(db)
         spins = createSpins({ sql: db, platform, rules, draw: opts.draw ?? ((n) => randInt(n)), reelDraw: opts.reelDraw ?? ((n) => randInt(n)), log })
         legionApi = createLegionApi({ spins, rules })
         if (sweepMs > 0 && !closed) {
@@ -103,6 +106,7 @@ export function createApi(opts: ApiOptions): Api {
       sql = null
       spins = null
       legionApi = null
+      adminApi = null
       await db.end({ timeout: 1 }).catch(() => {})
       if (!closed) {
         retryTimer = setTimeout(() => void start(), 10_000)
@@ -134,6 +138,10 @@ export function createApi(opts: ApiOptions): Api {
       requireJson(req)
       if (!sql) throw new HttpError(503, error ?? 'Starting up', 'no_database')
       const path = url.pathname
+      if (path.startsWith('/api/admin/')) {
+        if (!opts.adminServiceKey || !adminApi) throw new HttpError(404, 'Not found')
+        if (await adminApi.handle(req, res, url)) return true
+      }
       if (path === '/api/session' || path.startsWith('/api/legion/')) {
         if (!sessions || !spins || !legionApi) throw new HttpError(503, 'No platform wallet is configured: play in local mode', 'no_platform')
         if (path === '/api/session') {
