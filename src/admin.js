@@ -5,7 +5,7 @@
 // through PUT /api/admin/rules instead (it holds no admin key).
 import { checkRules, RULES } from '../server/legion-rules.ts';
 import settings from '../spec/undead-legion-settings.json';
-import { fromForm, parseValue, showValue, sums, toForm } from './admin-model.js';
+import { badFields, fromForm, parseValue, showValue, sums, toForm } from './admin-model.js';
 import { mult } from './format.js';
 import { localRules, RULES_KEY } from './local-backend.js';
 
@@ -19,6 +19,7 @@ const LIST_TABLES = new Set(['general', 'betSteps']);
 
 let fields = toForm(localRules());
 let platform = false;
+let typed = new Map(); // field index → the text in an input, kept while it does not parse (the field keeps its last good value)
 const rulesOf = () => fromForm(fields);
 const dirty = () => JSON.stringify(rulesOf()) !== JSON.stringify(localRules());
 
@@ -99,22 +100,27 @@ function drawSums() {
 
 function check() {
   const errs = checkRules(rulesOf());
+  const bad = badFields(fields, typed);
   $('#errors').innerHTML = errs.map((e) => `<li>${esc(e)}</li>`).join('');
-  $('#save').disabled = errs.length > 0;
+  $('#save').disabled = errs.length > 0 || bad.length > 0;
+  $('#export').disabled = bad.length > 0;
   drawSums();
   const running = !!worker;
   cancelSim();
   clearSim();
   if (!running) $('#sim-note').textContent = '';
+  $('#simulate').disabled = bad.length > 0;
   const saved = localStorage.getItem(RULES_KEY) != null;
-  status(errs.length ? `${errs.length} problem${errs.length > 1 ? 's' : ''}: nothing can be saved until they are fixed.`
+  status(bad.length ? `Not a valid number in: ${bad.join(', ')}. Nothing can be saved, exported or simulated until it is fixed.`
+    : errs.length ? `${errs.length} problem${errs.length > 1 ? 's' : ''}: nothing can be saved until they are fixed.`
     : platform ? 'The rules pass the checks.'
       : dirty() ? 'Edited, not saved.' : saved ? 'The game plays these test rules.' : "The game plays the sheet's rules (V5.9-R2).");
   if (platform) drawPlatform(errs);
-  return errs;
+  return bad.length ? [...errs, 'invalid text'] : errs;
 }
 
 function drawAll() {
+  typed = new Map();
   drawSections();
   check();
 }
@@ -125,8 +131,8 @@ $('#sections').addEventListener('input', (e) => {
   const f = fields[Number(el.dataset.i)];
   const v = parseValue(f.unit, el.value);
   el.classList.toggle('bad', Number.isNaN(v));
-  if (Number.isNaN(v)) return;
-  f.value = v;
+  if (Number.isNaN(v)) typed.set(Number(el.dataset.i), el.value);
+  else { typed.delete(Number(el.dataset.i)); f.value = v; }
   check();
 });
 $('#sections').addEventListener('click', (e) => {
@@ -143,6 +149,7 @@ $('#sections').addEventListener('click', (e) => {
 
 function drawPlatform(errs) {
   $('#platform-json').hidden = false;
+  if (typed.size) errs = [...errs, 'invalid text'];
   const version = Number($('#p-version').value);
   $('#p-body').value = errs.length ? '' : JSON.stringify({ rules: rulesOf(), version: Number.isInteger(version) ? version : 1, note: $('#p-note').value.trim() || 'Changed the rules' }, null, 1);
 }
@@ -168,6 +175,7 @@ $('#discard').addEventListener('click', () => { fields = toForm(localRules()); d
 $('#sheet').addEventListener('click', () => { fields = toForm(structuredClone(RULES)); drawAll(); });
 $('#clear').addEventListener('click', () => { localStorage.removeItem(RULES_KEY); fields = toForm(structuredClone(RULES)); drawAll(); });
 $('#export').addEventListener('click', () => {
+  if (typed.size) return;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(rulesOf(), null, 1)], { type: 'application/json' }));
   a.download = 'undead-legion-rules.json';
@@ -216,7 +224,7 @@ function startSim() {
   const rounds = parseValue('int', $('#sim-rounds').value.replaceAll(',', ''));
   const bad = !(rounds >= 1 && rounds <= 100_000_000);
   $('#sim-rounds').classList.toggle('bad', bad);
-  if (bad || checkRules(rulesOf()).length) return;
+  if (bad || typed.size || checkRules(rulesOf()).length) return;
   worker?.terminate();
   worker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' });
   clearSim();

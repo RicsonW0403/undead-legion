@@ -124,3 +124,10 @@ export function sums(fields) {
   for (const f of fields) if (f.sum) out[f.sum] = (out[f.sum] ?? 0) + f.value;
   return out;
 }
+
+/** The labels of the fields whose typed text does not parse; `typed` maps a field's index to the text in its input. */
+export function badFields(fields, typed) {
+  const out = [];
+  for (const [i, text] of typed) if (fields[i] && Number.isNaN(parseValue(fields[i].unit, text))) out.push(fields[i].label);
+  return out;
+}

@@ -46,6 +46,16 @@ const save = async () => {
 check('the sheet crit shows 5.00% in the game Paytable', (await paytable()).includes('5.00%'));
 check('the admin shows the sheet crit as 5.00', (await admin.inputValue('input[aria-label="Crit chance"]')) === '5.00');
 
+// unparsable text: Save, Export and Simulate are off and the status names the field; a valid value turns them back on
+await setField('Crit chance', 'abc');
+const off = async () => (await admin.isDisabled('#save')) && (await admin.isDisabled('#export')) && (await admin.isDisabled('#simulate'));
+check('"abc" in Crit chance: Save, Export and Simulate are disabled', await off());
+check('the status names the bad field', (await text(admin, '#status')).includes('Crit chance'), await text(admin, '#status'));
+await setField('Crit chance', '');
+check('an empty Crit chance also disables Save', await admin.isDisabled('#save'));
+await setField('Crit chance', '5');
+check('a valid value enables Save, Export and Simulate again', !(await admin.isDisabled('#save')) && !(await admin.isDisabled('#export')) && !(await admin.isDisabled('#simulate')));
+
 // crit 6.00% saved: the idle game tab picks it up
 await setField('Crit chance', '6');
 await save();

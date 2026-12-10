@@ -2,7 +2,7 @@
 
 import { expect, it } from 'vitest'
 // @ts-expect-error plain JS module without types
-import { fromForm, parseValue, percent, showValue, toForm } from '../src/admin-model.js'
+import { badFields, fromForm, parseValue, percent, showValue, toForm } from '../src/admin-model.js'
 import { checkRules, RULES } from '../server/legion-rules.ts'
 
 it('turns the rules into fields and back without losing or changing anything', () => {
@@ -54,4 +54,13 @@ it('reads and shows each unit with integer math', () => {
   expect(parseValue('int', ' 12 ')).toBe(12)
   for (const bad of ['', 'x', '1.234', '-1', '1e3']) expect(parseValue('bp', bad)).toBeNaN()
   expect(parseValue('int', '1.5')).toBeNaN()
+})
+
+it('lists the fields whose typed text does not parse', () => {
+  const fields = toForm(RULES)
+  const crit = fields.findIndex((f: { path: string }) => f.path === 'critBp')
+  const growth = fields.findIndex((f: { path: string }) => f.path === 'growth')
+  expect(badFields(fields, new Map())).toEqual([])
+  expect(badFields(fields, new Map([[crit, 'abc'], [growth, '1.30']]))).toEqual(['Crit chance'])
+  expect(badFields(fields, new Map([[crit, ''], [growth, '-1']]))).toEqual(['Crit chance', 'Monster growth per stage from stage 6'])
 })
