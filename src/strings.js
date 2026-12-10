@@ -19,3 +19,18 @@ Object.assign(S, {
   bigWin: (amount) => `BIG WIN ${amount}!`,
   lost: 'The legion fell. No win.',
 });
+Object.assign(S, {
+  // Drawn on the canvas during playback.
+  crit: 'CRIT',
+  damage: (n) => `−${n}`,
+  healed: (n) => `+${n}`,
+  reward: (multiplier) => `+${multiplier}`,
+  hpMult: (x) => `HP ×${x}`,
+  atkMult: (x) => `ATK ×${x}`,
+  featureChest: 'Feature Spin!',
+  reinforcement: '+1 soldier',
+  tierBanner: (n) => `${S.feature} · Tier ${n}`,
+  totalBanner: (multiplier) => `Total ${multiplier}`,
+  maxWin: (multiplier) => `MAX WIN ${multiplier}`,
+  noWin: 'No win',
+});

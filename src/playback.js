@@ -8,17 +8,22 @@ export const BEAT_MS = { reels: 1400, summon: 700, monster: 500, hit: 380, count
 export const SPEEDS = [1, 2, 4];
 const BIG_WIN = 10000; // hundredths of the bet: 100x
 
-/** Forest, empty lane, total 0. `paused` holds the normal world while Feature Spin plays (scene.js ignores it). */
+/**
+ * Forest, empty lane, total 0. `paused` holds the normal world while Feature Spin plays (scene.js reads it only to
+ * bring the normal soldier back on exitFeature). `reels` stays the opening's; `featureReels` is the last Feature Spin
+ * soldier's reels, shown in the reel box while Feature Spin plays (null before the first and after leaving).
+ */
 export function initialState() {
-  return { world: 'normal', reels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1, total: 0,
-    featureTier: 0, banner: null, paused: [] };
+  return { world: 'normal', reels: null, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
+    total: 0, featureTier: 0, banner: null, paused: [] };
 }
 
 /** The next state; the input is never mutated. */
 export function apply(state, ev) {
   switch (ev.e) {
     case 'reels':
-      return state.world === 'normal' && state.paused.length === 0 ? { ...state, reels: ev.cells.slice() } : state;
+      if (state.world === 'normal' && state.paused.length === 0) return { ...state, reels: ev.cells.slice() };
+      return state.world === 'feature' ? { ...state, featureReels: ev.cells.slice() } : state;
     case 'summon':
       return ev.queued ? { ...state, queue: [...state.queue, ev.soldier] } : { ...state, soldier: ev.soldier };
     case 'monster':
@@ -33,9 +38,14 @@ export function apply(state, ev) {
     case 'gold':
     case 'end':
       return { ...state, total: ev.total };
-    case 'enterFeature':
-      return { ...state, paused: [...state.paused, { soldier: state.soldier, queue: state.queue, kills: state.kills, stage: state.stage }],
-        world: 'feature', featureTier: ev.tier, soldier: null, queue: [], kills: 0, stage: 1, monster: null };
+    case 'enterFeature': {
+      // A chest pauses the normal world (its soldier has just made a kill); a Feature Spin opening has none to pause.
+      const paused = state.soldier
+        ? [...state.paused, { soldier: state.soldier, queue: state.queue, kills: state.kills, stage: state.stage }]
+        : state.paused;
+      return { ...state, paused,
+        world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, monster: null };
+    }
     case 'fall':
       return { ...state, soldier: null };
     case 'takeover': {
@@ -46,7 +56,7 @@ export function apply(state, ev) {
     case 'exitFeature': {
       if (state.paused.length === 0) return { ...state, soldier: null, monster: null };
       const p = state.paused[state.paused.length - 1];
-      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, monster: null,
+      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null,
         soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage };
     }
     default: // featureChest, and anything unknown

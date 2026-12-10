@@ -712,11 +712,15 @@ function canvasFor(name, white) {
   return c;
 }
 
+/** Whether `name` is one of SPRITES' own sprites (not an inherited property such as 'toString'). */
+export const hasSprite = name => typeof name === 'string' && Object.hasOwn(SPRITES, name);
+
 /**
  * Draws sprite `name` with its top-left corner at device pixel (x, y), each art pixel `scale` device pixels wide.
- * `flip` mirrors it (to face left), `flash` (0..1) tints it white, `alpha` fades it.
+ * `flip` mirrors it (to face left), `flash` (0..1) tints it white, `alpha` fades it. An unknown name draws nothing.
  */
 export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, alpha = 1 } = {}) {
+  if (!hasSprite(name)) return; // an unknown name draws nothing
   const sprite = SPRITES[name];
   const w = sprite.w * scale;
   const h = sprite.h * scale;

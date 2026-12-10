@@ -1,0 +1,71 @@
+// Finds a seeded round of a given shape and prints a ?force= string that replays it exactly in local mode, with the
+// beat indexes worth a screenshot. Every draw of the round (and of its reel layout) is recorded as label:value, so
+// src/local-backend.js forcedDraw serves them back in order; the string is checked by replaying it here first.
+// Usage: node tools/force-round.mjs [long|takeover|chest|feature] [maxSeed=20000]
+//   long:     the longest round that enters Feature Spin from a chest and comes back (for tools/perf-check.mjs)
+//   takeover: a short round with a Feature Spin takeover
+//   chest:    a short round with a heal and a gold chest
+//   feature:  a round that enters Feature Spin from a chest
+import { pathToFileURL } from 'node:url';
+import { playRound } from '../server/engine.ts';
+import { RULES, seededDraw } from '../server/legion-rules.ts';
+import { forcedDraw } from '../src/local-backend.js';
+
+const has = (ev, e) => ev.some(x => x.e === e);
+const fromChest = ev => ev.some((x, i) => x.e === 'enterFeature' && i > 0 && ev[i - 1].e === 'featureChest');
+const SHAPES = {
+  long: { ok: ev => fromChest(ev) && has(ev, 'exitFeature') && has(ev, 'takeover'), score: ev => ev.length },
+  takeover: { ok: ev => has(ev, 'takeover'), score: ev => -ev.length },
+  chest: { ok: ev => has(ev, 'heal') && has(ev, 'gold'), score: ev => -ev.length },
+  feature: { ok: ev => fromChest(ev) && has(ev, 'exitFeature'), score: ev => -ev.length },
+};
+
+/** A draw that records every (label, value) it serves. */
+function recording(draw, log) {
+  return (n, label) => {
+    const v = draw(n, label);
+    log.push(`${label}:${v}`);
+    return v;
+  };
+}
+
+/** Plays seed `seed` and returns its events and the force string that reproduces it. */
+export function recordRound(seed) {
+  const log = [];
+  const r = playRound(RULES, recording(seededDraw(seed), log), { record: true, reelDraw: recording(seededDraw(seed + 1000), log) });
+  return { events: r.events, force: log.join(',') };
+}
+
+/** Replays a force string the way the page does (one forcedDraw for the round, one for the reels); throws on a miss. */
+export function replay(force) {
+  const miss = (n, label) => { throw new Error(`force string ran out at ${label}`); };
+  return playRound(RULES, forcedDraw(force, miss), { record: true, reelDraw: forcedDraw(force, miss) }).events;
+}
+
+export function findRound(shape = 'long', maxSeed = 20000) {
+  const { ok, score } = SHAPES[shape];
+  let best = null;
+  for (let seed = 1; seed <= maxSeed; seed++) {
+    const ev = playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events;
+    if (ok(ev) && (!best || score(ev) > best.score)) best = { seed, score: score(ev) };
+  }
+  if (!best) throw new Error(`no ${shape} round in seeds 1-${maxSeed}`);
+  const { events, force } = recordRound(best.seed);
+  if (JSON.stringify(replay(force)) !== JSON.stringify(events)) throw new Error('the force string does not replay the round');
+  return { seed: best.seed, events, force };
+}
+
+/** The index of the first event of each type. */
+export function landmarks(events) {
+  const out = {};
+  events.forEach((x, i) => { if (!(x.e in out)) out[x.e] = i; });
+  return out;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const shape = process.argv[2] ?? 'long';
+  const { seed, events, force } = findRound(shape, Number(process.argv[3] ?? 20000));
+  console.error(`seed ${seed}: ${events.length} events, total ${events.at(-1).total}; first beat of each kind:`, JSON.stringify(landmarks(events)));
+  console.error(events.map((x, i) => `${i}:${x.e}`).join(' '));
+  console.log(force);
+}

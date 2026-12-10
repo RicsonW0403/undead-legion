@@ -77,6 +77,14 @@ describe('worlds', () => {
     expect(t.monster!.hp).toBe(50)
     expect(t.monster!.maxHp).toBe(80)
   })
+  it('featureReels holds the last Feature Spin reels shown, cleared on entering and leaving', () => {
+    expect(initialState().featureReels).toBeNull()
+    expect(stateAt(script, 8).featureReels).toBeNull()
+    expect(stateAt(script, 9).featureReels).toEqual([9, 9, 9, 9, 9, 9, 9, 9, 9])
+    expect(stateAt(script, 16).featureReels).toEqual([9, 9, 9, 9, 9, 9, 9, 9, 9])
+    expect(stateAt(script, 17).featureReels).toBeNull()
+    expect(stateAt(script, 0).featureReels).toBeNull()
+  })
   it('a round that opens on Feature Spin and exits stays in the feature world', () => {
     const s = apply({ ...initialState(), world: 'feature', featureTier: 1 }, { e: 'exitFeature' })
     expect(s).toMatchObject({ world: 'feature', soldier: null, monster: null })
@@ -104,6 +112,17 @@ describe('chest round trip on real engine scripts', () => {
     }
     expect(checked).toBeGreaterThan(0)
     expect(withHeal).toBeGreaterThan(0)
+  })
+  it('a real round that opens on Feature Spin has no normal world to return to: it stays in hell to the end', () => {
+    for (const seed of [3, 4, 5, 6, 7]) {
+      const ev = playRound(RULES, forced({ opening: [3025] }, seededDraw(seed)), { record: true, reelDraw: seededDraw(seed + 1) }).events!
+      const enter = ev.findIndex((e) => e.e === 'enterFeature')
+      expect(enter).toBe(1)
+      expect(stateAt(ev, enter).paused).toEqual([])
+      const exit = ev.findIndex((e) => e.e === 'exitFeature')
+      expect(stateAt(ev, exit)).toMatchObject({ world: 'feature', soldier: null, monster: null })
+      expect(stateAt(ev, ev.length - 1).world).toBe('feature')
+    }
   })
   it('forced draws still produce a playable script', () => {
     const r = playRound(RULES, forced({}, seededDraw(7)), { record: true, reelDraw: seededDraw(8) })

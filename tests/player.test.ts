@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest'
+import { RULES, seededDraw } from '../server/legion-rules.ts'
+import { playRound, type RoundEvent } from '../server/engine.ts'
+// @ts-expect-error plain JS module without types
+import { createPlayer } from '../src/player.js'
+// @ts-expect-error plain JS module without types
+import { apply, BEAT_MS, initialState, stateAt } from '../src/playback.js'
+import { forced } from './draws.ts'
+
+const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
+/** The n-th seeded round (from seed 1) that opens on a soldier and has at least 8 beats. */
+const fight = (n: number) => {
+  for (let seed = 1; ; seed++) {
+    const ev = round(seed)
+    if (ev[1]?.e === 'summon' && ev[2]?.e === 'monster' && ev.length >= 8 && --n === 0) return ev
+  }
+}
+// A Feature Spin round from the opening: tier 3, three soldiers.
+const featureRound = () => playRound(RULES, forced({ opening: [3025] }, seededDraw(3)), { record: true, reelDraw: seededDraw(4) }).events!
+
+/** A player on a fake clock, a manual requestAnimationFrame and a scene that records every render. */
+function rig() {
+  let clock = 0
+  let queue: Array<(ts: number) => void> = []
+  const renders: Array<{ state: any; beat: any; t: number }> = []
+  const events: Array<[number, any]> = []
+  const done: any[] = []
+  const scene = { render: (state: any, beat: any = null, t = 0) => { renders.push({ state, beat, t }) } }
+  const player = createPlayer({
+    scene,
+    now: () => clock,
+    raf: (cb: (ts: number) => void) => { queue.push(cb) },
+    onEvent: (i: number, ev: any) => { events.push([i, ev]) },
+    onDone: (s: any) => { done.push(s) },
+  })
+  /** Advances the clock by `ms` and runs the frames that were requested. */
+  const frame = (ms = 16) => {
+    clock += ms
+    const q = queue
+    queue = []
+    for (const cb of q) cb(clock)
+  }
+  /** Frames of `step` ms until done (or `limit` ms pass). Returns the time it took. */
+  const runOut = (step = 1, limit = 10_000_000) => {
+    const start = clock
+    while (done.length === 0 && clock - start < limit) frame(step)
+    return clock - start
+  }
+  return { player, renders, events, done, frame, runOut, pending: () => queue.length, now: () => clock }
+}
+
+describe('createPlayer', () => {
+  it('fires onEvent once per event, in order, and onDone once with stateAt(last)', () => {
+    for (const ev of [fight(3), fight(4), featureRound()]) {
+      const r = rig()
+      r.player.play(ev, 1)
+      expect(r.player.playing).toBe(true)
+      r.runOut(16)
+      expect(r.events.map(([i]) => i)).toEqual(ev.map((_: unknown, i: number) => i))
+      r.events.forEach(([i, e]) => expect(e).toBe(ev[i]))
+      expect(r.done).toHaveLength(1)
+      expect(r.done[0]).toEqual(stateAt(ev, ev.length - 1))
+      expect(r.player.playing).toBe(false)
+      for (let k = 0; k < 20; k++) r.frame(1000)
+      expect(r.done).toHaveLength(1)
+      expect(r.events).toHaveLength(ev.length)
+    }
+  })
+
+  it('fires onEvent(0) as play starts and draws the first beat at t = 0', () => {
+    const ev = fight(3)
+    const r = rig()
+    r.player.play(ev, 1)
+    expect(r.events).toEqual([[0, ev[0]]])
+    expect(r.renders[0]).toEqual({ state: initialState(), beat: ev[0], t: 0 })
+  })
+
+  it('renders the state before each beat, that beat and its progress', () => {
+    const ev = featureRound()
+    const r = rig()
+    r.player.play(ev, 1)
+    // Halfway through each beat in turn.
+    let before = initialState()
+    for (let i = 0; i < ev.length; i++) {
+      const ms = BEAT_MS[ev[i].e]
+      r.frame(ms / 2)
+      const last = r.renders.at(-1)!
+      expect(last.beat).toBe(ev[i])
+      expect(last.t).toBeCloseTo(0.5, 6)
+      expect(last.state).toEqual(before)
+      r.frame(ms / 2) // the beat's end: the event is applied and the next beat starts at t = 0
+      before = apply(before, ev[i])
+      if (i + 1 < ev.length) expect(r.renders.at(-1)).toEqual({ state: before, beat: ev[i + 1], t: 0 })
+    }
+    expect(r.done).toHaveLength(1)
+  })
+
+  it('ends on the last beat held at t = 1 over the end state, so the end banner stays up', () => {
+    const ev = fight(5)
+    const r = rig()
+    r.player.play(ev, 4)
+    r.runOut(16)
+    const last = r.renders.at(-1)!
+    expect(last.state).toEqual(stateAt(ev, ev.length - 1))
+    expect(last.beat).toBe(ev.at(-1))
+    expect(last.beat.e).toBe('end')
+    expect(last.t).toBe(1)
+  })
+
+  it('a late frame fires every beat it passed over, in order', () => {
+    const ev = fight(1)
+    const r = rig()
+    r.player.play(ev, 1)
+    r.frame(BEAT_MS.reels + BEAT_MS.summon + BEAT_MS.monster + 10)
+    expect(r.events.map(([i]) => i)).toEqual([0, 1, 2, 3])
+    expect(r.renders.at(-1)!.beat).toBe(ev[3])
+    expect(r.renders.at(-1)!.state).toEqual(stateAt(ev, 2))
+  })
+
+  it('skip() during beat 3 calls onDone once with the end state, and no further onEvent', () => {
+    const ev = fight(2)
+    const r = rig()
+    r.player.play(ev, 1)
+    r.frame(BEAT_MS[ev[0].e] + BEAT_MS[ev[1].e] + BEAT_MS[ev[2].e] + 5)
+    expect(r.events.at(-1)![0]).toBe(3)
+    const fired = r.events.length
+    r.player.skip()
+    expect(r.player.playing).toBe(false)
+    expect(r.done).toHaveLength(1)
+    expect(r.done[0]).toEqual(stateAt(ev, ev.length - 1))
+    const last = r.renders.at(-1)!
+    expect(last).toEqual({ state: stateAt(ev, ev.length - 1), beat: ev.at(-1), t: 1 })
+    const renders = r.renders.length
+    for (let k = 0; k < 50; k++) r.frame(500)
+    expect(r.events).toHaveLength(fired)
+    expect(r.done).toHaveLength(1)
+    expect(r.renders).toHaveLength(renders)
+  })
+
+  it('skip() after done, or before any play, does nothing', () => {
+    const ev = fight(3)
+    const r = rig()
+    r.player.skip()
+    expect(r.done).toHaveLength(0)
+    expect(r.renders).toHaveLength(0)
+    r.player.play(ev, 4)
+    r.runOut(16)
+    const renders = r.renders.length
+    r.player.skip()
+    r.player.skip()
+    expect(r.done).toHaveLength(1)
+    expect(r.renders).toHaveLength(renders)
+  })
+
+  it('setSpeed(4) halves the remaining beats relative to 2×, from the next beat on', () => {
+    const ev = featureRound()
+    const at2 = rig()
+    const at4 = rig()
+    at2.player.play(ev, 2)
+    at4.player.play(ev, 2)
+    // Into beat 1, then switch one of them to 4×.
+    const into = BEAT_MS[ev[0].e] / 2 + 100
+    at2.frame(into)
+    at4.frame(into)
+    at4.player.setSpeed(4)
+    const rest2 = at2.runOut(1)
+    const rest4 = at4.runOut(1)
+    // The beat already running keeps its 2× length; every later beat is half as long.
+    const current = BEAT_MS[ev[0].e] / 2 + BEAT_MS[ev[1].e] / 2 - into
+    expect(rest4 - current).toBeCloseTo((rest2 - current) / 2, -1)
+    expect(at4.done[0]).toEqual(at2.done[0])
+  })
+
+  it('play([]) (a refunded spin) calls onDone at once with initialState()', () => {
+    const r = rig()
+    r.player.play([], 1)
+    expect(r.done).toEqual([initialState()])
+    expect(r.events).toEqual([])
+    expect(r.player.playing).toBe(false)
+    r.frame(1000)
+    expect(r.done).toHaveLength(1)
+  })
+
+  it('play() during a round abandons it: the old round fires nothing more', () => {
+    const a = fight(3)
+    const b = fight(6)
+    const r = rig()
+    r.player.play(a, 1)
+    r.frame(100)
+    r.player.play(b, 4)
+    r.runOut(16)
+    expect(r.done).toHaveLength(1)
+    expect(r.done[0]).toEqual(stateAt(b, b.length - 1))
+    expect(r.events.filter(([, e]) => a.includes(e) && !b.includes(e))).toEqual([[0, a[0]]])
+    expect(r.events.slice(1).map(([i]) => i)).toEqual(b.map((_: unknown, i: number) => i))
+  })
+
+  it('onDone may start the next round (playing is false by then)', () => {
+    const a = fight(3)
+    const b = fight(6)
+    const seen: boolean[] = []
+    let clock = 0
+    let queue: Array<() => void> = []
+    let rounds = 0
+    const player = createPlayer({
+      scene: { render() {} },
+      now: () => clock,
+      raf: (cb: () => void) => { queue.push(cb) },
+      onEvent() {},
+      onDone() { seen.push(player.playing); if (++rounds === 1) player.play(b, 4) },
+    })
+    player.play(a, 4)
+    for (let k = 0; k < 10_000 && rounds < 2; k++) { clock += 16; const q = queue; queue = []; q.forEach((cb) => cb()) }
+    expect(rounds).toBe(2)
+    expect(seen).toEqual([false, false])
+  })
+
+  it('gives an unknown event a default length instead of stalling', () => {
+    const ev = [{ e: 'reels', world: 'normal', cells: [0, 0, 0, 1, 1, 1, 2, 2, 2] }, { e: 'mystery' }, { e: 'end', total: 0, normal: 0, feature: 0, capped: false }] as unknown as RoundEvent[]
+    const r = rig()
+    r.player.play(ev, 1)
+    const took = r.runOut(16, 60_000)
+    expect(r.done).toHaveLength(1)
+    expect(took).toBeLessThan(10_000)
+  })
+})
