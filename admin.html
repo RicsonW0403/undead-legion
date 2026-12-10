@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Undead Legion · Test odds</title>
+  <link rel="stylesheet" href="/src/admin.css" />
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Undead Legion · Test odds</h1>
+      <p class="temp">Temporary admin page, until the game's odds are set in the hub's admin. No login: rules saved here are played only by
+        <b>this browser's</b> game in local mode (an open game tab picks them up between rounds). Percentages are chances out of 100%;
+        <b>×</b> is a multiple of the bet.</p>
+    </div>
+    <a class="btn" href="/">Open the game</a>
+  </header>
+
+  <section class="bar" aria-live="polite">
+    <p id="status"></p>
+    <div class="actions">
+      <button class="btn primary" id="save">Save for the game</button>
+      <button class="btn" id="discard">Discard edits</button>
+      <button class="btn" id="sheet">Reset to V5.9-R2</button>
+      <button class="btn danger" id="clear">Stop test odds</button>
+      <button class="btn" id="export">Export JSON</button>
+      <label class="btn">Import JSON<input type="file" id="import" accept="application/json,.json" hidden /></label>
+    </div>
+    <ul id="errors" class="errors"></ul>
+    <div id="platform-json" hidden>
+      <p>This game runs on its server: send this body to <code>PUT /api/admin/rules</code> (the hub's admin does this). This page holds no admin key.
+        <b>version</b> is the live version you are replacing.</p>
+      <div class="pick two">
+        <label class="field">Version <input id="p-version" value="1" inputmode="numeric" /></label>
+        <label class="field">Note <input id="p-note" value="Changed the rules" /></label>
+      </div>
+      <textarea id="p-body" readonly rows="8"></textarea>
+      <button class="btn" id="p-copy">Copy</button>
+    </div>
+  </section>
+
+  <main>
+    <section class="card wide" id="sim-card">
+      <h2>Simulation</h2>
+      <div class="sim">
+        <label class="field">Rounds <input id="sim-rounds" value="1000000" inputmode="numeric" /></label>
+        <button class="btn" id="simulate">Simulate</button>
+        <button class="btn" id="sim-cancel" hidden>Cancel</button>
+        <progress id="sim-progress" max="1" value="0" hidden></progress>
+        <span id="sim-note" class="hint"></span>
+      </div>
+      <table class="slots figures" id="sim-table">
+        <thead><tr><th></th><th>Simulated RTP</th><th>± standard error</th><th>Target</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Total</th><td id="s-total">—</td><td id="s-total-se">—</td><td id="t-total"></td></tr>
+          <tr><th scope="row">Normal</th><td id="s-normal">—</td><td id="s-normal-se">—</td><td id="t-normal"></td></tr>
+          <tr><th scope="row">Feature Spin</th><td id="s-feature">—</td><td id="s-feature-se">—</td><td id="t-feature"></td></tr>
+        </tbody>
+      </table>
+      <dl class="figures">
+        <div><dt>Hit rate (rounds that win)</dt><dd id="s-hit">—</dd></div>
+        <div><dt>Cap hits</dt><dd id="s-cap">—</dd></div>
+        <div><dt>Max win</dt><dd id="s-max">—</dd></div>
+      </dl>
+      <p class="hint">The simulation plays the game's own engine under the draft's max win. Changing any setting cancels a running simulation.</p>
+    </section>
+    <div id="sections" class="sections"></div>
+  </main>
+  <script type="module" src="/src/admin.js"></script>
+</body>
+</html>

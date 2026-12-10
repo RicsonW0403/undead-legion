@@ -16,9 +16,9 @@
 // (a reload mid-round) is replayed on load with the banner "Replaying your last round" and marked seen after.
 // History replays a recent round watch-only: no balance change, no seen, no money.
 import { coins, mult } from './format.js';
-import { autoNext, canSpin, stepBet, validBet } from './game.js';
+import { autoNext, canSpin, nearestBet, stepBet, validBet } from './game.js';
 import { openHistory } from './history.js';
-import { createLocalBackend, forcedDraw } from './local-backend.js';
+import { createLocalBackend, forcedDraw, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
 import { beatMs, initialState, resultLine, shownBalance, SPEEDS, stateAt } from './playback.js';
 import { createPlayer } from './player.js';
@@ -119,6 +119,7 @@ function startGame(backend, { local = false, test = null } = {}) {
     autoWait: null, // the finished round's context while Auto waits for the tab to be shown
     line: null, // the line's main part, kept when a note is added
     note: null, // the note under it (why Auto stopped), kept until the next spin starts
+    rulesChanged: false, // the stand-in admin saved new rules; taken up between rounds (syncRules)
   };
 
   const hook = {
@@ -168,6 +169,34 @@ function startGame(backend, { local = false, test = null } = {}) {
       topUpBusy: st.topUpBusy,
       muted: sfx.isMuted(),
       home: false, // ⌂ leads back to the hub: server mode only (Task 7)
+    });
+  }
+
+  /**
+   * Takes up rules the stand-in admin saved (a `storage` event in another tab): only between rounds, never while a round
+   * plays or a request is in flight, so a round always runs on the rules it started with. The paytable and the bet steps
+   * read st.rules, so they follow; a bet the new rules no longer offer snaps to the nearest step. A change that comes
+   * mid-round waits (rulesChanged) for the round's end, or for the next spin.
+   */
+  async function syncRules() {
+    if (!st.rulesChanged || playing() || st.busy || st.loadFailed) return;
+    st.rulesChanged = false;
+    st.busy = true;
+    draw();
+    try {
+      const me = await backend.me();
+      st.rules = me.rules;
+      st.bet = nearestBet(steps(), st.bet);
+      store.set(BET_KEY, String(st.bet));
+    } catch { st.rulesChanged = true; } // tried again at the next chance
+    st.busy = false;
+    draw();
+  }
+  if (local) {
+    addEventListener('storage', (ev) => {
+      if (ev.key !== RULES_KEY && ev.key !== null) return; // null: storage cleared
+      st.rulesChanged = true;
+      void syncRules();
     });
   }
 
@@ -256,6 +285,7 @@ function startGame(backend, { local = false, test = null } = {}) {
     hook.seenCount++;
     if (st.round === r) st.round = null;
     if (r.auto) continueAuto({ spin, error });
+    else void syncRules();
     draw();
   }
 
@@ -265,6 +295,16 @@ function startGame(backend, { local = false, test = null } = {}) {
     st.busy = true;
     line(null);
     draw();
+    if (st.rulesChanged) { // saved mid-round (Auto goes straight on): the bet may need to snap before it is sent
+      st.busy = false;
+      await syncRules();
+      if (!canSpin({ playing: playing(), balance: st.shown, bet: st.bet, busy: st.busy })) {
+        if (st.auto) stopAuto('balance'); // the snapped bet is more than the balance
+        draw();
+        return false;
+      }
+      st.busy = true;
+    }
     let r;
     try {
       r = await backend.spin({ key: newKey(), bet: st.bet });

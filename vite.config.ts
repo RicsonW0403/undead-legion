@@ -34,6 +34,7 @@ export default defineConfig(({ mode }) => {
     plugins: [...(process.env.VITEST ? [] : [gameApi(env)])],
     server: { port: 5178, strictPort: true, watch: { ignored: ['**/.claude/**'] } },
     worker: { format: 'es' },
+    build: { rollupOptions: { input: { main: root + 'index.html', admin: root + 'admin.html' } } },
     test: {
       environment: 'node',
       exclude: ['**/node_modules/**', '.claude/**'],

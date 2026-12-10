@@ -1,0 +1,115 @@
+// Browser checks of the stand-in admin page (admin.html), against the game page in the same browser:
+// - a crit of 6.00% saved there shows in the game tab's Paytable; a round that is playing keeps the old rules (the
+//   Paytable still reads 6.00% mid-round) and the game takes the new ones when the round has ended;
+// - the largest bet step removed and saved: a game bet on it snaps to the nearest step;
+// - an opening table that sums to 99.99% is refused with a message and cannot be saved; Reset to V5.9-R2 brings it back;
+// - the simulation reports total, normal and Feature Spin RTP with ± se, the targets, the hit rate and the cap hits;
+// - a screenshot of the page at 1280×800: shots/admin-1280x800.png.
+// Dev server up first (npm run dev), then  source tools/env.sh && node tools/admin-test.mjs [base]
+// Prints PASS/FAIL per check and exits 1 if any check failed.
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const base = process.argv[2] ?? 'http://localhost:5178';
+mkdirSync('shots', { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+let failed = 0;
+const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`); if (!ok) failed++; };
+
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+const errors = [];
+const game = await ctx.newPage();
+game.on('pageerror', (e) => errors.push(e.message));
+await game.goto(`${base}/`, { waitUntil: 'networkidle' });
+const idle = (page) => page.waitForFunction(() => window.__legion && window.__legion.balanceShown != null && !window.__legion.busy && !window.__legion.playing);
+await idle(game);
+const admin = await ctx.newPage();
+admin.on('pageerror', (e) => errors.push(e.message));
+await admin.goto(`${base}/admin.html`, { waitUntil: 'networkidle' });
+await admin.waitForSelector('#sections input');
+
+const text = (page, sel) => page.textContent(sel).then((t) => t.trim());
+const paytable = async () => {
+  await game.click('#pay-btn');
+  await game.waitForSelector('#modal:not([hidden]) .rules-list');
+  const t = await text(game, '#modal .rules-list');
+  await game.keyboard.press('Escape');
+  return t;
+};
+const setField = (label, v) => admin.fill(`input[aria-label="${label}"]`, v);
+const save = async () => {
+  await admin.click('#save');
+  await admin.waitForFunction(() => document.querySelector('#status').textContent.includes('The game plays these test rules'));
+};
+
+// the game starts on the sheet's crit
+check('the sheet crit shows 5.00% in the game Paytable', (await paytable()).includes('5.00%'));
+check('the admin shows the sheet crit as 5.00', (await admin.inputValue('input[aria-label="Crit chance"]')) === '5.00');
+
+// crit 6.00% saved: the idle game tab picks it up
+await setField('Crit chance', '6');
+await save();
+check('crit saved in basis points', (await admin.evaluate(() => JSON.parse(localStorage.getItem('undead-legion-test-rules-v1')).critBp)) === 600);
+await game.waitForTimeout(500);
+check('crit 6.00% saved: the game tab Paytable shows 6.00%', (await paytable()).includes('6.00%'));
+
+// a bet on the largest step snaps when that step is removed
+while (await game.isEnabled('#bet-up')) await game.click('#bet-up');
+const bet = () => text(game, '#bet b');
+check('the game bet is at the largest step, 25', (await bet()) === '25', await bet());
+await admin.click('#step-remove');
+await save();
+await game.waitForFunction(() => document.querySelector('#bet b').textContent.trim() === '20', null, { timeout: 5000 }).catch(() => {});
+check('the largest step removed: the bet snaps to 20', (await bet()) === '20', await bet());
+
+// a change saved during a round waits for its end
+await game.click('#spin-btn');
+await game.waitForFunction(() => window.__legion.playing);
+await setField('Crit chance', '7');
+await save();
+await game.waitForTimeout(500);
+check('mid-round the game still holds the old rules (6.00%)', (await paytable()).includes('6.00%'));
+await idle(game);
+await game.waitForTimeout(300);
+check('after the round the game has the new rules (7.00%)', (await paytable()).includes('7.00%'));
+
+// an opening table summing to 99.99% is refused
+await admin.click('#sheet');
+await admin.fill('input[aria-label="Blank"]', '69.70');
+const errs = await admin.$$eval('#errors li', (els) => els.map((e) => e.textContent));
+check('an opening table of 99.99% is refused with a message', errs.some((e) => e.includes('opening must sum to')) && (await admin.isDisabled('#save')), JSON.stringify(errs));
+check('the opening total shows 99.99%', (await admin.$$eval('[data-sum="opening"]', (els) => els.map((e) => e.textContent))).some((t) => t.includes('99.99%')));
+await admin.click('#sheet');
+check('Reset to V5.9-R2 brings back valid rules', (await admin.$$('#errors li')).length === 0 && !(await admin.isDisabled('#save')));
+
+// the simulation
+await admin.fill('#sim-rounds', '20000');
+await admin.click('#simulate');
+await admin.waitForFunction(() => document.querySelector('#sim-note').textContent.startsWith('Done'), null, { timeout: 60_000 }).catch(() => {});
+const ids = ['s-total', 's-total-se', 's-normal', 's-feature', 's-hit', 's-cap', 's-max', 't-total', 't-normal', 't-feature'];
+const sim = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await text(admin, `#${id}`)])));
+check('the simulation shows total, normal and Feature Spin RTP with ± se', /^\d+\.\d\d%$/.test(sim['s-total']) && sim['s-total-se'].startsWith('±') && /%$/.test(sim['s-normal']) && /%$/.test(sim['s-feature']), JSON.stringify(sim));
+check('the targets 95.00, 66.50 and 28.50 are shown', sim['t-total'] === '95.00%' && sim['t-normal'] === '66.50%' && sim['t-feature'] === '28.50%', JSON.stringify(sim));
+check('hit rate and cap hits read "N in M rounds"', /in 20,000 rounds/.test(sim['s-hit']) && /^[\d,]+ in 20,000 rounds$/.test(sim['s-cap']), JSON.stringify(sim));
+check('the max win shows as ×', /×$/.test(sim['s-max']), sim['s-max']);
+
+// a change cancels a running simulation
+await admin.fill('#sim-rounds', '50000000');
+await admin.click('#simulate');
+await admin.waitForFunction(() => !document.querySelector('#sim-cancel').hidden);
+await setField('Crit chance', '5');
+check('a settings change cancels a running simulation', !(await admin.isDisabled('#simulate')) && (await text(admin, '#sim-note')).includes('Cancelled'), await text(admin, '#sim-note'));
+
+// the page at 1280×800 (sheet rules, a finished simulation on top)
+await admin.click('#sheet');
+await admin.fill('#sim-rounds', '200000');
+await admin.click('#simulate');
+await admin.waitForFunction(() => document.querySelector('#sim-note').textContent.startsWith('Done'), null, { timeout: 60_000 }).catch(() => {});
+await admin.evaluate(() => window.scrollTo(0, 0));
+await admin.screenshot({ path: 'shots/admin-1280x800.png' });
+console.log('shots/admin-1280x800.png');
+
+check('no page errors', errors.length === 0, errors.join(' | '));
+await browser.close();
+console.log(failed ? `${failed} FAILED` : 'all passed');
+process.exit(failed ? 1 : 0);

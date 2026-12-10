@@ -20,6 +20,11 @@ export function stepBet(steps, bet, dir) {
   return validBet(steps, bet);
 }
 
+/** `bet` if it is one of the steps, else the nearest step (the lower one when two are as near); `steps` is ascending. */
+export function nearestBet(steps, bet) {
+  return steps.reduce((best, s) => (Math.abs(s - bet) < Math.abs(best - bet) ? s : best), steps[0]);
+}
+
 /** `bet` if it is one of the steps (a saved bet), else the smallest step. */
 export function validBet(steps, bet) {
   return steps.includes(bet) ? bet : steps[0];
