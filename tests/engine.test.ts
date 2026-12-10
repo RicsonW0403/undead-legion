@@ -106,6 +106,17 @@ describe('playRound, normal world', () => {
     expect(res.kills).toBe(1)
   })
 
+  it('a soldier dies at exactly 0 HP (R6)', () => {
+    const { ev } = play(QUIET, { opening: [0], protected: [0], tier: [0], config: [4], crit: [9999] })
+    expect(of(ev, 'monster')[1]).toMatchObject({ hp: 150 })
+    expect(ev.slice(-4)).toEqual([
+      { e: 'hit', dmg: 50, crit: false, monsterHp: 100 },
+      { e: 'counter', dmg: 100, soldierHp: 0 },
+      { e: 'fall', soldier: 1 },
+      { e: 'end', total: 43, normal: 43, feature: 0, capped: false },
+    ])
+  })
+
   it('a crit kills a monster the attack alone would not', () => {
     const { res, ev } = play(QUIET, { opening: [0], protected: [0], tier: [8000, 8000], config: [0, 4], crit: [499, 9999] })
     const i = ev.findIndex((x) => x.e === 'hit' && x.crit)
@@ -252,5 +263,15 @@ describe('playRound, normal world', () => {
     expect(payoutCents(100, 43)).toBe(43)
     expect(payoutCents(2500, 1_000_000)).toBe(25_000_000)
     expect(payoutCents(150, 43)).toBe(64)
+  })
+})
+
+describe('forced', () => {
+  it('throws on a forced value outside [0, n) and returns one inside', () => {
+    expect(() => forced({ crit: [10_000] })(10_000, 'crit')).toThrow()
+    expect(() => forced({ crit: [-1] })(10_000, 'crit')).toThrow()
+    expect(() => forced({ crit: [1.5] })(10_000, 'crit')).toThrow()
+    expect(forced({ crit: [9999] })(10_000, 'crit')).toBe(9999)
+    expect(forced({ crit: [0] })(10_000, 'crit')).toBe(0)
   })
 })

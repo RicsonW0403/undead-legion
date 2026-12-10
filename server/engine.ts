@@ -1,7 +1,8 @@
 // The Undead Legion round engine (design R1-R12): one spin played from a labelled draw function, with an
 // optional event script for the page to animate. Integers only. Every draw goes through `draw`, except the
 // reel layout, which uses `opts.reelDraw` and only when recording, so recording never changes the round.
-// The worlds live on a stack: the normal world at the bottom, a Feature Spin world pushed on top of it.
+// The worlds live on a stack: the normal world at the bottom (absent when the round opened on Feature Spin),
+// a Feature Spin world pushed on top of it. Only the top world plays; popping it resumes the one below.
 import { BP, pickWeighted, scaledMonster, stageOf, tierWeights, type Draw, type Rules } from './legion-rules.ts'
 import { layoutReels, type ReelResult } from './reels.ts'
 
@@ -79,6 +80,8 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   let done = false
   let kills = 0
   let nextId = 1
+  let featureEntries = 0
+  let reinforcements = 0
   const stack: WorldState[] = []
 
   /** Adds up to `amount` to the round and to `world`'s subtotal, stopping at the cap (R10). Returns what was paid. */
@@ -155,7 +158,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   }
 
   emit({ e: 'end', total, normal: sub.normal, feature: sub.feature, capped })
-  return { total, normal: sub.normal, feature: sub.feature, capped, opening, kills, featureEntries: 0, reinforcements: 0, events }
+  return { total, normal: sub.normal, feature: sub.feature, capped, opening, kills, featureEntries, reinforcements, events }
 
   /** R5: a new monster for world `w`, protected while its kills are below the protected count and a config is legal. */
   function spawn(w: WorldState, soldier: Soldier): Foe {
@@ -178,7 +181,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     return { hp: m.hp, pay: m.pay }
   }
 
-  /** The current soldier of `w` died: in the normal world the round ends (R9); in Feature Spin, R8 (Task 4). */
+  /** The current soldier of `w` died: in the normal world the round ends (R9); in Feature Spin, R8. */
   function soldierFell(w: WorldState, soldier: Soldier): void {
     emit({ e: 'fall', soldier: soldier.view.id })
     w.soldier = null
@@ -186,18 +189,62 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     else featureSoldierFell(w)
   }
 
-  /** The opening drew Feature Spin tier `tier` (R1, R4): no normal world, a fresh Feature Spin world. Task 4. */
-  function enterFeatureFromOpening(_tier: 1 | 2 | 3): void {
-    throw new Error('feature not implemented')
+  /** The opening drew Feature Spin tier `tier` (R1, R4): no normal world, so the round ends with this world. */
+  function enterFeatureFromOpening(tier: 1 | 2 | 3): void {
+    enterFeature(tier)
   }
 
-  /** A Feature Spin chest dropped in `w` (R7.4): enter Feature Spin from the normal world, or add a reinforcement. Task 4. */
-  function featureChestHit(_w: WorldState): void {
-    throw new Error('feature not implemented')
+  /**
+   * A Feature Spin chest dropped in `w` (R7.4). In the normal world it draws a tier and enters Feature Spin over the
+   * paused normal world, whose monster is already dead. In Feature Spin it queues one reinforcement, with no tier draw.
+   */
+  function featureChestHit(w: WorldState): void {
+    emit({ e: 'featureChest', world: w.kind })
+    if (w.kind === 'normal') {
+      enterFeature((pickWeighted(rules.featureTierFromChest, draw(BP, 'featureTier')) + 1) as 1 | 2 | 3)
+    } else {
+      w.queue.push(summonFeatureSoldier(true))
+      reinforcements++
+    }
   }
 
-  /** A Feature Spin soldier died (R8): the next queued soldier takes over, or the world ends (R4). Task 4. */
-  function featureSoldierFell(_w: WorldState): void {
-    throw new Error('feature not implemented')
+  /** R4: a fresh Feature Spin world (kills 0) of tier T on top of the stack: T soldiers, the first fighting. */
+  function enterFeature(tier: 1 | 2 | 3): void {
+    featureEntries++
+    emit({ e: 'enterFeature', tier })
+    const soldiers: Soldier[] = []
+    for (let i = 0; i < tier; i++) soldiers.push(summonFeatureSoldier(i > 0))
+    stack.push({ kind: 'feature', kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null })
+  }
+
+  /** R3: a Feature Spin soldier drawn as type, level, HP multiplier, attack multiplier, each shown on its own reel. */
+  function summonFeatureSoldier(queued: boolean): Soldier {
+    const fs = rules.featureSoldiers
+    const type = pickWeighted(fs.type, draw(BP, 'soldierType')) as 0 | 1 | 2
+    const level = (pickWeighted(fs.level, draw(BP, 'soldierLevel')) + 1) as 1 | 2 | 3
+    const hpMult = fs.mults[pickWeighted(fs.mults.map((x) => x.weight), draw(BP, 'hpMult'))].value
+    const atkMult = fs.mults[pickWeighted(fs.mults.map((x) => x.weight), draw(BP, 'atkMult'))].value
+    const base = rules.soldiers[type]
+    // Exact: checkRules keeps the multipliers whole multiples of 100 (reading g).
+    const view: SoldierView = { id: nextId++, type, level, hp: base.hp * hpMult / 100, atk: base.atk[level - 1] * atkMult / 100, hpMult, atkMult }
+    if (record) emit({ e: 'reels', world: 'feature', cells: layoutReels({ kind: 'soldier', type, level }, reelDraw!) })
+    emit({ e: 'summon', world: 'feature', soldier: view, queued })
+    return { view, hp: view.hp }
+  }
+
+  /**
+   * A Feature Spin soldier died (R8): the next queued soldier takes over the same monster at its remaining HP.
+   * With none left the world ends (R4): the paused normal world resumes, or with no normal world the round ends.
+   */
+  function featureSoldierFell(w: WorldState): void {
+    const next = w.queue.shift()
+    if (next) {
+      w.soldier = next
+      emit({ e: 'takeover', soldier: next.view.id })
+      return
+    }
+    emit({ e: 'exitFeature' })
+    stack.pop()
+    if (stack.length === 0) done = true
   }
 }
