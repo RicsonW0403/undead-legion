@@ -1,0 +1,27 @@
+# Render Blueprint: one web service built from the Dockerfile. It serves the game page and Undead Legion's API,
+# plays every spin's round and moves coins through game-hub's platform wallet API.
+# Secrets (sync: false) are entered in the Render dashboard and never stored in git.
+services:
+  - type: web
+    name: undead-legion
+    runtime: docker
+    plan: starter
+    # close to the database (Neon ap-southeast-1) and the platform
+    region: singapore
+    # no `branch`: the service deploys the branch the Blueprint is created from
+    autoDeploy: true
+    healthCheckPath: /api/status
+    envVars:
+      # Postgres (Neon): Undead Legion's own database, never another game's. Spins and rules revisions live there.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      # game-hub's platform and this game's key in its PLATFORM_GAMES entry
+      - key: PLATFORM_URL
+        sync: false
+      - key: PLATFORM_GAME_KEY
+        sync: false
+      # game-hub's admin calling /api/admin/* (set the same value there)
+      - key: ADMIN_SERVICE_KEY
+        sync: false

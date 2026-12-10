@@ -1,0 +1,36 @@
+# Local production check: `docker compose up --build`, then http://localhost:8787.
+# Runs its own Postgres; your .env supplies PLATFORM_URL / PLATFORM_GAME_KEY (platform mode) and ADMIN_SERVICE_KEY.
+# From inside the container the game-hub platform on your machine is http://host.docker.internal:5173.
+services:
+  game:
+    build: .
+    ports:
+      - "8787:8787"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # both, so a DATABASE_URL_UNPOOLED from .env can't point this at a hosted database instead
+      DATABASE_URL: postgres://legion:legion@db:5432/legion
+      DATABASE_URL_UNPOOLED: postgres://legion:legion@db:5432/legion
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: legion
+      POSTGRES_PASSWORD: legion
+      POSTGRES_DB: legion
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U legion"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  pg:
