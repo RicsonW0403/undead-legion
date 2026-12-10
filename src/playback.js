@@ -1,0 +1,88 @@
+// The playback model: pure, no DOM. An event script is folded into a SceneState (the shape src/scene.js reads), each
+// event gets a duration, and the balance stays held back until the round has played.
+import { coins } from './format.js';
+import { S } from './strings.js';
+
+export const BEAT_MS = { reels: 1400, summon: 700, monster: 500, hit: 380, counter: 380, kill: 550, heal: 700, gold: 800,
+  featureChest: 900, enterFeature: 2000, fall: 700, takeover: 500, exitFeature: 1400, end: 900 };
+export const SPEEDS = [1, 2, 4];
+const BIG_WIN = 10000; // hundredths of the bet: 100x
+
+/** Forest, empty lane, total 0. `paused` holds the normal world while Feature Spin plays (scene.js ignores it). */
+export function initialState() {
+  return { world: 'normal', reels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1, total: 0,
+    featureTier: 0, banner: null, paused: [] };
+}
+
+/** The next state; the input is never mutated. */
+export function apply(state, ev) {
+  switch (ev.e) {
+    case 'reels':
+      return state.world === 'normal' && state.paused.length === 0 ? { ...state, reels: ev.cells.slice() } : state;
+    case 'summon':
+      return ev.queued ? { ...state, queue: [...state.queue, ev.soldier] } : { ...state, soldier: ev.soldier };
+    case 'monster':
+      return { ...state, stage: ev.stage, monster: { tier: ev.tier, hp: ev.hp, maxHp: ev.hp, pay: ev.pay, protected: ev.protected } };
+    case 'hit':
+      return state.monster ? { ...state, monster: { ...state.monster, hp: ev.monsterHp } } : state;
+    case 'counter':
+    case 'heal':
+      return state.soldier ? { ...state, soldier: { ...state.soldier, hp: ev.soldierHp } } : state;
+    case 'kill':
+      return { ...state, kills: state.kills + 1, total: ev.total, monster: null };
+    case 'gold':
+    case 'end':
+      return { ...state, total: ev.total };
+    case 'enterFeature':
+      return { ...state, paused: [...state.paused, { soldier: state.soldier, queue: state.queue, kills: state.kills, stage: state.stage }],
+        world: 'feature', featureTier: ev.tier, soldier: null, queue: [], kills: 0, stage: 1, monster: null };
+    case 'fall':
+      return { ...state, soldier: null };
+    case 'takeover': {
+      const at = state.queue.findIndex((s) => s.id === ev.soldier);
+      if (at < 0) return state;
+      return { ...state, soldier: state.queue[at], queue: state.queue.filter((_, k) => k !== at) };
+    }
+    case 'exitFeature': {
+      if (state.paused.length === 0) return { ...state, soldier: null, monster: null };
+      const p = state.paused[state.paused.length - 1];
+      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, monster: null,
+        soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage };
+    }
+    default: // featureChest, and anything unknown
+      return state;
+  }
+}
+
+/** The state after events[0..i]; i < 0 (or no events) is the initial state. */
+export function stateAt(events, i) {
+  let s = initialState();
+  const last = Math.min(i, events.length - 1);
+  for (let k = 0; k <= last; k++) s = apply(s, events[k]);
+  return s;
+}
+
+/** [{ i, at, ms }]: when each event starts and how long it lasts at this speed. */
+export function timeline(events, speed = 1) {
+  const out = [];
+  let at = 0;
+  for (let i = 0; i < events.length; i++) {
+    const ms = BEAT_MS[events[i].e] / speed;
+    out.push({ i, at, ms });
+    at += ms;
+  }
+  return out;
+}
+
+/** The balance on screen: the payout is held back until the round has finished playing. */
+export function shownBalance(balanceAfter, spin, finished) {
+  return finished ? balanceAfter : balanceAfter - spin.payout;
+}
+
+/** The line shown when the round ends. `bet` is accepted for symmetry; the payout is already in cents. */
+export function resultLine(spin, bet) { // eslint-disable-line no-unused-vars
+  if (spin.refunded) return { text: S.refunded, kind: 'refund' };
+  if (spin.total >= BIG_WIN) return { text: S.bigWin(coins(spin.payout)), kind: 'big' };
+  if (spin.payout > 0) return { text: S.won(coins(spin.payout)), kind: 'win' };
+  return { text: S.lost, kind: 'loss' };
+}
