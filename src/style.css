@@ -1,0 +1,66 @@
+/* Dark fantasy: a night-blue frame around the pixel scene, bone and ember accents. */
+:root {
+  --bg1: #0b0a12;
+  --bg2: #1a1626;
+  --ink: #efe6d2;
+  --muted: #a89fb8;
+  --bone: #ece4cc;
+  --ember: #ff8a2a;
+  --gold: #ffd04a;
+  --chip: rgba(255, 255, 255, .06);
+  --line: rgba(236, 228, 204, .16);
+  --shade: rgba(0, 0, 0, .5);
+  --top: 48px;
+  --bottom: 60px;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--bg2), var(--bg1));
+  display: flex; flex-direction: column;
+}
+button { font-family: inherit; cursor: pointer; color: inherit; }
+[hidden] { display: none !important; }
+
+/* ---------- top bar: title, balance, bet, win ---------- */
+#topbar { height: var(--top); display: flex; align-items: center; gap: 6px; padding: 0 10px; background: rgba(0, 0, 0, .45);
+  border-bottom: 1px solid var(--line); flex: none; }
+.logo { font-weight: 900; letter-spacing: .1em; color: var(--bone); font-size: 15px; white-space: nowrap; min-width: 0;
+  text-shadow: 0 0 10px rgba(92, 242, 255, .35); }
+.spacer { flex: 1; }
+.stat { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; line-height: 1.1; background: var(--chip);
+  border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; min-width: 0; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.stat b { font-size: 14px; white-space: nowrap; }
+#win b { color: var(--gold); }
+
+/* ---------- the scene: one canvas, sized by CSS, drawn at device pixels by scene.js ---------- */
+#main { flex: 1; min-height: 0; position: relative; }
+#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+
+/* ---------- bottom bar: Auto and Spin ---------- */
+#controls { height: var(--bottom); flex: none; display: flex; gap: 10px; align-items: center; justify-content: center;
+  padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .45); border-top: 1px solid var(--line); }
+#controls button { height: 44px; border-radius: 10px; font-weight: 900; letter-spacing: .06em; font-size: 16px; text-transform: uppercase; }
+.spin-btn { flex: 0 1 240px; border: 0; color: #1a0e04; background: linear-gradient(180deg, #ffb35a, #e8621a);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .4), inset 0 -3px 0 rgba(90, 30, 0, .35), 0 3px 0 var(--shade); }
+.auto-btn { flex: 0 1 110px; border: 2px solid var(--line); background: var(--chip); color: var(--bone); }
+#controls button:disabled { cursor: default; }
+
+/* Landscape phones: slimmer bars, so the scene keeps its height. */
+@media (orientation: landscape) and (max-height: 560px) {
+  :root { --top: 42px; --bottom: 54px; }
+  #controls button { height: 40px; }
+}
+/* Narrow phones: a two-line title and smaller stats. */
+@media (max-width: 440px) {
+  .logo { font-size: 12px; line-height: 1.05; white-space: normal; width: min-content; }
+  .stat { padding: 3px 6px; }
+  .stat b { font-size: 13px; }
+}
+@media (max-width: 360px) {
+  #topbar { gap: 4px; padding: 0 6px; }
+  .stat-label { font-size: 9px; }
+}

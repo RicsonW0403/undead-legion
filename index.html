@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>Undead Legion</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 8 8%22 shape-rendering=%22crispEdges%22%3E%3Crect width=%228%22 height=%228%22 fill=%22%231a1424%22/%3E%3Crect x=%221%22 y=%221%22 width=%226%22 height=%225%22 fill=%22%23ece4cc%22/%3E%3Crect x=%222%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%231a1424%22/%3E%3Crect x=%225%22 y=%223%22 width=%221%22 height=%221%22 fill=%22%231a1424%22/%3E%3Crect x=%222%22 y=%226%22 width=%224%22 height=%221%22 fill=%22%23b9ae92%22/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header id="topbar">
+    <div class="logo" id="logo"></div>
+    <div class="spacer"></div>
+    <div class="stat" id="balance"><span class="stat-label"></span><b>—</b></div>
+    <div class="stat" id="bet"><span class="stat-label"></span><b>—</b></div>
+    <div class="stat" id="win"><span class="stat-label"></span><b>—</b></div>
+  </header>
+  <main id="main">
+    <canvas id="scene"></canvas>
+  </main>
+  <footer id="controls">
+    <button id="auto-btn" class="auto-btn" disabled></button>
+    <button id="spin-btn" class="spin-btn" disabled></button>
+  </footer>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
