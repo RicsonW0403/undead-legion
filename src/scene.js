@@ -854,7 +854,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /** The forest burning into hell from the bottom up: hell below the fire line, flames along it. */
-  function drawBurn(t) {
+  function drawBurn(t, steady) {
     const s = L.s;
     const flame = 12 * s;
     const k = span(t, BURN[0], BURN[1]);
@@ -869,8 +869,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.restore();
     }
     if (k > 0 && k < 1) {
-      // Tongues of fire, re-drawn a few times a beat, and a glow above them.
-      const seed = Math.floor(t * 30);
+      // Tongues of fire, re-drawn a few times a beat (held still under reduced motion), and a glow above them.
+      const seed = steady ? 0 : Math.floor(t * 30);
       ctx.fillStyle = 'rgba(255, 110, 30, .18)';
       ctx.fillRect(0, line - 3 * flame, L.W, 3 * flame);
       for (let x = 0; x < L.W; x += 2 * s) {
@@ -928,7 +928,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // The backdrop, and the reels.
     let hell = st.world === 'feature';
     if (e === 'enterFeature') {
-      drawBurn(k);
+      drawBurn(k, reduced());
       hell = k >= 0.45;
       if (k >= BURN[1]) drawEmbers();
     } else if (back) {
