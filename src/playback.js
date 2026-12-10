@@ -13,7 +13,8 @@ export function beatMs(ev) {
   const e = ev?.e;
   return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
 }
-const BIG_WIN = 10000; // hundredths of the bet: 100x
+/** Hundredths of the bet: a round that wins ≥ 100× is a big win (its own line, and it stops Auto: design decision 13). */
+export const BIG_WIN = 10_000;
 
 /**
  * Forest, empty lane, total 0. `paused` holds the normal world while Feature Spin plays (scene.js reads it only to

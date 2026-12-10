@@ -72,6 +72,12 @@ Object.assign(S, {
   topUpFailed: "Couldn't add demo coins. Try again.",
   historyFailed: "Couldn't load History. Try again.",
   replayFailed: "Couldn't load that round. Try again.",
+  // Server mode (Task 7)
+  waitingWallet: 'Waiting for the wallet…',
+  betsChanged: 'The bets changed. Pick a bet and spin again.',
+  openFromHub: 'Open Undead Legion from the games site',
+  toHub: 'Go to the games site',
+  cantLoad: 'Something went wrong. Open Undead Legion again from the games site.',
   // History
   historyEmpty: 'No spins yet.',
   loadMore: 'Show older spins',

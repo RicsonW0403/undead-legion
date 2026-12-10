@@ -1,9 +1,9 @@
 // The page's game logic without the DOM: when Spin is allowed, the bet steps, whether Auto goes on after a round
 // (and why it stops), and the rows of the paytable. Shared by local and server mode.
 import { mult } from './format.js';
+import { BIG_WIN } from './playback.js';
 
 export const AUTO_COUNTS = [10, 25, 50, 100];
-const BIG_WIN = 10_000; // hundredths of the bet: a round that wins ≥ 100× stops Auto (design decision 13)
 
 /** Spin is allowed when nothing is playing or pending and the known balance covers the bet. */
 export function canSpin({ playing, balance, bet, busy }) {
@@ -35,8 +35,9 @@ export function validBet(steps, bet) {
  * counts the spins still to play, the one just played included. Checked in this order:
  * error, 'feature' (the round entered Feature Spin), 'bigWin' (total ≥ 100× the bet), 'done' (that was the last),
  * 'balance' (the balance shown is below the bet), then 'hidden': the tab is hidden, so wait. 'hidden' returns the
- * same `auto` (left kept), and the caller calls again once the tab is shown.
- * → { auto: { left } | null, stop: null | 'feature' | 'bigWin' | 'balance' | 'error' | 'done' | 'hidden' }
+ * same `auto` (left kept), and the caller calls again once the tab is shown. Other fields of `auto` (the run's token)
+ * are kept.
+ * → { auto: { left, ... } | null, stop: null | 'feature' | 'bigWin' | 'balance' | 'error' | 'done' | 'hidden' }
  */
 export function autoNext(auto, { spin, balanceShown, bet, error, hidden }) {
   if (!auto) return { auto: null, stop: null };
@@ -47,7 +48,7 @@ export function autoNext(auto, { spin, balanceShown, bet, error, hidden }) {
   if (auto.left <= 1) return stop('done');
   if (balanceShown == null || balanceShown < bet) return stop('balance');
   if (hidden) return { auto, stop: 'hidden' };
-  return { auto: { left: auto.left - 1 }, stop: null };
+  return { auto: { ...auto, left: auto.left - 1 }, stop: null };
 }
 
 /** Basis points as a percentage with two decimals, in integer math: 1220 → "12.20%". */

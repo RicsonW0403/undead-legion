@@ -59,6 +59,10 @@ describe('autoNext', () => {
     expect(autoNext({ left: 10 }, ctx())).toEqual({ auto: { left: 9 }, stop: null })
     expect(autoNext({ left: 2 }, ctx())).toEqual({ auto: { left: 1 }, stop: null })
   })
+  it("keeps the run's token as it counts down", () => {
+    expect(autoNext({ left: 10, run: 3 }, ctx())).toEqual({ auto: { left: 9, run: 3 }, stop: null })
+    expect(autoNext({ left: 10, run: 3 }, ctx({ hidden: true }))).toEqual({ auto: { left: 10, run: 3 }, stop: 'hidden' })
+  })
   it('stops with done after the last spin (left: 1)', () => {
     expect(autoNext({ left: 1 }, ctx())).toEqual({ auto: null, stop: 'done' })
   })

@@ -59,6 +59,13 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .line.bad { border-color: rgba(255, 120, 120, .5); }
 .line.bad .line-text { color: #ff9b9b; }
 
+/* ---------- the page blocked (server mode): the session ended, or the game can't load ---------- */
+.blocked { position: fixed; inset: 0; z-index: 50; display: grid; align-content: center; justify-items: center; gap: 16px;
+  padding: 24px; text-align: center; background: linear-gradient(180deg, var(--bg2), var(--bg1)); }
+.blocked p { margin: 0; max-width: 32ch; font-size: 17px; font-weight: 800; line-height: 1.3; }
+.blocked-link { display: inline-block; padding: 12px 22px; border-radius: 14px; font-weight: 800; text-decoration: none;
+  color: #1a0e04; background: linear-gradient(180deg, #ffb35a, #e8621a); }
+
 /* ---------- bottom bar: speed, Auto, Spin, Skip ---------- */
 #controls { height: var(--bottom); flex: none; display: flex; gap: 8px; align-items: center; justify-content: center;
   padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .45); border-top: 1px solid var(--line); }

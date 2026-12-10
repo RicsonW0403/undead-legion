@@ -62,7 +62,14 @@ export function createUI(on) {
   });
   // A tap anywhere else closes the picker.
   document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.auto-wrap')) closeAutoMenu(); });
-  $('#home-btn').addEventListener('click', (e) => on.home?.(e));
+  const home = $('#home-btn');
+  home.addEventListener('click', (e) => { on.tap?.(); on.home?.(e); });
+  // In the hub's iframe ⌂ has no href (it asks the hub to close the game): Enter and Space press it like a button.
+  home.addEventListener('keydown', (e) => {
+    if (home.hasAttribute('href') || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    home.click();
+  });
   close.addEventListener('click', closeModal);
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
 }
@@ -101,8 +108,32 @@ export function render(v) {
   $('#mute-btn').setAttribute('aria-pressed', String(!!v.muted)); // pressed = muted
   const home = $('#home-btn');
   home.hidden = !v.home;
-  if (v.home && v.homeHref) home.href = v.homeHref;
-  else home.removeAttribute('href');
+  if (v.home && v.homeHref) {
+    home.href = v.homeHref;
+    home.removeAttribute('role');
+    home.removeAttribute('tabindex');
+  } else {
+    home.removeAttribute('href');
+    home.setAttribute('role', 'button');
+    home.tabIndex = 0;
+  }
+}
+
+/**
+ * Covers the page with a message (the session ended, or the game can't load in server mode) and, when `href` is
+ * given, a link to the games site. The game under it stays as it was but can't be reached.
+ */
+export function blockPage(text, linkText, href) {
+  let el = $('#blocked');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'blocked';
+    el.className = 'blocked';
+    el.setAttribute('role', 'alert');
+    document.body.append(el);
+  }
+  closeModal();
+  el.innerHTML = `<p>${esc(text)}</p>${href ? `<a class="blocked-link" href="${esc(href)}">${esc(linkText)}</a>` : ''}`;
 }
 
 export function toggleAutoMenu() {
