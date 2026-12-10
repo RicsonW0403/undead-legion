@@ -12,6 +12,9 @@
 //   4. the game's HTML sends frame-ancestors 'self' <hub origin>;
 //   5. a refunded spin (the round can't be played): the platform saw a debit and a credit of the bet, the refund line
 //      shows, and one hub:balance arrives;
+//   6. a slow seen (this test's server holds one POST …/seen for 4 s): Spin stays disabled and the hub hears nothing
+//      until it settles, the line says "Waiting for the wallet…" past 2 s, then exactly one hub:balance; and none
+//      arrives during the next round's playback;
 //   plus: the local test hooks (?force, ?beat, ?speed, window.__legion) do nothing in server mode; opened without a
 //   session the page asks to open the game from the games site (a link only when not framed).
 //   npm run build && source tools/env.sh && node tools/e2e-test.mjs
@@ -100,7 +103,18 @@ try {
   api = createApi({ databaseUrl, platformUrl: hubBase, platformKey: platform.key, draw: (n, l) => draw(n, l), reelDraw: seededDraw(7), sweepMs: 0, log: () => {} });
   await api.ready;
   const hubOrigin = hubOriginOf(databaseUrl, hubBase, platform.key);
-  server = createServer(createApp(api, join(root, 'dist'), { rateLimitPerMinute: 0, hubOrigin }));
+  const app = createApp(api, join(root, 'dist'), { rateLimitPerMinute: 0, hubOrigin });
+  // Case 6's hook: the next POST …/seen waits seenDelayMs before the server sees it (once).
+  let seenDelayMs = 0;
+  server = createServer((req, res) => {
+    if (seenDelayMs && req.method === 'POST' && /\/seen$/.test(req.url.split('?')[0])) {
+      const ms = seenDelayMs;
+      seenDelayMs = 0;
+      setTimeout(() => app(req, res), ms);
+      return;
+    }
+    app(req, res);
+  });
   gameBase = await listen(server);
   check('the game and the stand-in hub are different origins', new URL(gameBase).origin !== new URL(hubBase).origin && hubOrigin === new URL(hubBase).origin, `${gameBase} / ${hubBase}`);
 
@@ -252,6 +266,48 @@ try {
     check('5. exactly one hub:balance for it', (await msgs()).length === n + 1 && (await msgs()).at(-1) === 'hub:balance', JSON.stringify(await msgs()));
     check('5. the spin is settled, refunded, and seen', rows.at(-1).refunded === true && rows.at(-1).status === 'settled' && rows.at(-1).seen_at !== null, JSON.stringify(rows.at(-1)));
     draw = forced(WIN43);
+  }
+
+  // 6. A slow seen: the round stays busy until it settles, and the hub hears of it only then, never mid-next-round.
+  {
+    draw = forced(WIN43);
+    const n = (await msgs()).length;
+    seenDelayMs = 4000;
+    await frame.click('#spin-btn');
+    await waitPlaying(frame);
+    await waitEnded(frame);
+    const spinsBefore = (await spinsRows()).length;
+    const pending = [];
+    for (let i = 0; i < 6; i++) {
+      pending.push({ spin: await frame.isEnabled('#spin-btn'), msgs: (await msgs()).length, line: await lineText(frame) });
+      // try to start the next round meanwhile: Spin clicked (a disabled button ignores it) and Space pressed
+      if (i === 1) await frame.evaluate(() => { document.getElementById('spin-btn').click(); dispatchEvent(new KeyboardEvent('keydown', { key: ' ' })); });
+      await sleep(400);
+    }
+    const [row] = await sql`select seen_at from legion_spins order by id desc limit 1`;
+    check('6. while the slow seen is pending: Spin is disabled and no hub:balance has arrived', row.seen_at === null
+      && pending.every((p) => !p.spin && p.msgs === n), `seen ${row.seen_at} ${JSON.stringify(pending)}`);
+    check('6. Spin or Space pressed while it is pending starts no round', (await spinsRows()).length === spinsBefore && !(await playingNow(frame)),
+      `${(await spinsRows()).length} spins (was ${spinsBefore})`);
+    check('6. past 2 s the line says "Waiting for the wallet…"', pending.some((p) => p.line === S.waitingWallet), JSON.stringify(pending.map((p) => p.line)));
+    await frame.waitForSelector('#spin-btn:not([disabled])', { timeout: 15_000 });
+    await page.waitForFunction((n) => window.__msgs.length > n, n, { timeout: 5000 }).catch(() => {});
+    await sleep(300);
+    check('6. once seen settles: exactly one hub:balance, the result line back, Spin enabled',
+      (await msgs()).length === n + 1 && (await msgs()).at(-1) === 'hub:balance' && (await lineText(frame)) === S.won(coins(PAY)) && await frame.isEnabled('#spin-btn'),
+      `${JSON.stringify(await msgs())} ${await lineText(frame)}`);
+    await frame.click('#spin-btn');
+    await waitPlaying(frame);
+    const during = [];
+    for (let i = 0; i < 4 && (await playingNow(frame)); i++) {
+      during.push((await msgs()).length);
+      await sleep(300);
+    }
+    check('6. no hub:balance arrives during the next round\'s playback', during.length >= 2 && during.every((m) => m === n + 1), JSON.stringify(during));
+    await waitEnded(frame);
+    await page.waitForFunction((n) => window.__msgs.length > n + 1, n, { timeout: 5000 }).catch(() => {});
+    await sleep(300);
+    check('6. that round: one more hub:balance once it has played', (await msgs()).length === n + 2, JSON.stringify(await msgs()));
   }
 
   // 3. ⌂ asks the hub to close the game; the iframe stays where it is.

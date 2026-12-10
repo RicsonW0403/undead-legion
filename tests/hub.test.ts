@@ -68,8 +68,8 @@ describe('hub link', () => {
   })
 })
 
-describe('the hub is told of the balance once the round has played', () => {
-  it('not at the spin reply; exactly once at the end (onDone)', async () => {
+describe('the hub is told of the balance once the round has played and its seen() has settled', () => {
+  it('not at the spin reply; exactly once after the end (onDone), once seen() has settled', async () => {
     const b = fakeBackend({ balance: 10_000 })
     const g = fakeGame(b)
     await g.game.load()
@@ -78,32 +78,36 @@ describe('the hub is told of the balance once the round has played', () => {
     expect(g.st.shown).toBe(9900) // the bet taken off, the win held back
     expect(g.hub.balance).toBe(0)
     g.player.finish()
-    expect(g.hub.balance).toBe(1)
     expect(g.st.shown).toBe(9943)
+    expect(g.hub.balance).toBe(0) // seen() not settled yet
     await flush()
     expect(b.calls.seen).toHaveLength(1)
     expect(g.hub.balance).toBe(1)
+    await flush()
+    expect(g.hub.balance).toBe(1)
   })
 
-  it('exactly once at skip(); a second skip does nothing', async () => {
+  it('exactly once after skip(); a second skip does nothing', async () => {
     const b = fakeBackend()
     const g = fakeGame(b)
     await g.game.load()
     await g.game.spin()
     expect(g.hub.balance).toBe(0)
     g.game.skip()
+    await flush()
     expect(g.hub.balance).toBe(1)
     g.game.skip()
     await flush()
     expect(g.hub.balance).toBe(1)
   })
 
-  it('a refunded spin: once, when its line is shown', async () => {
+  it('a refunded spin: once, after its seen()', async () => {
     const b = fakeBackend({ balance: 10_000 })
     b.next.push({ spin: played(5, { refunded: true, events: [], total: 0, payout: 100, opening: null }), balance: 10_000 })
     const g = fakeGame(b)
     await g.game.load()
     await g.game.spin()
+    await flush()
     expect(g.hub.balance).toBe(1)
     expect(g.lines.at(-1)).toBe(S.refunded)
     expect(g.st.shown).toBe(10_000)
@@ -124,7 +128,7 @@ describe('the hub is told of the balance once the round has played', () => {
     expect(g.st.busy).toBe(false)
   })
 
-  it('the unseen round replayed on load: once, after the replay ends', async () => {
+  it('the unseen round replayed on load: once, after the replay ends and its seen() settles', async () => {
     const b = fakeBackend({ balance: 9943, unseen: played(9) })
     const g = fakeGame(b)
     await g.game.load()
@@ -132,9 +136,10 @@ describe('the hub is told of the balance once the round has played', () => {
     expect(g.st.shown).toBe(9900)
     expect(g.hub.balance).toBe(0)
     g.player.finish()
-    expect(g.hub.balance).toBe(1)
+    expect(g.hub.balance).toBe(0)
     await flush()
     expect(b.calls.seen).toEqual([9])
+    expect(g.hub.balance).toBe(1)
   })
 
   it('a history round watched: no hub call', async () => {

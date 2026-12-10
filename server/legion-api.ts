@@ -20,7 +20,8 @@
 //
 // balance: the platform's, in cents; when it can't be read, the last one known with stale: true
 // (null if none is known since the server started).
-// SpinView: { id, bet, opening, total, normal, feature, capped, kills, payout, status, seenAt, createdAt, events? }
+// SpinView: { id, bet, opening, total, normal, feature, capped, kills, payout, status, refunded, seenAt, createdAt,
+// events? }
 // (bet and payout in cents, total/normal/feature in hundredths of the bet, epoch ms); see spins.ts.
 
 import type { IncomingMessage, ServerResponse } from 'node:http'

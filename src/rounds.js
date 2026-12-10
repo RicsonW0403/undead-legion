@@ -4,23 +4,31 @@
 //
 //   backend   the backend (src/local-backend.js or src/server-backend.js)
 //   player    { play(events, speed), skip(), setSpeed(s), playing }   (src/player.js; its onDone calls onDone below)
-//   view      { draw(), line(main, note), show(state, beat, t), blurSpin(), jingle(), hush(), resize() }
+//   view      { draw(), line(main, note), show(state, beat, t), reels(), blurSpin(), jingle(), hush(), resize() }
+//             reels(): the reels on screen (null if none), kept on the clean frame a refunded round shows
 //   store     { get(k), set(k, v) }   the saved bet and speed
 //   hub       { balanceChanged() }   server mode in the hub's iframe (src/hub.js); null in local mode
 //
 // One spin: Spin → backend.spin({ key, bet }) → the balance shows shownBalance(balance, spin, false) (the bet taken
 // off, the win held back) and WIN the placeholder while the events play → on the end (or Skip) the real balance,
-// WIN and the result line, the jingle on a win, then seen(id). A spin the backend has not marked seen (a reload
-// mid-round) is replayed on load and marked seen after. History replays a recent round watch-only: no money.
+// WIN and the result line, the jingle on a win, then seen(id). The round stays busy until seen() has settled (or
+// failed): no spin starts meanwhile, Auto's next spin included, and past WAIT_MS.seen the line says "Waiting for
+// the wallet…" until it settles. A spin the backend has not marked seen (a reload mid-round) is replayed on load and
+// marked seen after. History replays a recent round watch-only: no money, no seen. A refunded spin (no events) shows
+// the clean board (the reels kept, no end banner) and its refund line, and is marked seen like any round.
 //
 // Server mode (design reading (j)): the server debits, plays and credits at spin time, so its reply's balance already
-// includes the win. The page holds it back until the round has played, and tells the hub (hub:balance) once per
-// round, when it has played or was skipped (and after an unseen round's replay), never at the spin reply. A spin the
-// wallet hasn't decided yet (debiting, events null) shows "Waiting for the wallet…" and is polled until it has its
-// events (then plays) or is void (refused for balance: "Not enough coins for this bet.", nothing to tell the hub).
-// A `paying` spin (played, its win still being credited) has a reply balance after the bet only: the win is added.
-// A spin request that never got an answer keeps its key, so the next press sends it again and the server returns the
-// spin it may have made. bad_spin (the bets changed) refetches me. no_session ends the game (onNoSession).
+// includes the win. The page holds it back until the round has played, and tells the hub (hub:balance) exactly once
+// per round, once its seen() has settled (success or failure, no_session included), never at the spin reply: so the
+// hub never hears of a round while the next one plays. Refunded rounds and unseen replays too; watched ones never.
+// A spin request not answered within WAIT_MS.spin shows "Waiting for the wallet…" until its reply. A spin the
+// wallet hasn't decided yet (debiting, events null) shows that line too and is polled until it has its events (then
+// plays) or is void (refused for balance: "Not enough coins for this bet.", nothing to tell the hub). A `paying` spin
+// (played, its win still being credited) has a reply balance after the bet only: the win is added. A spin request
+// that never got an answer keeps its key and its bet (st.retry): the bet buttons stay off until it is resolved, and
+// the next press sends the same key and bet again, so the server returns the spin it may have made. A reply already
+// marked seen (that resent spin was shown elsewhere, another tab) is not played again: the balance, its result line
+// and one hub:balance, no seen(). bad_spin (the bets changed) refetches me. no_session ends the game (onNoSession).
 //
 // Auto: each run has a token (st.auto.run) and each round remembers the run that started it (autoRun), so only that
 // run's own rounds drive it: a slow seen() from an older run, or from a manual round, never moves a newer run.
@@ -32,8 +40,12 @@ import { S } from './strings.js';
 
 export const SPEED_KEY = 'undead-legion-speed-v1';
 export const BET_KEY = 'undead-legion-bet-v1';
+/** How long a seen() or a spin request may take, in ms, before the line says "Waiting for the wallet…". */
+export const WAIT_MS = { seen: 2000, spin: 3000 };
 const isWin = (line) => line.kind === 'win' || line.kind === 'big';
-const errorLine = (text) => ({ text, kind: 'bad' });
+/** A line saying something went wrong (red). */
+export const errorLine = (text) => ({ text, kind: 'bad' });
+const waitingLine = () => ({ text: S.waitingWallet, kind: 'info' });
 
 /**
  * The balance once the spin has settled, from a reply's `balance`. A settled spin's already includes the win; a
@@ -46,15 +58,16 @@ export function settledBalance(balance, spin, before) {
 }
 
 /**
- * `local`: demo coins and the top-up. `pauseAt` (local test hook ?beat=N): each round pauses on beat N.
+ * `pauseAt` (local test hook ?beat=N): each round pauses on beat N.
  * `speed`: a forced playback speed (local test hook ?speed=), else the saved one. `hidden()`: the tab is hidden;
  * `whenVisible()` resolves once it is shown (the wallet is not polled from a hidden tab). `sleep(ms)`: the wait
- * between polls. `onNoSession()`: the game session ended (server mode).
+ * between polls. `onNoSession()`: the game session ended (server mode). `waitMs`: WAIT_MS overrides (tests).
  */
 export function createRounds({
-  backend, player, view, store, newKey, hub = null, local = false, pauseAt = null, speed = null, hidden = () => false,
-  whenVisible = async () => {}, sleep, onNoSession = () => {},
+  backend, player, view, store, newKey, hub = null, pauseAt = null, speed = null, hidden = () => false,
+  whenVisible = async () => {}, sleep, onNoSession = () => {}, waitMs = {},
 }) {
+  const waits = { ...WAIT_MS, ...waitMs };
   const savedSpeed = Number(store.get(SPEED_KEY));
   const st = {
     rules: null,
@@ -64,7 +77,7 @@ export function createRounds({
     win: S.placeholder,
     bet: Number(store.get(BET_KEY)) || 100,
     speed: speed ?? (SPEEDS.includes(savedSpeed) ? savedSpeed : 1),
-    busy: false, // a spin or load request in flight
+    busy: false, // a spin or load request in flight, or the round's seen()
     topUpBusy: false,
     round: null, // { kind: 'spin' | 'replay' | 'watch', spin, balance, autoRun }: the round on screen until it ends
     paused: false, // ?beat=N holds the round on one beat
@@ -73,7 +86,7 @@ export function createRounds({
     line: null, // the line's main part, kept when a note is added
     note: null, // the note under it (why Auto stopped), kept until the next spin starts
     rulesChanged: false, // the stand-in admin saved new rules; taken up between rounds (syncRules)
-    retry: null, // { key, bet }: a spin request that never got an answer; the next press with that bet sends it again
+    retry: null, // { key, bet }: a spin request that never got an answer; the next press sends it again (the bet locked)
     ended: false, // the game session ended (server mode): nothing more is drawn or sent
   };
   let runs = 0; // Auto runs started (the next run's token)
@@ -83,6 +96,8 @@ export function createRounds({
   const playing = () => player.playing || st.paused;
   const steps = () => st.rules?.betSteps ?? [st.bet];
   const idle = () => !playing() && !st.busy && !st.auto;
+  /** The bet buttons work: idle, the rules known, and no unanswered spin waiting to be sent again with its bet. */
+  const canChangeBet = () => idle() && !!st.rules && !st.retry;
   /** A spin may start now (from Spin, Auto or a key): nothing playing or pending, and the balance shown covers the bet. */
   const spinAllowed = () => !st.ended && canSpin({ playing: playing(), balance: st.shown, bet: st.bet, busy: st.busy });
   const draw = () => { if (!st.ended) view.draw(); };
@@ -142,7 +157,8 @@ export function createRounds({
     }
     line(kind === 'replay' ? { text: S.replaying, kind: 'info' } : kind === 'watch' ? { text: S.watching, kind: 'info' } : null);
     if (events.length === 0) {
-      // A refunded spin: nothing to animate; the board keeps its last frame.
+      // A refunded spin: nothing to animate. The clean board, keeping the reels on screen (not the last round's end).
+      view.show({ ...initialState(), reels: view.reels() });
       draw();
       void onDone(null);
       return;
@@ -159,7 +175,10 @@ export function createRounds({
     draw();
   }
 
-  /** The round on screen has played (or was skipped): the real balance, WIN, the line and the jingle, then seen. */
+  /**
+   * The round on screen has played (or was skipped): the real balance, WIN, the line and the jingle, then seen. The
+   * round stays busy until seen() settles; then, whatever its outcome, the hub hears of the round, once.
+   */
   async function onDone(end) {
     const r = st.round;
     if (!r || st.ended) return;
@@ -178,22 +197,47 @@ export function createRounds({
     st.win = isWin(result) ? coins(spin.payout) : coins(0);
     line(result, st.note); // Stop pressed during this round: its note stays under the result
     if (isWin(result)) view.jingle();
+    st.busy = true; // no spin starts (nor Auto's next) until seen() has settled
     draw();
-    // Once per round, now that it has played: the hub refetches its balance (the debit and the credit, or the refund).
-    hub?.balanceChanged();
+    let slow = false;
+    const timer = setTimeout(() => { slow = true; line(waitingLine(), st.note); }, waits.seen);
     let error = false;
+    let gone = false;
     try {
       await backend.seen(spin.id);
     } catch (e) {
-      if (e?.code === 'no_session') return endSession();
-      error = true;
-      // only while this round is still the one on screen: a later round's line is not overwritten
-      if (st.round === r) line(errorLine(S.seenFailed), st.note);
+      if (e?.code === 'no_session') gone = true;
+      else error = true;
+    } finally {
+      clearTimeout(timer);
+      // Once per round, now that it has played and seen() has settled: the hub refetches its balance (the debit and
+      // the credit, or the refund).
+      hub?.balanceChanged();
+      st.busy = false;
     }
+    if (gone) return endSession();
+    if (error) line(errorLine(S.seenFailed), st.note);
+    else if (slow) line(result, st.note);
     trace.seen = spin.id;
     trace.seenCount++;
     if (st.round === r) st.round = null;
     if (r.autoRun != null && r.autoRun === st.auto?.run) continueAuto({ spin, error, run: r.autoRun });
+    else void syncRules();
+    draw();
+  }
+
+  /**
+   * A reply for a spin already marked seen (a resent key whose spin was shown elsewhere): not played again. The
+   * balance, WIN and its result line, one hub:balance, no seen(); an Auto run goes on as after a round.
+   */
+  function alreadySeen(sp, balance, run) {
+    st.balance = balance;
+    st.shown = balance;
+    const result = resultLine(sp, sp.bet);
+    st.win = isWin(result) ? coins(sp.payout) : coins(0);
+    line(result);
+    hub?.balanceChanged();
+    if (run != null && run === st.auto?.run) continueAuto({ spin: sp, error: false, run });
     else void syncRules();
     draw();
   }
@@ -235,6 +279,7 @@ export function createRounds({
       failSpin(S.notEnough, 'balance');
       return false;
     }
+    if (r.spin.seenAt != null) return alreadySeen(r.spin, settledBalance(r.balance, r.spin, before), run), false;
     begin(kind, r.spin, settledBalance(r.balance, r.spin, before), run);
     return true;
   }
@@ -277,21 +322,31 @@ export function createRounds({
       }
       st.busy = true;
     }
+    // An unanswered spin is sent again as it was, key and bet (the bet buttons are off meanwhile; this also covers a
+    // bet the rules snapped since).
+    if (st.retry) st.bet = st.retry.bet;
     const bet = st.bet;
-    const key = st.retry?.bet === bet ? st.retry.key : newKey();
+    const key = st.retry?.key ?? newKey();
     st.retry = null;
+    let waited = false;
+    const timer = setTimeout(() => { waited = true; line(waitingLine()); }, waits.spin);
     let r;
     try {
       r = await backend.spin({ key, bet });
     } catch (e) {
+      clearTimeout(timer);
       st.busy = false;
       if (e?.code === 'no_session') return endSession(), false;
       // never answered (or the server failed): the server may have made the spin, so the next press asks for it again
       if (e?.code === 'network' || e?.status >= 500) st.retry = { key, bet };
       if (e?.code === 'bad_spin') return betsChanged(), false;
-      failSpin(e?.code === 'insufficient_balance' ? S.notEnough : S.spinFailed);
+      // refused for balance here (local mode) stops Auto as the server's void does
+      if (e?.code === 'insufficient_balance') failSpin(S.notEnough, 'balance');
+      else failSpin(S.spinFailed);
       return false;
     }
+    clearTimeout(timer);
+    if (waited) line(null);
     if (st.ended) return false;
     return arrive('spin', r, run);
   }
@@ -341,7 +396,7 @@ export function createRounds({
     draw();
   }
   function stepTo(dir) {
-    if (!idle() || !st.rules) return;
+    if (!canChangeBet()) return;
     st.bet = stepBet(steps(), st.bet, dir);
     store.set(BET_KEY, String(st.bet));
     draw();
@@ -410,7 +465,7 @@ export function createRounds({
   }
 
   return {
-    st, trace, playing, idle, steps, line, spinAllowed, endSession,
+    st, trace, playing, idle, canChangeBet, steps, line, spinAllowed, endSession,
     spin, startAuto, stopAuto, visible, skip, setSpeed, stepTo, topUp, watch, load, onDone,
     /** Rules saved in another tab: taken up between rounds. */
     rulesChanged() {

@@ -10,7 +10,8 @@
 // is taken out of the address bar; if it can't be redeemed, the stored session is removed too. With no session (or
 // when it ends) the page says "Open Undead Legion from the games site", with a link to the games site only when not
 // framed (in the iframe the hub's own bar is the way back). ⌂ asks the hub to close the game when framed (hub:close),
-// else it is a plain link to the games site. hub:balance is sent once per round when it has played (src/rounds.js).
+// else it is a plain link to the games site. hub:balance is sent once per round, after it has played and its seen()
+// has settled (src/rounds.js).
 // No test hooks and no top-up in server mode.
 //
 // In local mode only, these test hooks work:
@@ -34,7 +35,7 @@ import { createLocalBackend, forcedDraw, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
 import { beatMs, initialState, SPEEDS, stateAt } from './playback.js';
 import { createPlayer } from './player.js';
-import { createRounds } from './rounds.js';
+import { createRounds, errorLine } from './rounds.js';
 import { cryptoInt } from './random.js';
 import { createScene } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
@@ -168,7 +169,7 @@ function startGame(backend, { local = false, test = null, hubUrl = null, onNoSes
   });
 
   const game = createRounds({
-    backend, player, store, newKey, local, hub, onNoSession,
+    backend, player, store, newKey, hub, onNoSession,
     pauseAt: test?.pauseAt ?? null,
     speed: test?.speed ?? null,
     hidden: () => document.hidden,
@@ -178,6 +179,7 @@ function startGame(backend, { local = false, test = null, hubUrl = null, onNoSes
       draw,
       line(main, note) { showLine(main, note); placeLine(scene.layout()); },
       show,
+      reels: () => frame[0]?.reels ?? null,
       // A clicked Spin keeps focus as it goes disabled; let the keys (S, Esc, 1/2/4) reach the page.
       blurSpin() { if (document.activeElement?.id === 'spin-btn') document.activeElement.blur(); },
       jingle() { sfx.jingle(); sounds?.push('jingle'); },
@@ -190,7 +192,8 @@ function startGame(backend, { local = false, test = null, hubUrl = null, onNoSes
   function draw() {
     const all = game.steps();
     const spinOk = !st.auto && (st.loadFailed ? !st.busy : spinAllowed());
-    const betOk = game.idle() && !!st.rules;
+    // off while a round plays or settles, and while an unanswered spin waits to be sent again with its bet
+    const betOk = game.canChangeBet();
     render({
       balance: st.shown, local, bet: st.bet, win: st.win,
       canSpin: spinOk,
@@ -232,7 +235,6 @@ function startGame(backend, { local = false, test = null, hubUrl = null, onNoSes
 
   document.addEventListener('visibilitychange', () => game.visible());
 
-  const errorLine = (text) => ({ text, kind: 'bad' });
   function history() {
     const current = st.round && st.round.kind !== 'watch' ? st.round.spin.id : null;
     openHistory(backend, {

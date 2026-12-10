@@ -4,10 +4,14 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
+// @ts-expect-error plain JS module without types
+import { coins } from '../src/format.js'
+// @ts-expect-error plain JS module without types
+import { initialState } from '../src/playback.js'
 import { deferred, fakeBackend, fakeGame, flush, played } from './fake-game.ts'
 
 describe('Auto runs', () => {
-  it('a late seen() from an old Auto run never drives a newer Auto run', async () => {
+  it('Stop during a round\'s slow seen(): nothing restarts until it settles, and the stopped run never goes on', async () => {
     const b = fakeBackend({ balance: 100_000 })
     const first = deferred()
     b.seenWith = () => first.promise
@@ -20,23 +24,45 @@ describe('Auto runs', () => {
     await flush()
     g.game.stopAuto('user')
     b.seenWith = null
-    g.game.startAuto(25) // run 2
+    g.game.startAuto(25) // refused: the round's seen() is still pending
     await flush()
-    expect(b.calls.spin).toHaveLength(2)
-    expect(g.player.playing).toBe(true)
-    const run2 = { ...g.st.auto }
-    expect(run2.left).toBe(25)
+    expect(g.st.auto).toBeNull()
+    expect(b.calls.spin).toHaveLength(1)
     first.resolve({ spin: { id: 101, seenAt: 1 } }) // the old seen comes back
     await flush()
     await flush()
-    expect(g.st.auto).toEqual(run2)
+    expect(g.st.auto).toBeNull()
+    expect(b.calls.spin).toHaveLength(1)
+    g.game.startAuto(25) // run 2, now that the round has settled
+    await flush()
+    const run2 = { ...g.st.auto }
+    expect(run2.left).toBe(25)
     expect(b.calls.spin).toHaveLength(2)
-    // run 2's own round still drives it
     g.player.finish()
     await flush()
     await flush()
     expect(g.st.auto).toMatchObject({ left: 24, run: run2.run })
     expect(b.calls.spin).toHaveLength(3)
+  })
+
+  it('an Auto round waits for its seen() before the next spin', async () => {
+    const b = fakeBackend({ balance: 100_000 })
+    const slow = deferred()
+    b.seenWith = () => slow.promise
+    const g = fakeGame(b)
+    await g.game.load()
+    g.game.startAuto(10)
+    await flush()
+    g.player.finish()
+    await flush()
+    await flush()
+    expect(b.calls.spin).toHaveLength(1)
+    expect(g.st.busy).toBe(true)
+    b.seenWith = null
+    slow.resolve({ spin: { id: 101, seenAt: 1 } })
+    await flush()
+    await flush()
+    expect(b.calls.spin).toHaveLength(2)
   })
 
   it('every run has its own token, kept as the run counts down', async () => {
@@ -82,7 +108,7 @@ describe('Auto runs', () => {
 })
 
 describe('a slow seen()', () => {
-  it('a late seen failure shows its line only while that round is still the one on screen', async () => {
+  it('a spin attempted while the previous seen() is pending is refused', async () => {
     const b = fakeBackend({ balance: 100_000 })
     const slow = deferred()
     b.seenWith = () => slow.promise
@@ -91,14 +117,62 @@ describe('a slow seen()', () => {
     await g.game.spin()
     g.player.finish()
     await flush()
-    b.seenWith = null
-    await g.game.spin() // the next round starts while the first seen() hangs
-    expect(g.player.playing).toBe(true)
+    expect(g.game.spinAllowed()).toBe(false)
+    expect(g.st.busy).toBe(true)
+    expect(await g.game.spin()).toBe(false)
+    expect(b.calls.spin).toHaveLength(1)
+    slow.resolve({ spin: { id: 101, seenAt: 1 } })
+    await flush()
+    expect(g.st.busy).toBe(false)
+    expect(g.game.spinAllowed()).toBe(true)
+    expect(await g.game.spin()).toBe(true)
+    expect(b.calls.spin).toHaveLength(2)
+  })
+
+  it('a late seen failure shows its line, then the round settles', async () => {
+    const b = fakeBackend({ balance: 100_000 })
+    const slow = deferred()
+    b.seenWith = () => slow.promise
+    const g = fakeGame(b)
+    await g.game.load()
+    await g.game.spin()
+    g.player.finish()
+    await flush()
     slow.reject(Object.assign(new Error('down'), { code: 'network' }))
     await flush()
     await flush()
-    expect(g.lines).not.toContain(S.seenFailed)
-    expect(g.st.round?.spin.id).toBe(102)
+    expect(g.lines.at(-1)).toBe(S.seenFailed)
+    expect(g.st.round).toBeNull()
+    expect(g.st.busy).toBe(false)
+    expect(g.hub.balance).toBe(1)
+  })
+
+  it('a seen() slower than the threshold shows "Waiting for the wallet…", then the result line comes back', async () => {
+    const b = fakeBackend({ balance: 100_000 })
+    const slow = deferred()
+    b.seenWith = () => slow.promise
+    const g = fakeGame(b, { waitMs: { seen: 5 } })
+    await g.game.load()
+    await g.game.spin()
+    g.player.finish()
+    await flush()
+    expect(g.lines.at(-1)).toBe(S.won(coins(43)))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(g.lines.at(-1)).toBe(S.waitingWallet)
+    slow.resolve({ spin: { id: 101, seenAt: 1 } })
+    await flush()
+    expect(g.lines.at(-1)).toBe(S.won(coins(43)))
+  })
+
+  it('a fast seen() never shows the waiting line', async () => {
+    const b = fakeBackend({ balance: 100_000 })
+    const g = fakeGame(b, { waitMs: { seen: 5 } })
+    await g.game.load()
+    await g.game.spin()
+    g.player.finish()
+    await flush()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(g.lines).not.toContain(S.waitingWallet)
   })
 
   it('a seen failure while its round is on screen shows the line', async () => {
@@ -141,8 +215,9 @@ describe('spins that wait on the wallet', () => {
     expect(g.st.shown).toBe(9900)
     expect(g.hub.balance).toBe(0)
     g.player.finish()
-    expect(g.hub.balance).toBe(1)
     expect(g.st.shown).toBe(9943)
+    await flush()
+    expect(g.hub.balance).toBe(1)
   })
 
   it('a debiting spin that ends void: "Not enough coins for this bet.", nothing played, no hub call', async () => {
@@ -190,6 +265,7 @@ describe('spins that wait on the wallet', () => {
     expect(g.player.playing).toBe(true)
     expect(g.st.round.kind).toBe('replay')
     g.player.finish()
+    await flush()
     expect(g.hub.balance).toBe(1)
   })
 
@@ -245,5 +321,229 @@ describe('server errors', () => {
     await flush()
     await g.game.spin()
     expect(b.calls.spin[2].key).not.toBe(b.calls.spin[1].key)
+  })
+})
+
+describe('the hub hears of a round once, after its seen() settles', () => {
+  it('with a slow seen(): no hub:balance before it settles, exactly one after', async () => {
+    const b = fakeBackend({ balance: 100_000 })
+    const slow = deferred()
+    b.seenWith = () => slow.promise
+    const g = fakeGame(b)
+    await g.game.load()
+    await g.game.spin()
+    g.player.finish()
+    await flush()
+    await flush()
+    expect(g.st.shown).toBe(100_000 - 100 + 43)
+    expect(g.hub.balance).toBe(0)
+    slow.resolve({ spin: { id: 101, seenAt: 1 } })
+    await flush()
+    expect(g.hub.balance).toBe(1)
+    await flush()
+    expect(g.hub.balance).toBe(1)
+  })
+
+  it('a seen() rejecting with no_session still sends exactly one, then the game ends', async () => {
+    const b = fakeBackend({ balance: 100_000 })
+    const slow = deferred()
+    b.seenWith = () => slow.promise
+    const g = fakeGame(b)
+    await g.game.load()
+    await g.game.spin()
+    g.player.finish()
+    await flush()
+    expect(g.hub.balance).toBe(0)
+    slow.reject(Object.assign(new Error('gone'), { code: 'no_session', status: 401 }))
+    await flush()
+    await flush()
+    expect(g.hub.balance).toBe(1)
+    expect(g.ended).toEqual(['no_session'])
+  })
+
+  it('a refunded round: one hub:balance, after its seen()', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    b.next.push({ spin: played(9, { refunded: true, events: [], total: 0, payout: 100, opening: null }), balance: 10_000 })
+    const slow = deferred()
+    b.seenWith = () => slow.promise
+    const g = fakeGame(b)
+    await g.game.load()
+    await g.game.spin()
+    await flush()
+    expect(g.lines.at(-1)).toBe(S.refunded)
+    expect(g.hub.balance).toBe(0)
+    expect(g.game.spinAllowed()).toBe(false)
+    slow.resolve({ spin: { id: 9, seenAt: 1 } })
+    await flush()
+    await flush()
+    expect(g.hub.balance).toBe(1)
+    expect(b.calls.seen).toEqual([9])
+  })
+
+  it('an unseen round replayed on load: one hub:balance, after its seen()', async () => {
+    const b = fakeBackend({ balance: 9943, unseen: played(5) })
+    const slow = deferred()
+    b.seenWith = () => slow.promise
+    const g = fakeGame(b)
+    await g.game.load()
+    expect(g.st.round.kind).toBe('replay')
+    g.player.finish()
+    await flush()
+    expect(g.hub.balance).toBe(0)
+    slow.resolve({ spin: { id: 5, seenAt: 1 } })
+    await flush()
+    await flush()
+    expect(g.hub.balance).toBe(1)
+  })
+
+  it('a watched History round never sends it', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    expect(g.game.watch(played(3, { seenAt: 1 }))).toBe(true)
+    g.player.finish()
+    await flush()
+    await flush()
+    expect(g.hub.balance).toBe(0)
+    expect(b.calls.seen).toEqual([])
+  })
+})
+
+describe('a resent spin that was already shown elsewhere', () => {
+  it('is not played: the balance, the result line and one hub:balance; no replay, no seen()', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    b.next.push(Object.assign(new Error('Could not reach the game server'), { code: 'network', status: 0 }))
+    expect(await g.game.spin()).toBe(false)
+    b.next.push({ spin: played(7, { seenAt: 5 }), balance: 9943 })
+    expect(await g.game.spin()).toBe(false)
+    expect(b.calls.spin[1].key).toBe(b.calls.spin[0].key)
+    expect(g.player.plays).toBe(0)
+    expect(b.calls.seen).toEqual([])
+    expect(g.st.balance).toBe(9943)
+    expect(g.st.shown).toBe(9943)
+    expect(g.st.win).toBe(coins(43))
+    expect(g.lines.at(-1)).toBe(S.won(coins(43)))
+    expect(g.hub.balance).toBe(1)
+    expect(g.st.busy).toBe(false)
+    expect(g.st.round).toBeNull()
+    expect(g.game.spinAllowed()).toBe(true)
+  })
+
+  it('in an Auto run, Auto goes on with its next spin', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    b.next.push({ spin: played(7, { seenAt: 5 }), balance: 9943 })
+    g.game.startAuto(10)
+    await flush()
+    await flush()
+    expect(b.calls.spin).toHaveLength(2)
+    expect(g.st.auto).toMatchObject({ left: 9 })
+    expect(g.player.playing).toBe(true)
+    expect(g.hub.balance).toBe(1)
+  })
+})
+
+describe('a spin request that never got an answer', () => {
+  it('locks the bet until it is resolved: the next press resends the same key and bet', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    expect(g.game.canChangeBet()).toBe(true)
+    b.next.push(Object.assign(new Error('Could not reach the game server'), { code: 'network', status: 0 }))
+    expect(await g.game.spin()).toBe(false)
+    expect(g.game.canChangeBet()).toBe(false)
+    g.game.stepTo(1)
+    expect(g.st.bet).toBe(100)
+    expect(await g.game.spin()).toBe(true)
+    expect(b.calls.spin[1]).toEqual(b.calls.spin[0])
+    g.player.finish()
+    await flush()
+    expect(g.game.canChangeBet()).toBe(true)
+    g.game.stepTo(1)
+    expect(g.st.bet).toBe(200)
+  })
+
+  it('a bet changed under it anyway (the rules snapped it) still resends the key with the bet it was sent with', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    b.next.push(Object.assign(new Error('Could not reach the game server'), { code: 'network', status: 0 }))
+    await g.game.spin()
+    g.st.bet = 300
+    await g.game.spin()
+    expect(b.calls.spin[1]).toEqual(b.calls.spin[0])
+    expect(g.st.bet).toBe(100)
+  })
+})
+
+describe('waiting lines', () => {
+  it('a spin request unanswered past the threshold shows "Waiting for the wallet…", cleared when the reply arrives', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    const reply = deferred<{ spin: Record<string, unknown>; balance: number }>()
+    const spin = b.spin
+    b.spin = async (input) => { b.calls.spin.push(input); return reply.promise }
+    const g = fakeGame(b, { waitMs: { spin: 5 } })
+    await g.game.load()
+    const spun = g.game.spin()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(g.lines.at(-1)).toBe(S.waitingWallet)
+    reply.resolve({ spin: played(7), balance: 9943 })
+    expect(await spun).toBe(true)
+    expect(g.lines.at(-1)).not.toBe(S.waitingWallet)
+    b.spin = spin
+  })
+
+  it('a quick spin reply never shows it', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    const g = fakeGame(b, { waitMs: { spin: 5 } })
+    await g.game.load()
+    await g.game.spin()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(g.lines).not.toContain(S.waitingWallet)
+  })
+})
+
+describe('a refunded round', () => {
+  it('shows a clean frame with the current reels, not the last round\'s end banner', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    b.next.push({ spin: played(9, { refunded: true, events: [], total: 0, payout: 100, opening: null }), balance: 10_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    const n = g.shows.length
+    await g.game.spin()
+    await flush()
+    expect(g.shows.length).toBe(n + 1)
+    expect(g.shows.at(-1)![0]).toEqual({ ...initialState(), reels: g.view.reels })
+    expect(g.lines.at(-1)).toBe(S.refunded)
+  })
+
+  it('stops Auto with "something went wrong"', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    b.next.push({ spin: played(9, { refunded: true, events: [], total: 0, payout: 100, opening: null }), balance: 10_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    g.game.startAuto(10)
+    await flush()
+    await flush()
+    expect(g.st.auto).toBeNull()
+    expect(g.st.note).toBe(S.stopped.error)
+    expect(b.calls.spin).toHaveLength(1)
+  })
+})
+
+describe('a spin refused for balance by the backend itself', () => {
+  it('insufficient_balance stops Auto for balance, as a server void does', async () => {
+    const b = fakeBackend({ balance: 10_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    b.next.push(Object.assign(new Error('Not enough coins'), { code: 'insufficient_balance' }))
+    g.game.startAuto(10)
+    await flush()
+    expect(g.st.auto).toBeNull()
+    expect(g.lines.at(-1)).toBe(S.notEnough)
+    expect(g.st.note).toBe(S.stopped.balance)
   })
 })

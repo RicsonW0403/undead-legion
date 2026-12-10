@@ -66,10 +66,16 @@ export function fakeBackend(o: { balance?: number; rules?: Record<string, unknow
 }
 export type FakeBackend = ReturnType<typeof fakeBackend>
 
-/** The rounds on a fake player: play() starts a round, finish() plays it to its end (onDone), skip() skips it. */
-export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; sleep?: (ms: number) => Promise<void>; local?: boolean } = {}) {
+/**
+ * The rounds on a fake player: play() starts a round, finish() plays it to its end (onDone), skip() skips it.
+ * `waitMs`: how long a seen() or a spin request may take before its waiting line shows (the page's defaults if absent).
+ * `shows`: every frame the rounds drew themselves (view.show); `reels`: the reels the fake view says are on screen.
+ */
+export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; sleep?: (ms: number) => Promise<void>; waitMs?: { seen?: number; spin?: number } } = {}) {
   const hub = { balance: 0, close: 0 }
   const lines: (string | null)[] = []
+  const shows: unknown[][] = []
+  const view = { reels: [1, 4, 1, 1, 0, 1, 5, 1, 1] as number[] | null }
   const ended: string[] = []
   const saved = new Map<string, string>()
   const player = {
@@ -86,14 +92,17 @@ export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; s
   const game = createRounds({
     backend,
     player,
-    local: opts.local ?? false,
     hub: { balanceChanged: () => void hub.balance++, close: () => (hub.close++, true) },
-    view: { draw() {}, line: (main: { text: string } | null) => void lines.push(main?.text ?? null), show() {}, blurSpin() {}, jingle() {}, hush() {}, resize() {} },
+    view: {
+      draw() {}, line: (main: { text: string } | null) => void lines.push(main?.text ?? null), show: (...args: unknown[]) => void shows.push(args),
+      reels: () => view.reels, blurSpin() {}, jingle() {}, hush() {}, resize() {},
+    },
     store: { get: (k: string) => saved.get(k) ?? null, set: (k: string, v: string) => void saved.set(k, v) },
     newKey: () => `key${String(++keys).padStart(8, '0')}`,
     hidden: opts.hidden ?? (() => false),
     sleep: opts.sleep ?? (async () => {}),
     onNoSession: () => void ended.push('no_session'),
+    ...(opts.waitMs ? { waitMs: opts.waitMs } : {}),
   })
-  return { game, st: game.st, player, hub, lines, ended }
+  return { game, st: game.st, player, hub, lines, ended, shows, view }
 }
