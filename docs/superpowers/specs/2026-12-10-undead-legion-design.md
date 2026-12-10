@@ -13,7 +13,7 @@ A 3×3 reel summons one undead soldier, which then fights an endless line of mon
 ## Decisions (agreed, Q1–Q16)
 
 1. **Round = spin.** Kill counts, stages and the 10,000.00× cap are per spin. On the kill (or gold chest) that reaches the cap, pay exactly up to the cap and end the round (rule R10).
-2. **Feature Spin tier N summons N soldiers**, one 3×3 reel spin each, shown in sequence. Soldier 1 fights and soldiers 2..N wait in a FIFO queue. A Feature Spin chest *inside* Feature Spin adds exactly one reinforcement and draws no tier.
+2. **Feature Spin tier N summons N soldiers** (the count comes from `featureSoldiers.perTier`, defaulting to the tier), one 3×3 reel spin each, shown in sequence. Soldier 1 fights and soldiers 2..N wait in a FIFO queue. A Feature Spin chest *inside* Feature Spin adds exactly one reinforcement and draws no tier.
 3. **Crit (5.00%) applies to every attack that would not kill on its own, by any soldier, in both worlds.**
 4. **Heal has no cap.** HP can rise above the starting value.
 5. **Protection follows world kills**, not soldiers. While a world's kills are below its protected count, each *newly generated* monster is drawn only from configs whose HP is ≤ the *current* soldier's attack. A reinforcement taking over a monster it cannot one-shot fights it normally. With no legal config, the draw is a normal one.
@@ -121,7 +121,7 @@ Their HP multiplier and attack multiplier are drawn independently from ×2 6000,
 - **R3 Feature Spin soldier.** Draw type, level, HP multiplier and attack multiplier. HP = `typeHp × hpMult / 100`, attack = `levelAtk × atkMult / 100`.
 - **R4 Worlds.**
   - The normal world exists unless the round opened on Feature Spin.
-  - Entering Feature Spin (from the opening or a chest in the normal world) pauses the normal world with its soldier, monster and kills. It opens a fresh Feature Spin world (kills 0) with tier T: T soldiers (R3), the first fighting and the rest queued.
+  - Entering Feature Spin (from the opening or a chest in the normal world) pauses the normal world with its soldier, monster and kills. It opens a fresh Feature Spin world (kills 0) with tier T: T soldiers (R3; the count is `featureSoldiers.perTier[T-1]`, defaulting to T), the first fighting and the rest queued.
   - When the Feature Spin world's last soldier dies, the normal world resumes. Its soldier then meets a new monster, because the kill that dropped the chest finished the old one. If there is no normal world, the round ends.
 - **R5 Monster generation**, whenever the current soldier has no monster. Stage `s` comes from the world's kills (R4).
   - **Protected** when kills < protected count and at least one config has scaled HP ≤ the current soldier's attack: draw `randInt(10000)` over the legal configs, weighted as in reading (e).

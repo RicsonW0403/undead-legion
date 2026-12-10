@@ -228,6 +228,15 @@ describe('playRound, normal world', () => {
     })
   })
 
+  it('throws round too long after a million exchanges of a fight nobody can win (rules that skipped checkRules)', () => {
+    const endless = withRules(QUIET, (r) => {
+      r.critBp = 0
+      for (const m of r.monsters.normal) m.hp = 1_000_000_000
+      for (const s of r.soldiers) s.hp = 1e17
+    })
+    expect(() => playRound(endless, forced({ opening: [0] }))).toThrow('round too long')
+  })
+
   it('holds the event invariants over seeded rounds with heal and gold chests on', () => {
     const rules = withRules(RULES, (r) => {
       r.chests.featureBp = 0

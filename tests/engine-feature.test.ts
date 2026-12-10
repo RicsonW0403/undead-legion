@@ -152,6 +152,25 @@ describe('playRound, Feature Spin', () => {
     expect(of(ev, 'takeover')).toEqual([{ e: 'takeover', soldier: 2 }, { e: 'takeover', soldier: 3 }])
   })
 
+  it('perTier [1,1,1] makes a direct tier 3 summon one soldier, with the opening still showing 5 portals', () => {
+    const one = withRules(QUIET, (r) => { r.featureSoldiers.perTier = [1, 1, 1] })
+    const { res, ev } = play(one, { opening: [TIER[2]], soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] })
+    expect(res.opening).toEqual({ kind: 'feature', tier: 3 })
+    expect(of(ev, 'summon')).toHaveLength(1)
+    expect(of(ev, 'summon')[0].queued).toBe(false)
+    expect(ev[1]).toEqual({ e: 'enterFeature', tier: 3 })
+    const opening = ev[0] as Extract<RoundEvent, { e: 'reels' }>
+    expect(opening.cells.filter((c) => c === 3)).toHaveLength(5)
+    expect(readReels(opening.cells)).toEqual({ kind: 'feature', tier: 3 })
+  })
+
+  it('rules without perTier (an old snapshot) summon as many soldiers as the tier', () => {
+    const old = withRules(QUIET, (r) => { delete r.featureSoldiers.perTier })
+    const { ev } = play(old, { opening: [TIER[1]], soldierType: [0, 0], soldierLevel: [0, 0], hpMult: [0, 0], atkMult: [0, 0] })
+    expect(of(ev, 'summon').slice(0, 2).map((x) => x.queued)).toEqual([false, true])
+    expect(of(ev, 'summon').filter((x) => x.world === 'feature').length).toBeGreaterThanOrEqual(2)
+  })
+
   it('the first 5 Feature Spin monsters are protected within the attack, at stage 1; the 6th is not, at stage 2 (5)', () => {
     // Footman L2 x2 / x2: HP 200, attack 280. The top protected value picks index 5 (HP 270).
     const { res, ev, log } = play(QUIET, { opening: [TIER[0]], soldierType: [0], soldierLevel: [6000], hpMult: [0], atkMult: [0] })

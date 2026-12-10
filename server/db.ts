@@ -81,6 +81,7 @@ export async function migrate(sql: Sql) {
         unique (player_id, key)
       )`
     await tx`create index if not exists legion_spins_player on legion_spins (player_id, created_at desc)`
+    await tx`create index if not exists legion_spins_player_id on legion_spins (player_id, id desc)`
     // the sweep looks only at spins still waiting on the wallet
     await tx`create index if not exists legion_spins_open on legion_spins (status) where status in ('debiting', 'paying')`
     await tx`

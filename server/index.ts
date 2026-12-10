@@ -8,13 +8,14 @@ import { createApp, hardenServer, hubOriginOf } from './app.ts'
 import { databaseUrl } from './db.ts'
 
 const root = resolve(import.meta.dirname, '..')
-const port = Number(process.env.PORT ?? 8787)
 
 try {
   process.loadEnvFile(join(root, '.env'))
 } catch {
   // .env is optional when the variables come from the environment
 }
+
+const port = Number(process.env.PORT ?? 8787)
 
 const adminServiceKey = process.env.ADMIN_SERVICE_KEY || undefined
 if (adminServiceKey && adminServiceKey.length < 32) {

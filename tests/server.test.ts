@@ -2,11 +2,13 @@
 // stand-in platform the other server tests run against.
 
 import { existsSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { connect as tcp, type AddressInfo } from 'node:net'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { hubOriginOf } from '../server/app.ts'
+import { createApp, hubOriginOf } from '../server/app.ts'
 import { connect, migrate } from '../server/db.ts'
 import { startFakePlatform } from './fake-platform.ts'
 import { client, freshDatabase, root, startServer } from './helpers.ts'
@@ -21,6 +23,8 @@ describe('database', () => {
         select table_name from information_schema.tables where table_name like 'legion_%' order by table_name`
       // no admin table: admins come from the hub's role headers (Contract 3)
       expect(rows.map((r) => r.table_name)).toEqual(['legion_logins', 'legion_players', 'legion_rules_revisions', 'legion_spins'])
+      const idx = await sql<{ indexname: string }[]>`select indexname from pg_indexes where indexname = 'legion_spins_player_id'`
+      expect(idx).toHaveLength(1)
       const [player] = await sql<{ id: string }[]>`insert into legion_players (id, name) values (gen_random_uuid(), 'T') returning id`
       const [spin] = await sql<{ tx_ref: string; status: string; payout: number }[]>`
         insert into legion_spins (player_id, key, bet, rules) values (${player.id}, 'k', 400, '{}') returning tx_ref, status, payout`
@@ -150,6 +154,38 @@ describe('the player API', () => {
 })
 
 const gameHeaders = (key: string) => ({ 'content-type': 'application/json', 'x-game-id': 'undead-legion', 'x-game-key': key })
+
+describe('rate limit', () => {
+  it('limits API requests sent with an absolute-form target as well as origin-form ones', async () => {
+    let apiHits = 0
+    const api = async (req: any, res: any) => {
+      if (!new URL(req.url ?? '/', 'http://localhost').pathname.startsWith('/api/')) return false
+      apiHits++
+      res.end('ok')
+      return true
+    }
+    const server = createServer(createApp(api, '/nonexistent', { rateLimitPerMinute: 2, ipOf: () => 'same' }))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const port = (server.address() as AddressInfo).port
+    const statusOf = (target: string) => new Promise<string>((resolve) => {
+      const s = tcp(port, '127.0.0.1', () => s.write(`GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`))
+      let buf = ''
+      s.on('data', (d) => (buf += d))
+      s.on('end', () => resolve(buf.split('\r\n')[0]))
+    })
+    try {
+      const out: string[] = []
+      for (let i = 0; i < 4; i++) out.push(await statusOf('http://x/api/status'))
+      expect(out.map((l) => l.split(' ')[1])).toEqual(['200', '200', '429', '429'])
+      expect(apiHits).toBe(2)
+      // the limit is per address, shared by both forms
+      expect((await statusOf('/api/status')).split(' ')[1]).toBe('429')
+    } finally {
+      server.close()
+      server.closeAllConnections()
+    }
+  })
+})
 
 describe('the stand-in platform', () => {
   it('moves coins once for a repeated tx_id and says duplicate the second time', async () => {

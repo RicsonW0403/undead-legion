@@ -1,6 +1,6 @@
 {
  "notes": {
-  "source": "Undead_Legion_V5.9_R2.docx (不死军团 V5.9-R2, 2026-12-05). Units: probabilities in basis points (1/10000), multipliers and pays in hundredths of the bet, HP and attack in integer points.",
+  "source": "Undead_Legion_V5.9_R2.docx (\u4e0d\u6b7b\u519b\u56e2 V5.9-R2, 2026-12-05). Units: probabilities in basis points (1/10000), multipliers and pays in hundredths of the bet, HP and attack in integer points.",
   "soldierTypes": "index 0 Footman, 1 Armoured, 2 Death Knight; opening.soldier[type][level-1]; opening.feature[tier-1]",
   "stageMultipliers": {
    "6": 130,
@@ -114,6 +114,11 @@
      "value": 800,
      "weight": 500
     }
+   ],
+   "perTier": [
+    1,
+    2,
+    3
    ]
   },
   "featureTierFromChest": [

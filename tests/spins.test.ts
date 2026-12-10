@@ -69,6 +69,8 @@ const refOf = async (sql: Sql, id: number) => (await sql<{ tx_ref: string }[]>`s
 const saveRules = async (t: Awaited<ReturnType<typeof setup>>, edit: (r: Rules) => void, base: Rules = RULES) => {
   const rules = structuredClone(base)
   edit(rules)
+  // checkRules refuses a monster that pays more than maxWin, so tests with a tiny maxWin cap the pays too.
+  for (const m of [...rules.monsters.normal, ...rules.monsters.feature]) m.pay = Math.min(m.pay, rules.maxWin)
   const live = await t.rules.live()
   await t.rules.save(rules, live.version, 'test')
 }
@@ -190,15 +192,18 @@ describe('seen and unseen', () => {
     expect(again.json.spin.seenAt).toBe(first.json.spin.seenAt)
   })
 
-  it('unseen is the newest unseen spin; a void spin is never unseen', async () => {
-    const t = await setup({ balance: 150 })
-    const a = await t.spin(BLANK)
-    const b = await t.spin(BLANK)
-    expect(a.json.spin.status).toBe('settled')
-    const v = await t.spin(BLANK)
+  it('unseen is the newest unseen spin, falling back to the earlier one once it is seen; a void spin is never unseen', async () => {
+    const t = await setup({ balance: 300 })
+    const a = await t.spin(WIN43)
+    const b = await t.spin(WIN43)
+    expect([a.json.spin.status, b.json.spin.status]).toEqual(['settled', 'settled'])
+    expect(b.json.spin.id).toBeGreaterThan(a.json.spin.id)
+    expect((await t.c.get('/api/legion/me')).json.unseen.id).toBe(b.json.spin.id)
+    await t.seen(b.json.spin.id)
+    expect((await t.c.get('/api/legion/me')).json.unseen.id).toBe(a.json.spin.id)
+    const v = await t.spin(BLANK, { bet: 2500 })
     expect(v.json.spin.status).toBe('void')
     expect((await t.c.get('/api/legion/me')).json.unseen.id).toBe(a.json.spin.id)
-    void b
   })
 
   it("seen on another player's spin or an unknown id is 404 no_spin", async () => {
@@ -323,6 +328,16 @@ describe('rules changed by an admin', () => {
     expect(snap.maxWin).toBe(500)
     expect((await t.c.get('/api/legion/me')).json.rules).toEqual(live.rules)
     expect((await t.c.get('/api/legion/me')).json.rules).not.toHaveProperty('revisionId')
+  })
+})
+
+describe('rules saved with a perTier', () => {
+  it('the store keeps featureSoldiers.perTier through save and live', async () => {
+    const t = await setup({ balance: 10_000 })
+    await saveRules(t, (r) => { r.featureSoldiers.perTier = [2, 2, 4] })
+    expect((await t.rules.live()).rules.featureSoldiers.perTier).toEqual([2, 2, 4])
+    const [row] = await t.sql<{ rules: Rules }[]>`select rules from legion_rules_revisions order by version desc limit 1`
+    expect(row.rules.featureSoldiers.perTier).toEqual([2, 2, 4])
   })
 })
 

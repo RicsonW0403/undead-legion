@@ -5,6 +5,8 @@
 // so the page can load it in a browser.
 
 export const BP = 10_000
+/** Attack exchanges after which the engine gives up on a round (checkRules keeps real rules far below this). */
+export const MAX_EXCHANGES = 1_000_000
 
 export type Label = 'opening' | 'featureTier' | 'soldierType' | 'soldierLevel' | 'hpMult' | 'atkMult'
   | 'protected' | 'tier' | 'config' | 'crit' | 'heal' | 'healAmount' | 'gold' | 'goldMult' | 'featureChest' | 'reel'
@@ -21,7 +23,8 @@ export interface Rules {
   opening: { soldier: number[][]; feature: number[]; blank: number }
   /** Index = type: 0 Footman, 1 Armoured, 2 Death Knight. */
   soldiers: { hp: number; atk: number[] }[]
-  featureSoldiers: { type: number[]; level: number[]; mults: Weighted[] }
+  /** `perTier`: how many soldiers a Feature Spin of tier 1, 2, 3 summons; absent in old snapshots (then the tier). */
+  featureSoldiers: { type: number[]; level: number[]; mults: Weighted[]; perTier?: number[] }
   featureTierFromChest: number[]
   critBp: number
   protectedKills: { normal: number; feature: number }
@@ -70,6 +73,7 @@ export const RULES: Rules = {
       { value: 600, weight: 1000 },
       { value: 800, weight: 500 },
     ],
+    perTier: [1, 2, 3],
   },
   featureTierFromChest: [5000, 3500, 1500],
   critBp: 500,
@@ -163,6 +167,15 @@ export const RULES: Rules = {
 const MAX_TOTAL = 2 ** 48
 const MAX_WIN_LIMIT = 10_000_000
 const MAX_PAYOUT_CENTS = 10 ** 12
+const MAX_STAGE_MULT = 10 ** 12
+const MAX_BET_CENTS = 100_000_000
+const MAX_SOLDIER_STAT = 100_000
+const MAX_FEATURE_MULT = 10_000
+const MAX_HEAL = 10_000
+const MAX_GOLD_MULT = 100_000
+const MAX_MONSTER_HP = 1_000_000
+const MAX_GROWTH = 1_000
+const MAX_KILLS_TO_CAP = 100_000
 
 /** round(num / den) with halves rounding up, for non-negative integers. */
 export function roundHalfUp(num: bigint, den: bigint): number {
@@ -178,13 +191,13 @@ const multCache = new Map<number, number[]>()
 
 /** 100 for stage <= 5; from stage 6, roundHalfUp(growth^k / 100^(k-1)) with k = stage - 5, from the exact power. */
 export function stageMult(rules: Rules, stage: number): number {
-  if (stage <= 5) return 100
+  if (stage <= 5 || rules.growth === 100) return 100
   let cache = multCache.get(rules.growth)
   if (!cache) multCache.set(rules.growth, cache = [])
   const k = stage - 5
   let m = cache[k]
   if (m === undefined) {
-    m = roundHalfUp(BigInt(rules.growth) ** BigInt(k), 100n ** BigInt(k - 1))
+    m = Math.min(MAX_STAGE_MULT, roundHalfUp(BigInt(rules.growth) ** BigInt(k), 100n ** BigInt(k - 1)))
     cache[k] = m
   }
   return m
@@ -252,13 +265,14 @@ export function checkRules(rules: unknown): string[] {
     if (!isIntArr(a, len) || a.some((x) => x < 0)) errs.push(`${name} must be ${len} non-negative integers`)
     else if (a.reduce((x, y) => x + y, 0) !== BP) errs.push(`${name} must sum to ${BP}`)
   }
-  const weighted = (name: string, a: unknown, len: number, minValue: number, whole: boolean) => {
+  const weighted = (name: string, a: unknown, len: number, minValue: number, whole: boolean, maxValue: number) => {
     if (!Array.isArray(a) || a.length !== len || !a.every((e) => isObj(e) && isInt(e.value) && isInt(e.weight) && e.weight >= 0)) {
       errs.push(`${name} must be ${len} { value, weight } integer pairs`)
       return
     }
     for (const e of a as Weighted[]) {
       if (e.value < minValue) errs.push(`${name} values must be at least ${minValue}`)
+      else if (e.value > maxValue) errs.push(`${name} values must be at most ${maxValue}`)
       else if (whole && e.value % 100 !== 0) errs.push(`${name} values must be multiples of 100`)
     }
     if ((a as Weighted[]).reduce((x, e) => x + e.weight, 0) !== BP) errs.push(`${name} weights must sum to ${BP}`)
@@ -271,6 +285,7 @@ export function checkRules(rules: unknown): string[] {
     errs.push('betSteps must be 1 to 30 positive whole-coin cent amounts')
   } else {
     if (!steps.every((s, i) => i === 0 || s > steps[i - 1])) errs.push('betSteps must be strictly ascending')
+    if (steps.some((s) => s > MAX_BET_CENTS)) errs.push(`every bet step must be at most ${MAX_BET_CENTS} cents`)
     if (isInt(r.maxWin) && BigInt(steps[steps.length - 1]) * BigInt(r.maxWin) / 100n > BigInt(MAX_PAYOUT_CENTS)) {
       errs.push('the largest bet times maxWin must not exceed 10^12 cents')
     }
@@ -288,6 +303,8 @@ export function checkRules(rules: unknown): string[] {
 
   if (!Array.isArray(r.soldiers) || r.soldiers.length !== 3 || !r.soldiers.every((s: any) => isObj(s) && isInt(s.hp) && s.hp > 0 && isIntArr(s.atk, 3) && s.atk.every((a: number) => a > 0))) {
     errs.push('soldiers must be 3 types with hp > 0 and 3 attacks > 0')
+  } else if (r.soldiers.some((s: any) => s.hp > MAX_SOLDIER_STAT || s.atk.some((a: number) => a > MAX_SOLDIER_STAT))) {
+    errs.push(`soldier hp and attack must be at most ${MAX_SOLDIER_STAT}`)
   }
 
   const fs = r.featureSoldiers
@@ -295,7 +312,8 @@ export function checkRules(rules: unknown): string[] {
   else {
     bpSum('featureSoldiers.type', fs.type, 3)
     bpSum('featureSoldiers.level', fs.level, 3)
-    weighted('featureSoldiers.mults', fs.mults, 4, 100, true)
+    weighted('featureSoldiers.mults', fs.mults, 4, 100, true, MAX_FEATURE_MULT)
+    if (!isIntArr(fs.perTier, 3) || fs.perTier.some((n: number) => n < 1 || n > 10)) errs.push('featureSoldiers.perTier must be 3 integers from 1 to 10')
   }
   bpSum('featureTierFromChest', r.featureTierFromChest, 3)
 
@@ -310,9 +328,10 @@ export function checkRules(rules: unknown): string[] {
   if (!Array.isArray(r.stageWeights) || r.stageWeights.length !== 5) errs.push('stageWeights must have 5 rows')
   else r.stageWeights.forEach((row: unknown, i: number) => bpSum(`stageWeights[${i}]`, row, 5))
 
-  if (!isInt(r.growth) || r.growth < 100) errs.push('growth must be an integer of at least 100')
+  if (!isInt(r.growth) || r.growth < 100 || r.growth > MAX_GROWTH) errs.push(`growth must be an integer from 100 to ${MAX_GROWTH}`)
 
   const m = r.monsters
+  let minPay = Infinity
   for (const w of ['normal', 'feature'] as const) {
     const list = isObj(m) ? m[w] : undefined
     if (!Array.isArray(list) || list.length !== 25) {
@@ -324,9 +343,16 @@ export function checkRules(rules: unknown): string[] {
       else {
         if (e.tier !== Math.floor(i / 5) + 1) errs.push(`monsters.${w}[${i}] must be tier ${Math.floor(i / 5) + 1}`)
         if (e.hp < 1) errs.push(`monsters.${w}[${i}] hp must be at least 1`)
+        else if (e.hp > MAX_MONSTER_HP) errs.push(`monsters.${w}[${i}] hp must be at most ${MAX_MONSTER_HP}`)
         if (e.pay < 1) errs.push(`monsters.${w}[${i}] pay must be at least 1`)
+        else if (isInt(r.maxWin) && e.pay > r.maxWin) errs.push(`monsters.${w}[${i}] pay must not exceed maxWin`)
+        else if (isInt(r.maxWin) && e.pay >= 1 && minPay > e.pay) minPay = e.pay
       }
     })
+  }
+
+  if (isInt(r.maxWin) && minPay < Infinity && Math.floor(r.maxWin / minPay) > MAX_KILLS_TO_CAP) {
+    errs.push(`maxWin divided by the smallest monster pay must not exceed ${MAX_KILLS_TO_CAP}`)
   }
 
   const c = r.chests
@@ -334,8 +360,8 @@ export function checkRules(rules: unknown): string[] {
   else {
     if (!isInt(c.healBp) || !isInt(c.goldBp) || !isInt(c.featureBp) || c.healBp < 0 || c.goldBp < 0 || c.featureBp < 0
       || c.healBp + c.goldBp + c.featureBp > BP) errs.push(`chests healBp, goldBp and featureBp must be non-negative and sum to at most ${BP}`)
-    weighted('chests.heal', c.heal, 5, 1, false)
-    weighted('chests.gold', c.gold, 5, 100, false)
+    weighted('chests.heal', c.heal, 5, 1, false, MAX_HEAL)
+    weighted('chests.gold', c.gold, 5, 100, false, MAX_GOLD_MULT)
   }
   return errs
 }

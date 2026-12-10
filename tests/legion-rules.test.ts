@@ -32,6 +32,17 @@ describe('stage multipliers', () => {
     expect([6, 7, 8, 9, 10].map((s) => stageMult(RULES, s))).toEqual([130, 169, 220, 286, 371])
     expect(stageMult(RULES, 11)).toBe(483)
   })
+  it('is 100 at every stage when growth is 100', () => {
+    const flat = { ...RULES, growth: 100 }
+    for (const s of [1, 6, 50, 5000]) expect(stageMult(flat, s)).toBe(100)
+  })
+  it('clamps at 10^12 so it can never overflow', () => {
+    const steep = { ...RULES, growth: 1000 }
+    expect([6, 14, 15].map((s) => stageMult(steep, s))).toEqual([1000, 10 ** 11, 10 ** 12])
+    expect(stageMult(steep, 16)).toBe(10 ** 12)
+    expect(stageMult(steep, 5 + 3000)).toBe(10 ** 12)
+    expect(Number.isSafeInteger(stageMult({ ...RULES, growth: 10 ** 6 }, 400))).toBe(true)
+  })
 })
 
 describe('scaledMonster', () => {
@@ -111,12 +122,43 @@ describe('checkRules', () => {
     ['heal weights', (r) => { r.chests.heal[0].weight = 4999 }],
     ['chest bp over 10000', (r) => { r.chests.featureBp = 7000 }],
     ['tier from chest', (r) => { r.featureTierFromChest = [5000, 5000, 1] }],
+    ['soldier hp over 100,000', (r) => { r.soldiers[0].hp = 100_001 }],
+    ['soldier attack over 100,000', (r) => { r.soldiers[2].atk[2] = 100_001 }],
+    ['feature mult over 10,000', (r) => { r.featureSoldiers.mults[3].value = 10_100 }],
+    ['heal over 10,000', (r) => { r.chests.heal[4].value = 10_001 }],
+    ['gold mult over 100,000', (r) => { r.chests.gold[4].value = 100_001 }],
+    ['monster hp over 1,000,000', (r) => { r.monsters.feature[24].hp = 1_000_001 }],
+    ['monster pay over maxWin', (r) => { r.monsters.normal[24].pay = r.maxWin + 1 }],
+    ['growth over 1,000', (r) => { r.growth = 1001 }],
+    ['maxWin over 100,000 times the smallest pay', (r) => { r.maxWin = 43 * 100_000 + 43 }],
+    ['bet step over 100,000,000 cents', (r) => { r.betSteps = [100_000_100]; r.maxWin = 10_000 }],
+    ['perTier missing', (r) => { delete r.featureSoldiers.perTier }],
+    ['perTier of 2', (r) => { r.featureSoldiers.perTier = [1, 2] }],
+    ['perTier 0', (r) => { r.featureSoldiers.perTier[0] = 0 }],
+    ['perTier 11', (r) => { r.featureSoldiers.perTier[2] = 11 }],
+    ['perTier fraction', (r) => { r.featureSoldiers.perTier[1] = 1.5 }],
   ]
   for (const [name, mutate] of faults) {
     it(`rejects ${name}`, () => {
       expect(faulty(mutate).length).toBeGreaterThan(0)
     })
   }
+  it('accepts each limit itself', () => {
+    const ok: ((r: any) => void)[] = [
+      (r) => { r.soldiers[0].hp = 100_000 },
+      (r) => { r.soldiers[2].atk[2] = 100_000 },
+      (r) => { r.featureSoldiers.mults[3].value = 10_000 },
+      (r) => { r.chests.heal[4].value = 10_000 },
+      (r) => { r.chests.gold[4].value = 100_000 },
+      (r) => { r.monsters.feature[24].hp = 1_000_000 },
+      (r) => { r.monsters.normal[24].pay = r.maxWin },
+      (r) => { r.growth = 1000 },
+      (r) => { r.maxWin = 43 * 100_000 },
+      (r) => { r.betSteps = [100_000_000]; r.maxWin = 10_000 },
+      (r) => { r.featureSoldiers.perTier = [1, 10, 5] },
+    ]
+    for (const mutate of ok) expect(faulty(mutate)).toEqual([])
+  })
   it('rejects non-objects', () => {
     for (const bad of [null, 5, 'x', [], undefined]) expect(checkRules(bad).length).toBeGreaterThan(0)
   })

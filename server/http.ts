@@ -56,7 +56,7 @@ export function send(res: ServerResponse, status: number, value: unknown, header
  * behind a proxy that sets them; without one, anyone can send any address. On by
  * default on Render (RENDER=true); set TRUST_PROXY=1 behind another proxy.
  */
-export const TRUST_PROXY = Boolean(process.env.RENDER) || process.env.TRUST_PROXY === '1'
+export const trustProxy = (): boolean => Boolean(process.env.RENDER) || process.env.TRUST_PROXY === '1'
 
 function header(req: IncomingMessage, name: string): string | undefined {
   const v = req.headers[name]
@@ -68,8 +68,8 @@ function header(req: IncomingMessage, name: string): string | undefined {
  * headers first (Render sits behind Cloudflare, which overwrites them), then the
  * first X-Forwarded-For entry. Otherwise the socket address; the headers are ignored.
  */
-export function clientIp(req: IncomingMessage, trustProxy = TRUST_PROXY): string {
-  if (trustProxy) {
+export function clientIp(req: IncomingMessage, trusted = trustProxy()): string {
+  if (trusted) {
     const direct = header(req, 'true-client-ip') ?? header(req, 'cf-connecting-ip')
     if (direct) return direct.slice(0, 64)
     const first = header(req, 'x-forwarded-for')?.split(',')[0]?.trim()

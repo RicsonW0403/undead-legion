@@ -3,7 +3,7 @@
 // reel layout, which uses `opts.reelDraw` and only when recording, so recording never changes the round.
 // The worlds live on a stack: the normal world at the bottom (absent when the round opened on Feature Spin),
 // a Feature Spin world pushed on top of it. Only the top world plays; popping it resumes the one below.
-import { BP, pickWeighted, scaledMonster, stageOf, tierWeights, type Draw, type Rules } from './legion-rules.ts'
+import { BP, MAX_EXCHANGES, pickWeighted, scaledMonster, stageOf, tierWeights, type Draw, type Rules } from './legion-rules.ts'
 import { layoutReels, type ReelResult } from './reels.ts'
 
 export type World = 'normal' | 'feature'
@@ -113,7 +113,10 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     done = true
   }
 
+  let exchanges = 0
   while (!done) {
+    // Backstop for rules that slipped past checkRules: a fight no one can win must not run forever.
+    if (++exchanges > MAX_EXCHANGES) throw new Error('round too long')
     const w = stack[stack.length - 1]
     const soldier = w.soldier!
     if (!w.monster) w.monster = spawn(w, soldier)
@@ -213,7 +216,8 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     featureEntries++
     emit({ e: 'enterFeature', tier })
     const soldiers: Soldier[] = []
-    for (let i = 0; i < tier; i++) soldiers.push(summonFeatureSoldier(i > 0))
+    const count = rules.featureSoldiers.perTier?.[tier - 1] ?? tier
+    for (let i = 0; i < count; i++) soldiers.push(summonFeatureSoldier(i > 0))
     stack.push({ kind: 'feature', kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null })
   }
 

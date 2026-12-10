@@ -82,6 +82,15 @@ export function safePath(rawUrl: string | undefined): string | null {
   }
 }
 
+/** The request path as the API sees it, so an absolute-form target (GET http://x/api/...) is limited too. */
+function pathOf(url: string | undefined): string {
+  try {
+    return new URL(url ?? '/', 'http://localhost').pathname
+  } catch {
+    return ''
+  }
+}
+
 export function createApp(api: ApiHandler, dist: string, opts: AppOptions = {}) {
   const distRoot = dist.endsWith(sep) ? dist : dist + sep
   const limit = opts.rateLimitPerMinute ?? DEFAULT_RATE_LIMIT
@@ -93,7 +102,7 @@ export function createApp(api: ApiHandler, dist: string, opts: AppOptions = {}) 
     try {
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v)
       // Static files are cheap and cached by browsers; only the API is limited.
-      if (req.url?.startsWith('/api/') && !hasServiceKey(req, opts.adminServiceKey)) {
+      if (pathOf(req.url).startsWith('/api/') && !hasServiceKey(req, opts.adminServiceKey)) {
         const rate = limiter.take(ipOf(req))
         if (!rate.ok) {
           send(res, 429, { error: 'Too many requests. Slow down and try again shortly.', code: 'rate_limited' }, { 'Retry-After': String(rate.retryAfterSec) })
