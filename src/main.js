@@ -136,6 +136,7 @@ function startGame(backend, { local = false, test = null } = {}) {
     get layout() { return scene.layout(); },
     skip: () => skip(),
     setSpeed: (s) => setSpeed(s),
+    reload: () => load(),
     /** Draws beat n of the round on screen at progress t, as ?beat=n does (for screenshots). */
     show(n, t = 0.5) { show(stateAt(hook.events, n - 1), hook.events[n], t); },
   };
@@ -195,7 +196,10 @@ function startGame(backend, { local = false, test = null } = {}) {
 
   /** Starts a round on screen: a new spin, the unseen one replayed, or a history round watched (no money). */
   function begin(kind, spin, balance) {
-    st.round = { kind, spin, balance };
+    // `auto`: started by Auto, so only this round's end may drive Auto (not a manual round whose seen() is late).
+    st.round = { kind, spin, balance, auto: kind === 'spin' && !!st.auto };
+    // A clicked Spin keeps focus as it goes disabled; let the keys (S, Esc, 1/2/4) reach the page.
+    if (document.activeElement?.id === 'spin-btn') document.activeElement.blur();
     const events = Array.isArray(spin.events) ? spin.events : [];
     Object.assign(hook, { spin, events, done: false, endState: null, paused: null });
     if (kind !== 'watch') {
@@ -251,7 +255,7 @@ function startGame(backend, { local = false, test = null } = {}) {
     hook.seen = spin.id;
     hook.seenCount++;
     if (st.round === r) st.round = null;
-    continueAuto({ spin, error });
+    if (r.auto) continueAuto({ spin, error });
     draw();
   }
 
@@ -304,7 +308,9 @@ function startGame(backend, { local = false, test = null } = {}) {
   });
 
   function skip() {
-    if (player.playing) player.skip();
+    if (!player.playing) return;
+    sfx.hush(); // the beat's sounds are scheduled ahead (the reels, the rumble): cut them
+    player.skip();
   }
   function setSpeed(s) {
     if (!SPEEDS.includes(s)) return;
@@ -368,7 +374,7 @@ function startGame(backend, { local = false, test = null } = {}) {
     topUp: () => void topUp(),
     paytable: () => { if (st.rules) openPaytable(st.rules); },
     history,
-    mute: () => { sfx.toggleMute(); draw(); },
+    mute: () => { if (sfx.toggleMute()) sfx.hush(); draw(); },
   });
 
   addEventListener('keydown', (ev) => {

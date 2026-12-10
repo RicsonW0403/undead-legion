@@ -91,6 +91,7 @@ export function render(v) {
   skip.disabled = !v.playing;
   skip.classList.toggle('off', !v.playing);
   skip.setAttribute('aria-hidden', String(!v.playing));
+  skip.hidden = !!v.showTopUp; // the top-up shows only between rounds: Skip's slot goes to it
   $('#speed-btn').textContent = v.speedText;
   // In place of Auto: never while a round plays, so the buttons don't move under the player's finger.
   $('#topup-btn').hidden = !v.showTopUp;

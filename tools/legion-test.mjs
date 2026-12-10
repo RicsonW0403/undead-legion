@@ -6,7 +6,7 @@
 // - Spin disabled during playback (button and keys);
 // - also: Auto waits while the tab is hidden; a failed spin shows an error line, re-enables Spin and stops Auto,
 //   with no unhandled rejection; a refunded spin plays nothing and nets zero; History replays watch-only, and an
-//   older row says "Replay not kept"; the keys; the Paytable;
+//   older row says "Replay not kept"; the keys; the Paytable; the top-up (and its failure); a failed load;
 // - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running "Stop · 100", Skip shown), and
 //   with a long line and a stop note; screenshots saved as shots/game-*.png.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
@@ -312,6 +312,11 @@ await group('controls', `force=${BLANK},${BLANK}&speed=1`, async ({ page }) => {
   await page.keyboard.press('Escape');
   await settled(page, 2);
   check('Enter spins, Esc skips', (await save(page)).spins.length === 2);
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => window.__legion.playing);
+  await page.keyboard.press('s');
+  await settled(page, 3);
+  check('S skips right after a mouse click on Spin', (await save(page)).spins.length === 3 && !(await hook(page)).playing);
   await page.click('#mute-btn');
   check('Mute toggles and is saved', await page.$eval('#mute-btn', (b) => b.getAttribute('aria-pressed')) === 'true'
     && await page.evaluate(() => localStorage.getItem('undead-legion-mute-v1')) === '1');
@@ -401,6 +406,54 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     await page.screenshot({ path: `shots/game-line-${tag}.png` });
   }, size);
 }
+
+// ---------- the top-up (local mode, balance below the smallest bet) and its layout ----------
+await group('top-up', '', async ({ page }) => {
+  await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ v: 1, balance: 50, nextId: 1, spins: [] })), SAVE_KEY);
+  await page.reload({ waitUntil: 'networkidle' });
+  await ready(page);
+  const shown = (sel) => page.$eval(sel, (el) => el.getClientRects().length > 0 && !el.closest('[hidden]'));
+  check('balance 0.50: the top-up shows in place of Auto, Spin disabled', await shown('#topup-btn') && !(await shown('#auto-btn'))
+    && await text(page, '#topup-btn') === S.topUp && await disabled(page, '#spin-btn'));
+  for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(200);
+    const bad = await layoutProblems(page);
+    const spinW = await page.$eval('#spin-btn', (b) => b.getBoundingClientRect().width);
+    check(`top-up ${size.width}x${size.height}: no overflow, Spin keeps its room`, bad.length === 0 && spinW >= 80, `${bad.join('; ')} spin ${spinW}px`);
+    await page.screenshot({ path: `shots/game-topup-${size.width}x${size.height}.png` });
+  }
+  await page.evaluate(() => {
+    const b = window.__legion.backend;
+    b.realTopUp = b.topUp;
+    b.topUp = () => Promise.reject(new Error('offline'));
+  });
+  await page.click('#topup-btn');
+  await page.waitForTimeout(200);
+  check('a failed top-up: its error line, the button enabled again', (await hook(page)).line === S.topUpFailed && !(await disabled(page, '#topup-btn'))
+    && await balanceText(page) === coins(50), (await hook(page)).line);
+  await page.evaluate(() => { const b = window.__legion.backend; b.topUp = b.realTopUp; });
+  await page.click('#topup-btn');
+  await page.waitForFunction(() => window.__legion.balanceShown > 50);
+  check('the top-up adds 1,000 coins, then goes; Auto and Spin back', await balanceText(page) === coins(100_050) && !(await shown('#topup-btn'))
+    && await shown('#auto-btn') && !(await disabled(page, '#spin-btn')), await balanceText(page));
+});
+
+// ---------- a failed load (me rejects): its error line; Spin tries again ----------
+await group('a failed load', '', async ({ page }) => {
+  await page.evaluate(() => {
+    const b = window.__legion.backend;
+    b.realMe = b.me;
+    b.me = () => Promise.reject(new Error('offline'));
+    return window.__legion.reload();
+  });
+  check('me() rejected: the error line, Spin enabled to retry', (await hook(page)).line === S.loadFailed && !(await disabled(page, '#spin-btn')), (await hook(page)).line);
+  await page.evaluate(() => { const b = window.__legion.backend; b.me = b.realMe; });
+  await page.click('#spin-btn');
+  await ready(page);
+  check('Spin reloads: balance back, no spin played', await balanceText(page) === coins(START) && (await save(page)).spins.length === 0 && (await hook(page)).line === '',
+    `${await balanceText(page)} ${(await hook(page)).line}`);
+});
 
 await browser.close();
 console.log(failed ? `${failed} check(s) FAILED` : 'all checks passed');

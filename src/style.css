@@ -73,7 +73,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .auto-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; display: grid; grid-template-columns: repeat(2, 1fr);
   gap: 6px; padding: 6px; border-radius: 12px; background: #15111f; border: 1px solid var(--line); box-shadow: 0 8px 24px var(--shade); width: 132px; }
 #controls .auto-menu button { height: 38px; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); font-size: 15px; }
-.topup-btn { flex: 0 1 180px; border: 2px dashed var(--gold); background: transparent; color: var(--gold); }
+.topup-btn { flex: 0 1 auto; padding: 0 10px; border: 2px dashed var(--gold); background: transparent; color: var(--gold); }
 #controls .topup-btn { font-size: 13px; letter-spacing: .02em; text-transform: none; }
 .speed-btn { flex: 0 0 52px; border: 2px solid var(--line); background: var(--chip); color: var(--bone); }
 #controls .speed-btn { text-transform: none; padding: 0; }

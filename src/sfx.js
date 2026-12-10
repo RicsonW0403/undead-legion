@@ -3,6 +3,7 @@
 // a low rumble as Feature Spin opens, a fall, and a jingle when a round wins. Mute is saved in localStorage.
 const MUTE_KEY = 'undead-legion-mute-v1';
 let ctx, master, noiseBuf;
+const live = new Set(); // sources started or scheduled and not ended yet, so hush() can cut them
 let muted = globalThis.localStorage?.getItem(MUTE_KEY) === '1';
 
 function ac() {
@@ -39,6 +40,7 @@ function tone(freq, dur, { type = 'sine', vol = 0.25, slide = 0, delay = 0 } = {
   g.gain.exponentialRampToValueAtTime(vol, t + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(master);
+  track(o);
   o.start(t);
   o.stop(t + dur + 0.05);
 }
@@ -65,8 +67,22 @@ function noise(dur, { freq = 1200, q = 1, vol = 0.2, delay = 0, type = 'bandpass
   g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(f).connect(g).connect(master);
+  track(src);
   src.start(t);
   src.stop(t + dur + 0.05);
+}
+
+function track(node) {
+  live.add(node);
+  node.onended = () => live.delete(node);
+}
+
+/** Stops every sound playing or scheduled (on Skip, and on Mute). */
+export function hush() {
+  for (const node of live) {
+    try { node.stop(); } catch { /* not started yet in some engines: disconnect instead */ node.disconnect?.(); }
+  }
+  live.clear();
 }
 
 export const click = () => tone(520, 0.06, { type: 'square', vol: 0.06, slide: 200 });
