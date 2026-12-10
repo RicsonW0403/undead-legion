@@ -129,8 +129,8 @@ has finished playing on screen.
 ## Rules and odds
 
 The live rules are the V5.9-R2 tables (`RULES` in `server/legion-rules.ts`, equal to
-`spec/undead-legion-settings.json`) until an admin saves a new set through `PUT /api/admin/rules` (game-hub's
-admin, minimum role `admin`). Every change is a new revision in the rules history; a spin keeps the rules it was
+`spec/undead-legion-settings.json`) until an admin saves a new set through `PUT /api/admin/rules` (minimum role
+`admin`; game-hub's admin has no Undead Legion section yet, so for now with curl: "Changing the rules in production"). Every change is a new revision in the rules history; a spin keeps the rules it was
 played under. The measured return of the shipped tables is **107.39%**, not the 95% design target (README, "RTP");
 that decision is with the product owner, and changing it is a data change in the rules, not a code change.
 The stand-in page `/admin.html` only edits the rules for local mode; in platform mode it shows the JSON to send, but

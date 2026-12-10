@@ -41,7 +41,7 @@ async function request(fetch, path, { method = 'GET', token, body, retries = 0, 
     const timer = setTimeout(() => abort.abort(), timeoutMs);
     try {
       res = await fetch(path, { method, headers, body: text, signal: abort.signal });
-      // a body that isn't JSON reads as {}; one cut off by the timeout (or the network) counts as no answer
+      // a body that isn't JSON reads as {}; one cut off by the timeout counts as no answer (retried, then 'network')
       json = await res.json().catch((e) => { if (abort.signal.aborted) throw e; return {}; });
     } catch (e) {
       clearTimeout(timer);
