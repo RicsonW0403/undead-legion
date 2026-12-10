@@ -51,11 +51,15 @@ function spriteTop(name) {
   return tops.get(name);
 }
 
-/** Where everything goes, in device pixels, for a canvas of W×H device pixels. */
-function computeLayout(W, H, dpr) {
+/**
+ * Where everything goes, in device pixels, for a canvas of W×H device pixels. `lineRoom` (CSS px): in portrait, a
+ * band kept free between the reels and the lane for the page's line of text.
+ */
+function computeLayout(W, H, dpr, lineRoom = 0) {
   const css = px => Math.round(px * dpr);
   const pad = css(8);
   const landscape = W > H * 1.2;
+  const room = landscape ? 0 : css(lineRoom);
   const font = s => css(clamp(Math.round((4 * s) / dpr + 3), 11, 16));
   const hudH = s => Math.round(font(s) * 1.9);
   const labelsH = s => Math.round(font(s) * 3.2) + 4 * s;
@@ -65,7 +69,7 @@ function computeLayout(W, H, dpr) {
   for (let k = 12; k > 1; k--) {
     const fits = landscape
       ? (REEL + LANE_MIN) * k + 3 * pad <= W && REEL * k <= H - 2 * pad && laneH(k) <= H - pad
-      : LANE_MIN * k <= W && REEL * k + laneH(k) + 3 * pad <= H;
+      : LANE_MIN * k <= W && REEL * k + laneH(k) + 3 * pad + room <= H;
     if (fits) { s = k; break; }
   }
   // The reels may be drawn larger than the lane when there is room (an integer scale of their own).
@@ -73,7 +77,7 @@ function computeLayout(W, H, dpr) {
   for (let k = s + 3; k > s; k--) {
     const fits = landscape
       ? REEL * k + LANE_MIN * s + 3 * pad <= W && REEL * k <= H - 2 * pad
-      : REEL * k <= W - 2 * pad && REEL * k + laneH(s) + 3 * pad <= H;
+      : REEL * k <= W - 2 * pad && REEL * k + laneH(s) + 3 * pad + room <= H;
     if (fits) { rs = k; break; }
   }
 
@@ -89,12 +93,12 @@ function computeLayout(W, H, dpr) {
   } else {
     L.laneX = 0;
     L.laneW = W;
-    const spare = H - REEL * rs - laneH(s) - 3 * pad;
+    const spare = H - REEL * rs - laneH(s) - 3 * pad - room;
     const below = Math.round(clamp(spare * 0.3, pad, 24 * s));
     L.py = H - below - (PLATFORM_H + 2) * s;
     L.laneTop = L.py + (PLATFORM_H + 2) * s - laneH(s);
     L.rx = Math.round((W - REEL * rs) / 2);
-    L.ry = Math.max(pad, Math.round((L.laneTop - REEL * rs) / 2));
+    L.ry = Math.max(pad, Math.round((L.laneTop - room - REEL * rs) / 2));
   }
   // The queue's room grows first (up to QUEUE_MARGIN_MAX), then the gaps between platforms.
   const laneArt = Math.floor(L.laneW / s);
@@ -301,7 +305,7 @@ function normalize(raw) {
  * `reducedMotion`: true or false, or left out to follow prefers-reduced-motion. `now`: a clock for the ambient
  * embers only; every beat is drawn from (state, beat, t) alone, so the same arguments draw the same frame.
  */
-export function createScene(canvas, { reducedMotion, now = () => globalThis.performance?.now() ?? 0 } = {}) {
+export function createScene(canvas, { reducedMotion, now = () => globalThis.performance?.now() ?? 0, lineRoom = 0 } = {}) {
   const ctx = canvas.getContext('2d');
   let L = null;
   const backdrops = new Map();
@@ -316,7 +320,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H) canvas.height = H;
     ctx.imageSmoothingEnabled = false; // resizing the backing store resets it
-    L = computeLayout(W, H, dpr);
+    L = computeLayout(W, H, dpr, lineRoom);
     backdrops.clear();
   }
 
@@ -962,5 +966,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
-  return { render, resize };
+  /** Where the reels and the lane are, in CSS px, so the page can put a line of text over free sky or ground; null before resize(). */
+  function layout() {
+    if (!L) return null;
+    const c = v => v / L.dpr;
+    const reel = c(REEL * L.rs);
+    return {
+      landscape: L.landscape, width: c(L.W), height: c(L.H),
+      reels: { x: c(L.rx), y: c(L.ry), w: reel, h: reel },
+      lane: { x: c(L.laneX), w: c(L.laneW), top: c(L.laneTop), ground: c(L.py + (PLATFORM_H + 2) * L.s) },
+    };
+  }
+
+  return { render, resize, layout };
 }

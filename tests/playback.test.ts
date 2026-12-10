@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { apply, BEAT_MS, initialState, resultLine, shownBalance, stateAt, timeline } from '../src/playback.js'
+import { apply, BEAT_MS, beatMs, DEFAULT_BEAT_MS, initialState, resultLine, shownBalance, stateAt, timeline } from '../src/playback.js'
 import { forced } from './draws.ts'
 
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) })
@@ -141,6 +141,14 @@ describe('timeline', () => {
       if (k > 0) expect(b.at).toBeGreaterThanOrEqual(t[k - 1].at)
     })
     expect(timeline([], 1)).toEqual([])
+  })
+  it('gives inherited names and unknown events the default length, never NaN', () => {
+    const t = timeline([{ e: 'toString' }, { e: 'constructor' }, { e: 'mystery' }, { e: '__proto__' }, { e: 'kill' }], 2)
+    expect(t.map((b: { ms: number }) => b.ms)).toEqual([DEFAULT_BEAT_MS / 2, DEFAULT_BEAT_MS / 2, DEFAULT_BEAT_MS / 2, DEFAULT_BEAT_MS / 2, BEAT_MS.kill / 2])
+    expect(DEFAULT_BEAT_MS).toBe(400)
+    expect(beatMs({ e: 'toString' })).toBe(400)
+    expect(beatMs({ e: 'hit' })).toBe(BEAT_MS.hit)
+    expect(beatMs(undefined)).toBe(400)
   })
   it('is fast for a 2,000-kill script', () => {
     const ev: RoundEvent[] = [{ e: 'summon', world: 'normal', soldier: sold(1), queued: false }]

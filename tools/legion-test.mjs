@@ -1,0 +1,407 @@
+// Browser checks of the local game, with draws forced through ?force= (src/local-backend.js forcedDraw):
+// - a forced win: the balance shows start − bet until the round ends, then start − bet + win (Review Focus 1);
+// - reload during playback: the unseen round replays, no new spin, the balance right throughout (Review Focus 2);
+// - reload after the end: no replay, the idle board with the last result line;
+// - Auto 10 with a Feature Spin forced on spin 2: it stops after spin 2 with "Stopped: Feature Spin" (Review Focus 3);
+// - Spin disabled during playback (button and keys);
+// - also: Auto waits while the tab is hidden; a failed spin shows an error line, re-enables Spin and stops Auto,
+//   with no unhandled rejection; a refunded spin plays nothing and nets zero; History replays watch-only, and an
+//   older row says "Replay not kept"; the keys; the Paytable;
+// - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running "Stop · 100", Skip shown), and
+//   with a long line and a stop note; screenshots saved as shots/game-*.png.
+// Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
+// Prints PASS/FAIL per check and exits 1 if any check failed.
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright';
+import { coins, mult } from '../src/format.js';
+import { S } from '../src/strings.js';
+
+const base = process.argv[2] ?? 'http://localhost:5178';
+mkdirSync('shots', { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+let failed = 0;
+const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`); if (!ok) failed++; };
+
+const START = 100_000_000; // cents: 1,000,000 demo coins
+const BET = 100;
+const SAVE_KEY = 'undead-legion-local-v1';
+const PORTRAIT = { width: 390, height: 844 };
+const LANDSCAPE = { width: 844, height: 390 };
+// Openings (rules.opening walked in order): 0 is Footman L1 (its first monster is always one it kills in one hit, so
+// the round wins); 3000 is Feature Spin tier 1 (after the 3000 bp of soldiers); 9999 is blank (pays nothing).
+const WIN = 'opening:0';
+const FEATURE = 'opening:3000';
+const BLANK = 'opening:9999';
+
+async function open(params = '', size = PORTRAIT) {
+  const ctx = await browser.newContext({ viewport: size });
+  // Records unhandled rejections, and lets a check pretend the tab is hidden (document.hidden from window.__hide).
+  await ctx.addInitScript(() => {
+    window.__rejections = [];
+    addEventListener('unhandledrejection', (e) => window.__rejections.push(String(e.reason?.message ?? e.reason)));
+    window.__hide = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__hide });
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15_000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // networkidle: the dev server's client can reload a fresh page once, just after it connects
+  await page.goto(`${base}/?${params}`, { waitUntil: 'networkidle' });
+  await ready(page);
+  return { ctx, page, errors };
+}
+const ready = (page) => page.waitForFunction(() => window.__legion && window.__legion.balanceShown != null && !window.__legion.busy);
+const text = (page, sel) => page.$eval(sel, (el) => el.textContent.trim());
+const balanceText = (page) => text(page, '#balance b');
+const winText = (page) => text(page, '#win b');
+const save = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)) ?? { spins: [] }, SAVE_KEY);
+const hook = (page) => page.evaluate(() => {
+  const L = window.__legion;
+  return { playing: L.playing, done: L.done, index: L.index, spin: L.spin, seen: L.seen, seenCount: L.seenCount, auto: L.auto,
+    line: L.line, busy: L.busy, sounds: L.sounds.slice(), balanceShown: L.balanceShown };
+});
+const disabled = (page, sel) => page.$eval(sel, (el) => el.disabled);
+const settled = (page, n = 1) => page.waitForFunction((n) => window.__legion.seenCount >= n && !window.__legion.playing, n);
+
+/** Runs a group of checks on a fresh page (fresh storage); a throw is a FAIL line, not the end of the run. */
+async function group(name, params, fn, size) {
+  const o = await open(params, size);
+  try { await fn(o); } catch (e) { check(name, false, e.message.split('\n')[0]); }
+  const rejections = await o.page.evaluate(() => window.__rejections).catch(() => []);
+  check(`${name}: no page errors or unhandled rejections`, !o.errors.length && !rejections.length, [...o.errors, ...rejections].join('; '));
+  await o.ctx.close();
+}
+
+// ---------- 1. A forced win: the payout held back until the end (Review Focus 1); Spin disabled during playback ----------
+await group('forced win', `force=${WIN}&speed=2`, async ({ page }) => {
+  check('starts at 1,000,000 demo coins, WIN placeholder', await balanceText(page) === coins(START) && await winText(page) === S.placeholder,
+    `${await balanceText(page)} / ${await winText(page)}`);
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => window.__legion.playing);
+  // Every frame while it plays: the balance, WIN and the Spin button; Space and Enter pressed mid-round too.
+  const samplesP = page.evaluate(() => new Promise((resolve) => {
+    const out = [];
+    const step = () => {
+      if (window.__legion.playing) {
+        out.push({ bal: document.querySelector('#balance b').textContent, win: document.querySelector('#win b').textContent,
+          spin: document.getElementById('spin-btn').disabled, skip: !document.getElementById('skip-btn').classList.contains('off') });
+        requestAnimationFrame(step);
+      } else resolve(out);
+    };
+    step();
+  }));
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  const samples = await samplesP;
+  await settled(page);
+  const h = await hook(page);
+  const payout = h.spin.payout;
+  check('the round wins (Footman L1 opening)', payout > 0 && h.spin.opening?.kind === 'soldier', JSON.stringify(h.spin.opening));
+  check(`while playing (${samples.length} frames) the balance shows start − bet and WIN the placeholder`,
+    samples.length > 20 && samples.every((x) => x.bal === coins(START - BET) && x.win === S.placeholder),
+    JSON.stringify(samples.find((x) => x.bal !== coins(START - BET) || x.win !== S.placeholder)));
+  check('Spin is disabled and Skip shown on every frame of the playback', samples.every((x) => x.spin && x.skip));
+  check('after the end: balance start − bet + win, WIN the payout', await balanceText(page) === coins(START - BET + payout) && await winText(page) === coins(payout),
+    `${await balanceText(page)} / ${await winText(page)}, payout ${payout}`);
+  check('the result line and the jingle', h.line === S.won(coins(payout)) && h.sounds.includes('jingle') && h.sounds.includes('hit'), `${h.line} ${h.sounds}`);
+  const sv = await save(page);
+  check('Space and Enter during playback started no spin; seen after the end', sv.spins.length === 1 && sv.spins[0].seenAt != null, `${sv.spins.length} spins`);
+  check('Spin enabled again, Skip hidden', !(await disabled(page, '#spin-btn')) && await page.$eval('#skip-btn', (el) => el.classList.contains('off')));
+  await page.screenshot({ path: 'shots/game-win-390x844.png' });
+});
+
+// ---------- 2 and 3. Reload during playback, then after the end (Review Focus 2) ----------
+await group('reload', `force=${WIN}&speed=1`, async ({ page }) => {
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 3);
+  const first = await hook(page);
+  const before = await save(page);
+  check('mid-round: one spin saved, not seen yet', before.spins.length === 1 && before.spins[0].seenAt == null);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__legion?.spin);
+  const h = await hook(page);
+  check('the reload replays the same spin from the start', h.spin.id === first.spin.id && h.playing && h.line === S.replaying, `${h.spin?.id} ${h.line}`);
+  check('the replay shows start − bet and WIN the placeholder', await balanceText(page) === coins(START - BET) && await winText(page) === S.placeholder,
+    await balanceText(page));
+  const mid = await save(page);
+  check('no new spin and no new charge; not seen during the replay', mid.spins.length === 1 && mid.nextId === 2 && mid.balance === before.balance && mid.spins[0].seenAt == null,
+    JSON.stringify({ n: mid.spins.length, bal: mid.balance }));
+  await page.screenshot({ path: 'shots/game-replay-844x390.png' });
+  await page.click('#skip-btn');
+  await settled(page);
+  const payout = first.spin.payout;
+  check('after Skip: start − bet + win, and seen', await balanceText(page) === coins(START - BET + payout) && (await save(page)).spins[0].seenAt != null,
+    await balanceText(page));
+
+  // Reload after the end: no replay.
+  await page.reload({ waitUntil: 'networkidle' });
+  await ready(page);
+  await page.waitForTimeout(300);
+  const after = await hook(page);
+  check('reload after the end: no replay, no banner', after.spin === null && !after.playing && after.line !== S.replaying, `${after.line}`);
+  check('reload after the end: the balance and the last result line', await balanceText(page) === coins(START - BET + payout) && after.line === S.won(coins(payout))
+    && await winText(page) === coins(payout), `${await balanceText(page)} ${after.line}`);
+  check('reload after the end: still one spin', (await save(page)).spins.length === 1);
+}, LANDSCAPE);
+
+// ---------- 4. Auto 10, Feature Spin forced on spin 2 (Review Focus 3) ----------
+await group('auto stops on Feature Spin', `force=${BLANK},${FEATURE}&speed=4`, async ({ page }) => {
+  await page.click('#auto-btn');
+  await page.click('#auto-menu button[data-n="10"]');
+  await page.waitForFunction(() => window.__legion.playing);
+  check('Auto shows Stop · 10 and Spin is disabled', await text(page, '#auto-btn') === S.autoStop(10) && await disabled(page, '#spin-btn'),
+    await text(page, '#auto-btn'));
+  // Spin 2 is the Feature Spin; skip into its end once it is under way.
+  await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing);
+  check('spin 2 started by itself, Stop · 9', await text(page, '#auto-btn') === S.autoStop(9), await text(page, '#auto-btn'));
+  await page.waitForFunction(() => window.__legion.index > 3);
+  await page.click('#skip-btn');
+  await settled(page, 2);
+  await page.waitForTimeout(800);
+  const h = await hook(page);
+  const sv = await save(page);
+  check('stopped after spin 2: exactly 2 spins saved', sv.spins.length === 2 && h.auto === null, `${sv.spins.length} spins`);
+  check('spin 2 entered Feature Spin', h.spin.events.some((e) => e.e === 'enterFeature'));
+  check('the line says "Stopped: Feature Spin"', h.line.includes(S.stopped.feature), h.line);
+  check('Auto is back, Spin enabled', await text(page, '#auto-btn') === S.auto && !(await disabled(page, '#spin-btn')));
+  await page.screenshot({ path: 'shots/game-auto-stopped-390x844.png' });
+});
+
+// ---------- Auto waits while the tab is hidden ----------
+await group('auto waits while hidden', `force=${BLANK},${BLANK},${BLANK}&speed=4`, async ({ page }) => {
+  await page.click('#auto-btn');
+  await page.click('#auto-menu button[data-n="10"]');
+  await page.waitForFunction(() => window.__legion.playing);
+  await page.evaluate(() => { window.__hide = true; });
+  await settled(page, 1);
+  await page.waitForTimeout(1200);
+  const h = await hook(page);
+  check('hidden: no next spin, Auto still on with its count', (await save(page)).spins.length === 1 && h.auto?.left === 10, JSON.stringify(h.auto));
+  await page.evaluate(() => { window.__hide = false; document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForFunction(() => window.__legion.seenCount >= 2 || window.__legion.playing);
+  check('shown again: the next spin starts', (await save(page)).spins.length === 2 && (await hook(page)).auto?.left === 9);
+  await page.click('#auto-btn'); // Stop
+  await settled(page, 2);
+  check('Stop: Auto off, says so', (await hook(page)).auto === null && (await hook(page)).line.includes(S.stopped.user), (await hook(page)).line);
+});
+
+// ---------- errors ----------
+await group('a failed spin', `speed=4`, async ({ page }) => {
+  await page.evaluate(() => {
+    const b = window.__legion.backend;
+    b.realSpin = b.spin;
+    b.spin = () => Promise.reject(Object.assign(new Error('offline'), { code: 'network' }));
+  });
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => !window.__legion.busy);
+  await page.waitForTimeout(100);
+  let h = await hook(page);
+  check('shows the error line and re-enables Spin', h.line === S.spinFailed && !(await disabled(page, '#spin-btn')) && await balanceText(page) === coins(START), h.line);
+  await page.click('#auto-btn');
+  await page.click('#auto-menu button[data-n="25"]');
+  await page.waitForTimeout(300);
+  h = await hook(page);
+  check('Auto stops with "error"', h.auto === null && h.line.includes(S.stopped.error) && await text(page, '#auto-btn') === S.auto, h.line);
+  // seen failing after a round: an error line, and Spin still works
+  await page.evaluate(() => {
+    const b = window.__legion.backend;
+    b.spin = b.realSpin;
+    b.seen = () => Promise.reject(new Error('offline'));
+  });
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => window.__legion.playing);
+  await page.click('#skip-btn');
+  await settled(page, 1);
+  h = await hook(page);
+  check('a failed seen shows its error line; Spin enabled', h.line === S.seenFailed && !(await disabled(page, '#spin-btn')), h.line);
+  await page.screenshot({ path: 'shots/game-error-320x568.png' });
+}, { width: 320, height: 568 });
+
+// ---------- a refunded spin ----------
+await group('a refunded spin', '', async ({ page }) => {
+  await page.evaluate(() => {
+    const b = window.__legion.backend;
+    b.spin = async ({ bet }) => ({ spin: { id: 77, bet, opening: null, total: 0, normal: 0, feature: 0, capped: false, kills: 0, payout: bet,
+      status: 'settled', seenAt: null, createdAt: Date.now(), refunded: true, events: [] }, balance: 100_000_000 });
+    b.seen = async () => ({ spin: {} });
+  });
+  const frames = await page.evaluate(() => window.__legion.frames);
+  await page.click('#spin-btn');
+  await settled(page, 1);
+  const h = await hook(page);
+  check('plays nothing, shows the refund line, nets zero', h.line === S.refunded && await balanceText(page) === coins(START)
+    && await page.evaluate(() => window.__legion.frames) === frames && !h.sounds.includes('jingle') && await winText(page) === coins(0),
+    `${h.line} ${await balanceText(page)} ${await winText(page)}`);
+});
+
+// ---------- History: watch-only replays; older rows ----------
+await group('history', `force=${WIN}&speed=4`, async ({ page }) => {
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => window.__legion.playing);
+  // Opened mid-round: the round on screen shows no result.
+  await page.click('#hist-btn');
+  await page.waitForSelector('.history tbody tr');
+  const midRow = await page.$eval('.history tbody tr', (tr) => tr.textContent);
+  check('History mid-round hides the round\'s result', midRow.includes(S.inPlay) && !midRow.includes('×'), midRow);
+  await page.keyboard.press('Escape');
+  check('Esc closes the panel and does not skip', await page.$eval('#modal', (m) => m.hidden) && (await hook(page)).playing);
+  await page.click('#skip-btn');
+  await settled(page, 1);
+  // An old spin whose events are no longer kept, added to the save.
+  await page.evaluate((k) => {
+    const s = JSON.parse(localStorage.getItem(k));
+    s.spins.unshift({ id: 0, key: 'oldoldold', bet: 200, opening: { kind: 'blank' }, total: 0, normal: 0, feature: 0, capped: false, kills: 0,
+      payout: 0, refunded: false, status: 'settled', seenAt: 1, createdAt: Date.now() - 86_400_000 });
+    localStorage.setItem(k, JSON.stringify(s));
+  }, SAVE_KEY);
+  const before = await save(page);
+  const bal = await balanceText(page);
+  const win = await winText(page);
+  await page.click('#hist-btn');
+  await page.waitForSelector('.history tbody tr.tap');
+  const rows = await page.$$eval('.history tbody tr', (trs) => trs.map((tr) => tr.textContent));
+  const sp = before.spins.at(-1);
+  check('rows: time, bet, opening, multiplier, win', rows.length === 2 && rows[0].includes(S.soldierOpening(S.soldiers[0], 1)) && rows[0].includes(mult(sp.total))
+    && rows[0].includes(coins(sp.payout)) && rows[1].includes(S.blankOpening), rows.join(' | '));
+  await page.screenshot({ path: 'shots/game-history-390x844.png' });
+  await page.click('.history tbody tr[data-id="0"]');
+  await page.waitForSelector('.history tr.detail');
+  check('an older row says "Replay not kept"', (await text(page, '.history tr.detail')) === S.replayNotKept);
+  await page.click(`.history tbody tr[data-id="${sp.id}"]`);
+  await page.waitForFunction(() => window.__legion.playing);
+  let h = await hook(page);
+  check('a recent row replays watch-only', h.spin.id === sp.id && h.line === S.watching && await page.$eval('#modal', (m) => m.hidden), h.line);
+  check('watching: balance and WIN unchanged, Spin disabled', await balanceText(page) === bal && await winText(page) === win && await disabled(page, '#spin-btn'));
+  await page.click('#skip-btn');
+  await page.waitForFunction(() => !window.__legion.playing);
+  await page.waitForTimeout(300);
+  h = await hook(page);
+  const after = await save(page);
+  check('after watching: no money, no seen, no new spin', await balanceText(page) === bal && after.balance === before.balance && after.spins.length === before.spins.length
+    && h.seenCount === 1 && h.line === S.replayEnd(mult(sp.total)), `${h.line} ${h.seenCount}`);
+});
+
+// ---------- keys, bet, speed, mute, paytable ----------
+await group('controls', `force=${BLANK},${BLANK}&speed=1`, async ({ page }) => {
+  await page.click('#bet-up');
+  await page.click('#bet-up');
+  check('bet + twice: 3', await text(page, '#bet b') === coins(300) && await page.evaluate(() => localStorage.getItem('undead-legion-bet-v1')) === '300');
+  await page.click('#bet-down');
+  check('bet −: 2', await text(page, '#bet b') === coins(200));
+  for (let k = 0; k < 15 && !(await disabled(page, '#bet-down')); k++) await page.click('#bet-down');
+  check('bet clamped at 1, − disabled', await text(page, '#bet b') === coins(100) && await disabled(page, '#bet-down'));
+  await page.keyboard.press('2');
+  check('key 2: speed 2× (saved)', await text(page, '#speed-btn') === S.speeds[1] && await page.evaluate(() => localStorage.getItem('undead-legion-speed-v1')) === '2');
+  await page.click('#speed-btn');
+  check('the speed button cycles to 4×', await text(page, '#speed-btn') === S.speeds[2] && (await hook(page)).playing === false);
+  await page.keyboard.press('Control+Space');
+  await page.waitForTimeout(200);
+  check('Ctrl+Space does not spin', (await save(page)).spins.length === 0);
+  await page.locator('body').focus();
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.__legion.playing);
+  check('Space spins when idle', (await save(page)).spins.length === 1);
+  await page.keyboard.press('s');
+  await settled(page, 1);
+  check('S skips', !(await hook(page)).playing && (await hook(page)).done);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__legion.playing);
+  await page.keyboard.press('Escape');
+  await settled(page, 2);
+  check('Enter spins, Esc skips', (await save(page)).spins.length === 2);
+  await page.click('#mute-btn');
+  check('Mute toggles and is saved', await page.$eval('#mute-btn', (b) => b.getAttribute('aria-pressed')) === 'true'
+    && await page.evaluate(() => localStorage.getItem('undead-legion-mute-v1')) === '1');
+  await page.click('#pay-btn');
+  const body = await text(page, '#modal .modal-body');
+  check('Paytable: odds, soldiers, monsters, chests and rules', body.includes('12.20%') && body.includes('0.29%') && body.includes(S.soldiers[2])
+    && body.includes('10.17×') && body.includes('10,000.00×') && body.includes(S.ptRules), body.slice(0, 80));
+  await page.screenshot({ path: 'shots/game-paytable-390x844.png' });
+});
+
+// ---------- layout: no overflow at three sizes, widest state ----------
+/** Every visible control inside the viewport, none clipped, none overlapping; the document doesn't scroll; the line clear of the reels. */
+const layoutProblems = (page) => page.evaluate(() => {
+  const vw = innerWidth, vh = innerHeight;
+  const bad = [];
+  const doc = document.documentElement;
+  if (doc.scrollWidth > vw || doc.scrollHeight > vh || document.body.scrollHeight > vh) bad.push(`document scrolls ${doc.scrollWidth}x${doc.scrollHeight}`);
+  const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]');
+  const name = (el) => el.id || el.className || el.tagName;
+  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span')].filter(shown);
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) continue;
+    if (r.left < -0.5 || r.top < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5) bad.push(`${name(el)} outside the viewport`);
+    if (el.children.length === 0 && el.textContent.trim() && el.scrollWidth > el.clientWidth + 1) bad.push(`${name(el)} clipped (${el.scrollWidth} > ${el.clientWidth})`);
+  }
+  const controls = [...document.querySelectorAll('#topbar button, #topbar a, #topbar .stat, #controls button, #controls .auto-wrap, #logo')]
+    .filter((el) => shown(el) && !el.closest('.stat.bet ~ *, .auto-menu'));
+  const boxes = controls.filter((el) => !el.closest('.stat.bet') || el.classList.contains('stat')).map((el) => [el, el.getBoundingClientRect()]);
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const [a, ra] = boxes[i];
+      const [b, rb] = boxes[j];
+      if (a.contains(b) || b.contains(a)) continue;
+      if (ra.left < rb.right - 0.5 && rb.left < ra.right - 0.5 && ra.top < rb.bottom - 0.5 && rb.top < ra.bottom - 0.5) bad.push(`${name(a)} overlaps ${name(b)}`);
+    }
+  }
+  const main = document.getElementById('main').getBoundingClientRect();
+  if (main.height < 150) bad.push(`scene only ${main.height}px tall`);
+  const line = document.getElementById('line');
+  if (shown(line)) {
+    const r = line.getBoundingClientRect();
+    if (r.top < main.top - 0.5 || r.bottom > main.bottom + 0.5 || r.left < 0 || r.right > vw) bad.push('the line leaves the scene');
+    const L = window.__legion.layout;
+    const reels = { left: main.left + L.reels.x, top: main.top + L.reels.y, right: main.left + L.reels.x + L.reels.w, bottom: main.top + L.reels.y + L.reels.h };
+    if (r.left < reels.right && reels.left < r.right && r.top < reels.bottom && reels.top < r.bottom) bad.push('the line covers the reels');
+  }
+  return bad;
+});
+
+for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
+  const tag = `${size.width}x${size.height}`;
+  await group(`layout ${tag}`, `force=${WIN},${FEATURE}&speed=1`, async ({ page }) => {
+    let bad = await layoutProblems(page);
+    check(`${tag}: no overflow when idle`, bad.length === 0, bad.join('; '));
+    await page.click('#auto-btn');
+    await page.waitForSelector('#auto-menu:not([hidden])');
+    bad = await layoutProblems(page);
+    const menu = await page.$eval('#auto-menu', (m) => { const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0; });
+    check(`${tag}: the Auto picker fits`, menu && bad.length === 0, bad.join('; '));
+    await page.click('#auto-menu button[data-n="100"]');
+    await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 2);
+    bad = await layoutProblems(page);
+    check(`${tag}: no overflow while Auto plays (Stop · 100, Skip shown)`, bad.length === 0 && await text(page, '#auto-btn') === S.autoStop(100), bad.join('; '));
+    await page.screenshot({ path: `shots/game-auto-${tag}.png` });
+    // A long line with a note: spin 2 is the Feature Spin, so Auto stops with a note under the result line.
+    await page.click('#skip-btn');
+    await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing);
+    await page.waitForFunction(() => window.__legion.index >= 2);
+    await page.click('#skip-btn');
+    await settled(page, 2);
+    await page.waitForFunction(() => window.__legion.auto === null);
+    // The longest line there is (a refund) with a stop note.
+    await page.evaluate(([text, note]) => {
+      const el = document.getElementById('line');
+      el.querySelector('.line-text').textContent = text;
+      el.querySelector('.line-note').textContent = note;
+      el.querySelector('.line-note').hidden = false;
+      el.hidden = false;
+      dispatchEvent(new Event('resize'));
+    }, [S.refunded, S.stopped.error]);
+    await page.setViewportSize({ width: size.width, height: size.height - 1 });
+    await page.setViewportSize(size);
+    await page.waitForTimeout(300);
+    bad = await layoutProblems(page);
+    check(`${tag}: no overflow with the longest line and a stop note`, bad.length === 0, bad.join('; '));
+    await page.screenshot({ path: `shots/game-line-${tag}.png` });
+  }, size);
+}
+
+await browser.close();
+console.log(failed ? `${failed} check(s) FAILED` : 'all checks passed');
+process.exit(failed ? 1 : 0);

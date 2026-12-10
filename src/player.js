@@ -9,9 +9,11 @@
 // The round ends on its last beat held at t = 1 over the end state, render(end, events[last], 1), whether it played
 // out or was skipped, so the end banner stays up. onDone(end) is called once, with `playing` already false, so it
 // may start the next round. play() during a round abandons it: the old round fires nothing more.
-import { apply, BEAT_MS, initialState, SPEEDS, stateAt } from './playback.js';
-
-const DEFAULT_MS = 400; // an event the playback model has no timing for still gets a beat
+//
+// onEvent(i, event, late): `late` is true when the frame that started beat i also passed over it (a frame after the
+// tab was in the background, say), so the beat is never drawn. Only the last beat started in a frame is not late:
+// the page plays sounds for that one only, never a burst of every beat it missed.
+import { apply, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
 
 export function createPlayer({ scene, now = () => performance.now(), raf = cb => requestAnimationFrame(cb), onEvent = () => {}, onDone = () => {} }) {
   let events = [];
@@ -19,17 +21,18 @@ export function createPlayer({ scene, now = () => performance.now(), raf = cb =>
   let state = initialState(); // events[0..i-1] applied
   let i = 0; // the beat being played
   let beatStart = 0;
-  let beatMs = 0;
+  let beatLen = 0;
   let playing = false;
   let round = 0; // bumped by play() and skip(), so frames requested for an older round do nothing
 
   const okSpeed = s => (SPEEDS.includes(s) ? s : 1);
-  const lengthOf = ev => (BEAT_MS[ev?.e] ?? DEFAULT_MS) / speed;
+  const lengthOf = ev => beatMs(ev) / speed;
 
-  function startBeat(at) {
+  /** Starts beat i at `at`; `t` is the frame's time (late: this frame passes the whole beat, and it isn't the last). */
+  function startBeat(at, t = at) {
     beatStart = at;
-    beatMs = lengthOf(events[i]); // fixed when the beat starts: a speed change applies from the next beat
-    onEvent(i, events[i]);
+    beatLen = lengthOf(events[i]); // fixed when the beat starts: a speed change applies from the next beat
+    onEvent(i, events[i], t - at >= beatLen && i < events.length - 1);
   }
 
   function finish(end) {
@@ -43,14 +46,14 @@ export function createPlayer({ scene, now = () => performance.now(), raf = cb =>
     if (id !== round || !playing) return;
     const t = now();
     // A late frame passes over whole beats: each is applied and announced in order, the overshoot carried on.
-    while (t - beatStart >= beatMs) {
+    while (t - beatStart >= beatLen) {
       state = apply(state, events[i]);
       i++;
       if (i >= events.length) return finish(state);
-      startBeat(beatStart + beatMs);
+      startBeat(beatStart + beatLen, t);
       if (id !== round) return; // onEvent started another round or skipped
     }
-    scene.render(state, events[i], beatMs > 0 ? (t - beatStart) / beatMs : 1);
+    scene.render(state, events[i], beatLen > 0 ? (t - beatStart) / beatLen : 1);
     raf(() => frame(id));
   }
 
@@ -77,10 +80,15 @@ export function createPlayer({ scene, now = () => performance.now(), raf = cb =>
     /** From the next beat on. */
     setSpeed(s) { speed = okSpeed(s); },
     get speed() { return speed; },
-    /** Jumps to the end: draws the end state and calls onDone once. Does nothing unless a round is playing. */
+    /**
+     * Jumps to the end: the player's state and beat index become the end's (as after a natural finish), it draws the
+     * end state and calls onDone once. Does nothing unless a round is playing.
+     */
     skip() {
       if (!playing) return;
-      finish(stateAt(events, events.length - 1));
+      state = stateAt(events, events.length - 1);
+      i = events.length;
+      finish(state);
     },
     get playing() { return playing; },
     /** The beat being played and the state before it (for test hooks and redraws). */

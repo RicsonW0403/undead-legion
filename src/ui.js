@@ -1,0 +1,166 @@
+// The page around the scene: the top bar (⌂, title, balance, bet −/+, win, Paytable, History, Mute), the line over
+// the scene, the bottom bar (speed, Auto with its count picker, the top-up, Spin, Skip) and the modal. It only draws
+// a view and reports taps; main.js owns the state.
+import { AUTO_COUNTS } from './game.js';
+import { coins } from './format.js';
+import { S } from './strings.js';
+
+const $ = (sel) => document.querySelector(sel);
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+const ICON_SOUND = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>';
+const ICON_MUTED = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="m17 9 5 6M22 9l-5 6"/></svg>';
+
+const label = (el, text) => { el.title = text; el.setAttribute('aria-label', text); };
+const stat = (id, name) => { $(`#${id} .stat-label`).textContent = name; };
+
+/**
+ * Fills in the words and wires the controls. `on`: betDown(), betUp(), spin(), auto() (Auto or Stop pressed),
+ * autoPick(n), speed(), skip(), topUp(), paytable(), history(), mute(), home(event), tap() (any press: unlocks sound).
+ */
+export function createUI(on) {
+  $('#logo').textContent = S.title;
+  stat('balance', S.balance);
+  stat('bet', S.bet);
+  stat('win', S.win);
+  $('#bet-down').textContent = S.betDownMark;
+  $('#bet-up').textContent = S.betUpMark;
+  label($('#bet-down'), S.betDown);
+  label($('#bet-up'), S.betUp);
+  $('#spin-btn').textContent = S.spin;
+  $('#skip-btn').textContent = S.skip;
+  $('#topup-btn').textContent = S.topUp;
+  label($('#speed-btn'), S.speed);
+  label($('#home-btn'), S.allGames);
+  label($('#pay-btn'), S.paytable);
+  label($('#hist-btn'), S.history);
+  label($('#mute-btn'), S.mute); // a toggle: "Mute", pressed while muted
+  const close = $('#modal .close');
+  close.textContent = S.closeMark;
+  label(close, S.close);
+  const menu = $('#auto-menu');
+  menu.setAttribute('aria-label', S.autoMenu);
+  menu.innerHTML = AUTO_COUNTS.map((n) => `<button role="menuitem" data-n="${n}">${esc(S.autoCount(n))}</button>`).join('');
+
+  const wire = (sel, fn) => $(sel).addEventListener('click', (e) => { on.tap?.(); fn(e); });
+  wire('#bet-down', () => on.betDown());
+  wire('#bet-up', () => on.betUp());
+  wire('#spin-btn', () => on.spin());
+  wire('#auto-btn', () => on.auto());
+  wire('#speed-btn', () => on.speed());
+  wire('#skip-btn', () => on.skip());
+  wire('#topup-btn', () => on.topUp());
+  wire('#pay-btn', () => on.paytable());
+  wire('#hist-btn', () => on.history());
+  wire('#mute-btn', () => on.mute());
+  menu.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-n]');
+    if (!b) return;
+    on.tap?.();
+    closeAutoMenu();
+    on.autoPick(Number(b.dataset.n));
+  });
+  // A tap anywhere else closes the picker.
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.auto-wrap')) closeAutoMenu(); });
+  $('#home-btn').addEventListener('click', (e) => on.home?.(e));
+  close.addEventListener('click', closeModal);
+  $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
+}
+
+/**
+ * Draws the controls from a view: { balance (cents or null), local, bet, win (text), canSpin, betDown, betUp (each
+ * enabled), auto (left, or null while Auto is off), canAuto, playing (Skip shown), speedText, showTopUp, topUpBusy,
+ * muted, home (show ⌂), homeHref }.
+ */
+export function render(v) {
+  const bal = $('#balance');
+  bal.querySelector('b').textContent = v.balance == null ? S.placeholder : coins(v.balance);
+  bal.title = v.local ? S.demoCoins : S.coins;
+  $('#bet b').textContent = coins(v.bet);
+  $('#win b').textContent = v.win;
+  $('#bet-down').disabled = !v.betDown;
+  $('#bet-up').disabled = !v.betUp;
+  $('#spin-btn').disabled = !v.canSpin;
+  const auto = $('#auto-btn');
+  auto.textContent = v.auto ? S.autoStop(v.auto.left) : S.auto;
+  auto.disabled = v.auto ? false : !v.canAuto;
+  auto.classList.toggle('on', !!v.auto);
+  if (v.auto || !v.canAuto) closeAutoMenu();
+  // Skip keeps its slot when it is off, so the bar never moves under the player's finger.
+  const skip = $('#skip-btn');
+  skip.disabled = !v.playing;
+  skip.classList.toggle('off', !v.playing);
+  skip.setAttribute('aria-hidden', String(!v.playing));
+  $('#speed-btn').textContent = v.speedText;
+  // In place of Auto: never while a round plays, so the buttons don't move under the player's finger.
+  $('#topup-btn').hidden = !v.showTopUp;
+  $('#topup-btn').disabled = !!v.topUpBusy;
+  $('.auto-wrap').hidden = !!v.showTopUp;
+  $('#mute-btn').innerHTML = v.muted ? ICON_MUTED : ICON_SOUND;
+  $('#mute-btn').setAttribute('aria-pressed', String(!!v.muted)); // pressed = muted
+  const home = $('#home-btn');
+  home.hidden = !v.home;
+  if (v.home && v.homeHref) home.href = v.homeHref;
+  else home.removeAttribute('href');
+}
+
+export function toggleAutoMenu() {
+  const menu = $('#auto-menu');
+  const open = menu.hidden;
+  menu.hidden = !open;
+  $('#auto-btn').setAttribute('aria-expanded', String(open));
+  if (open) menu.querySelector('button')?.focus();
+}
+export function closeAutoMenu() {
+  $('#auto-menu').hidden = true;
+  $('#auto-btn').setAttribute('aria-expanded', 'false');
+}
+export const autoMenuOpen = () => !$('#auto-menu').hidden;
+
+/** The line over the scene: { text, kind } (kind: 'win' | 'big' | 'loss' | 'refund' | 'info' | 'bad'), and a note under it; null clears. */
+export function showLine(line, note = null) {
+  const el = $('#line');
+  el.hidden = !line && !note;
+  el.className = `line${line ? ` ${line.kind}` : ''}`;
+  el.querySelector('.line-text').textContent = line ? line.text : '';
+  el.querySelector('.line-note').textContent = note ?? '';
+  el.querySelector('.line-note').hidden = !note;
+}
+export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) => s.textContent).filter(Boolean).join(' · ');
+
+/**
+ * Puts the line over free sky or ground, from the scene's layout (CSS px): landscape, on the ground under the lane;
+ * portrait, between the reels and the lane (above the reels when only that gap fits it; else hanging just below the
+ * reels, over the top of the lane, so it never covers a symbol).
+ */
+export function placeLine(layout) {
+  const el = $('#line');
+  if (!layout) return;
+  const { landscape, width, height, reels, lane } = layout;
+  // The width first: it decides how many rows the text wraps to, and so the height.
+  el.style.maxWidth = `${Math.max(120, Math.round(landscape ? lane.w - 8 : width - 16))}px`;
+  const h = el.offsetHeight || 30;
+  let cx = width / 2;
+  let cy;
+  if (landscape) {
+    cx = lane.x + lane.w / 2;
+    cy = height - lane.ground >= h + 4 ? (lane.ground + height) / 2 : height - h / 2 - 2;
+  } else {
+    const below = lane.top - (reels.y + reels.h);
+    if (below >= h + 4) cy = reels.y + reels.h + below / 2;
+    else if (reels.y >= h + 4) cy = reels.y / 2;
+    else cy = reels.y + reels.h + 2 + h / 2;
+  }
+  el.style.left = `${Math.round(cx)}px`;
+  el.style.top = `${Math.round(cy)}px`;
+}
+
+export function openModal(title, html) {
+  $('#modal-title').textContent = title;
+  $('#modal .modal-body').innerHTML = html;
+  $('#modal').hidden = false;
+  $('#modal .close').focus();
+  return $('#modal .modal-body');
+}
+export function closeModal() { $('#modal').hidden = true; }
+export const modalOpen = () => !$('#modal').hidden;

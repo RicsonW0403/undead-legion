@@ -6,6 +6,13 @@ import { S } from './strings.js';
 export const BEAT_MS = { reels: 1400, summon: 700, monster: 500, hit: 380, counter: 380, kill: 550, heal: 700, gold: 800,
   featureChest: 900, enterFeature: 2000, fall: 700, takeover: 500, exitFeature: 1400, end: 900 };
 export const SPEEDS = [1, 2, 4];
+export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or a name like 'toString') still gets a beat
+
+/** A beat's length at 1×. Own keys only, so an inherited name such as 'toString' can't give NaN. */
+export function beatMs(ev) {
+  const e = ev?.e;
+  return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
+}
 const BIG_WIN = 10000; // hundredths of the bet: 100x
 
 /**
@@ -77,7 +84,7 @@ export function timeline(events, speed = 1) {
   const out = [];
   let at = 0;
   for (let i = 0; i < events.length; i++) {
-    const ms = BEAT_MS[events[i].e] / speed;
+    const ms = beatMs(events[i]) / speed;
     out.push({ i, at, ms });
     at += ms;
   }

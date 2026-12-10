@@ -1,7 +1,7 @@
 // Review Focus 4: a long round plays smoothly at 4×, and Skip in the middle of Feature Spin lands on the end banner.
 // Usage (with `npm run dev` running; source tools/env.sh first): node tools/perf-check.mjs [base=http://localhost:5178]
 // 1. Finds the longest seeded round that enters Feature Spin from a chest (tools/force-round.mjs) and loads it in
-//    local mode with ?auto=1&speed=4&force=..., checking the page plays exactly that script.
+//    local mode with ?speed=4&force=..., presses Spin, and checks the page plays exactly that script.
 // 2. Samples requestAnimationFrame deltas for 5 s from the start, then 3 s inside Feature Spin: each median must be
 //    ≤ 33 ms.
 // 3. Waits until Feature Spin is under way, presses Skip (window.__legion.skip()), and checks that onDone got the end
@@ -25,7 +25,10 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
-await page.goto(`${base}/?auto=1&speed=4&force=${encodeURIComponent(force)}`);
+// networkidle: the dev server's client can reload a fresh page once, just after it connects
+await page.goto(`${base}/?speed=4&force=${encodeURIComponent(force)}`, { waitUntil: 'networkidle' });
+await page.waitForFunction(() => window.__legion && window.__legion.balanceShown != null && !window.__legion.busy, null, { timeout: 15000 });
+await page.click('#spin-btn');
 await page.waitForFunction(() => window.__legion?.playing === true, null, { timeout: 15000 });
 
 const shown = await page.evaluate(() => window.__legion.events);

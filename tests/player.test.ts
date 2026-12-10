@@ -23,14 +23,14 @@ function rig() {
   let clock = 0
   let queue: Array<(ts: number) => void> = []
   const renders: Array<{ state: any; beat: any; t: number }> = []
-  const events: Array<[number, any]> = []
+  const events: Array<[number, any, boolean]> = []
   const done: any[] = []
   const scene = { render: (state: any, beat: any = null, t = 0) => { renders.push({ state, beat, t }) } }
   const player = createPlayer({
     scene,
     now: () => clock,
     raf: (cb: (ts: number) => void) => { queue.push(cb) },
-    onEvent: (i: number, ev: any) => { events.push([i, ev]) },
+    onEvent: (i: number, ev: any, late: boolean) => { events.push([i, ev, late]) },
     onDone: (s: any) => { done.push(s) },
   })
   /** Advances the clock by `ms` and runs the frames that were requested. */
@@ -71,7 +71,7 @@ describe('createPlayer', () => {
     const ev = fight(3)
     const r = rig()
     r.player.play(ev, 1)
-    expect(r.events).toEqual([[0, ev[0]]])
+    expect(r.events).toEqual([[0, ev[0], false]])
     expect(r.renders[0]).toEqual({ state: initialState(), beat: ev[0], t: 0 })
   })
 
@@ -191,7 +191,7 @@ describe('createPlayer', () => {
     r.runOut(16)
     expect(r.done).toHaveLength(1)
     expect(r.done[0]).toEqual(stateAt(b, b.length - 1))
-    expect(r.events.filter(([, e]) => a.includes(e) && !b.includes(e))).toEqual([[0, a[0]]])
+    expect(r.events.filter(([, e]) => a.includes(e) && !b.includes(e))).toEqual([[0, a[0], false]])
     expect(r.events.slice(1).map(([i]) => i)).toEqual(b.map((_: unknown, i: number) => i))
   })
 
@@ -222,5 +222,56 @@ describe('createPlayer', () => {
     const took = r.runOut(16, 60_000)
     expect(r.done).toHaveLength(1)
     expect(took).toBeLessThan(10_000)
+  })
+  it('a late frame marks every beat it passed over as late, so only the last one started plays its sound', () => {
+    const ev = fight(1)
+    const r = rig()
+    r.player.play(ev, 1)
+    expect(r.events[0][2]).toBe(false)
+    r.frame(BEAT_MS.reels + BEAT_MS.summon + BEAT_MS.monster + 10)
+    // beats 1 and 2 were started and passed in the same frame; beat 3 is the one on screen
+    expect(r.events.map(([i, , late]) => [i, late])).toEqual([[0, false], [1, true], [2, true], [3, false]])
+    // an ordinary frame: one beat, not late
+    r.frame(BEAT_MS[ev[3].e as keyof typeof BEAT_MS])
+    const [i, , late] = r.events.at(-1)!
+    expect([i, late]).toEqual([4, false])
+  })
+
+  it('a frame that passes the rest of the round marks only the last beat as not late', () => {
+    const ev = fight(2)
+    const r = rig()
+    r.player.play(ev, 1)
+    r.frame(10_000_000)
+    expect(r.done).toHaveLength(1)
+    const late = r.events.slice(1).map(([, , l]) => l)
+    expect(late.at(-1)).toBe(false)
+    expect(late.slice(0, -1).every(Boolean)).toBe(true)
+  })
+
+  it('skip() leaves the player at the end, with the same beat index and state as a natural finish', () => {
+    const ev = fight(2)
+    const natural = rig()
+    natural.player.play(ev, 4)
+    natural.runOut(16)
+    const r = rig()
+    r.player.play(ev, 1)
+    r.frame(BEAT_MS[ev[0].e as keyof typeof BEAT_MS] + 5)
+    r.player.skip()
+    expect(r.player.beat).toBe(ev.length)
+    expect(r.player.beat).toBe(natural.player.beat)
+    expect(r.player.state).toEqual(stateAt(ev, ev.length - 1))
+    expect(r.player.state).toEqual(natural.player.state)
+  })
+
+  it('looks beat lengths up as own keys only: inherited names get the default, not NaN', () => {
+    for (const name of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+      const ev = [{ e: 'reels', world: 'normal', cells: [0, 0, 0, 1, 1, 1, 2, 2, 2] }, { e: name }, { e: 'end', total: 0, normal: 0, feature: 0, capped: false }] as unknown as RoundEvent[]
+      const r = rig()
+      r.player.play(ev, 1)
+      const took = r.runOut(16, 60_000)
+      expect(r.done).toHaveLength(1)
+      expect(took).toBeLessThan(10_000)
+      for (const x of r.renders) expect(Number.isFinite(x.t)).toBe(true)
+    }
   })
 })

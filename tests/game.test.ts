@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest'
+import { RULES } from '../server/legion-rules.ts'
+// @ts-expect-error plain JS module without types
+import { AUTO_COUNTS, autoNext, canSpin, paytableRows, stepBet, validBet } from '../src/game.js'
+
+const STEPS = [100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500]
+const plain = (over = {}) => ({ id: 1, total: 43, payout: 43, refunded: false, events: [{ e: 'reels' }, { e: 'end', total: 43 }], ...over })
+const ctx = (over = {}) => ({ spin: plain(), balanceShown: 100_000, bet: 100, error: false, hidden: false, ...over })
+
+describe('AUTO_COUNTS', () => {
+  it('offers 10, 25, 50 and 100', () => {
+    expect(AUTO_COUNTS).toEqual([10, 25, 50, 100])
+  })
+})
+
+describe('canSpin', () => {
+  it('is true when idle and the balance covers the bet', () => {
+    expect(canSpin({ playing: false, balance: 100, bet: 100, busy: false })).toBe(true)
+  })
+  it('is false while playing or busy', () => {
+    expect(canSpin({ playing: true, balance: 1000, bet: 100, busy: false })).toBe(false)
+    expect(canSpin({ playing: false, balance: 1000, bet: 100, busy: true })).toBe(false)
+  })
+  it('is false when the balance is below the bet or unknown', () => {
+    expect(canSpin({ playing: false, balance: 99, bet: 100, busy: false })).toBe(false)
+    expect(canSpin({ playing: false, balance: null, bet: 100, busy: false })).toBe(false)
+  })
+})
+
+describe('stepBet', () => {
+  it('moves one step up or down', () => {
+    expect(stepBet(STEPS, 100, 1)).toBe(200)
+    expect(stepBet(STEPS, 800, 1)).toBe(1000)
+    expect(stepBet(STEPS, 1000, -1)).toBe(800)
+  })
+  it('is clamped at both ends', () => {
+    expect(stepBet(STEPS, 100, -1)).toBe(100)
+    expect(stepBet(STEPS, 2500, 1)).toBe(2500)
+  })
+  it('moves from a bet that is not a step to the nearest step in that direction', () => {
+    expect(stepBet(STEPS, 700, 1)).toBe(800)
+    expect(stepBet(STEPS, 700, -1)).toBe(600)
+    expect(stepBet(STEPS, 50, -1)).toBe(100)
+    expect(stepBet(STEPS, 9000, 1)).toBe(2500)
+  })
+})
+
+describe('validBet', () => {
+  it('keeps a bet that is a step, else the smallest step', () => {
+    expect(validBet(STEPS, 1500)).toBe(1500)
+    expect(validBet(STEPS, 700)).toBe(100)
+    expect(validBet(STEPS, NaN)).toBe(100)
+    expect(validBet(STEPS, null)).toBe(100)
+  })
+})
+
+describe('autoNext', () => {
+  it('decrements left and goes on', () => {
+    expect(autoNext({ left: 10 }, ctx())).toEqual({ auto: { left: 9 }, stop: null })
+    expect(autoNext({ left: 2 }, ctx())).toEqual({ auto: { left: 1 }, stop: null })
+  })
+  it('stops with done after the last spin (left: 1)', () => {
+    expect(autoNext({ left: 1 }, ctx())).toEqual({ auto: null, stop: 'done' })
+  })
+  it('stops for a Feature Spin when the events contain enterFeature', () => {
+    const spin = plain({ events: [{ e: 'reels' }, { e: 'enterFeature', tier: 1 }, { e: 'end', total: 0 }], total: 0, payout: 0 })
+    expect(autoNext({ left: 10 }, ctx({ spin }))).toEqual({ auto: null, stop: 'feature' })
+  })
+  it('stops for a big win at total ≥ 10,000 (100× the bet), not below', () => {
+    expect(autoNext({ left: 10 }, ctx({ spin: plain({ total: 10_000 }) }))).toEqual({ auto: null, stop: 'bigWin' })
+    expect(autoNext({ left: 10 }, ctx({ spin: plain({ total: 9_999 }) }))).toEqual({ auto: { left: 9 }, stop: null })
+  })
+  it('stops when the balance shown is below the bet', () => {
+    expect(autoNext({ left: 10 }, ctx({ balanceShown: 99, bet: 100 }))).toEqual({ auto: null, stop: 'balance' })
+    expect(autoNext({ left: 10 }, ctx({ balanceShown: 100, bet: 100 }))).toEqual({ auto: { left: 9 }, stop: null })
+  })
+  it('stops on an error', () => {
+    expect(autoNext({ left: 10 }, ctx({ error: true, spin: null }))).toEqual({ auto: null, stop: 'error' })
+  })
+  it('waits while hidden: the same auto, left kept', () => {
+    const auto = { left: 7 }
+    const r = autoNext(auto, ctx({ hidden: true }))
+    expect(r).toEqual({ auto: { left: 7 }, stop: 'hidden' })
+    // calling it again once shown decrements once
+    expect(autoNext(r.auto, ctx())).toEqual({ auto: { left: 6 }, stop: null })
+  })
+  it('stops rather than waits when a stop reason holds while hidden', () => {
+    expect(autoNext({ left: 1 }, ctx({ hidden: true }))).toEqual({ auto: null, stop: 'done' })
+    expect(autoNext({ left: 5 }, ctx({ hidden: true, balanceShown: 0 }))).toEqual({ auto: null, stop: 'balance' })
+  })
+  it('has a fixed precedence: error, feature, bigWin, done, balance, hidden', () => {
+    const feature = plain({ total: 20_000, events: [{ e: 'enterFeature', tier: 2 }] })
+    const all = { spin: feature, balanceShown: 0, bet: 100, hidden: true }
+    expect(autoNext({ left: 1 }, { ...all, error: true }).stop).toBe('error')
+    expect(autoNext({ left: 1 }, { ...all, error: false }).stop).toBe('feature')
+    expect(autoNext({ left: 1 }, { ...all, error: false, spin: plain({ total: 20_000 }) }).stop).toBe('bigWin')
+    expect(autoNext({ left: 1 }, { ...all, error: false, spin: plain() }).stop).toBe('done')
+    expect(autoNext({ left: 2 }, { ...all, error: false, spin: plain() }).stop).toBe('balance')
+  })
+  it('does nothing without an auto run', () => {
+    expect(autoNext(null, ctx())).toEqual({ auto: null, stop: null })
+  })
+  it('a refunded spin (no events) goes on', () => {
+    expect(autoNext({ left: 3 }, ctx({ spin: plain({ refunded: true, events: [], total: 0, payout: 100 }) })))
+      .toEqual({ auto: { left: 2 }, stop: null })
+  })
+})
+
+describe('paytableRows', () => {
+  const p = paytableRows(RULES)
+  it('has 3 soldier rows with HP, attack by level and opening odds', () => {
+    expect(p.soldiers).toHaveLength(3)
+    expect(p.soldiers[0]).toEqual({ type: 0, hp: 100, atk: [50, 140, 250], odds: ['12.20%', '6.45%', '0.48%'] })
+    expect(p.soldiers[2].odds).toEqual(['0.48%', '0.25%', '0.02%'])
+  })
+  it('has the Feature Spin and blank openings', () => {
+    expect(p.featureOpening).toEqual(['0.15%', '0.10%', '0.04%'])
+    expect(p.blank).toBe('69.71%')
+  })
+  it('has 5 tiers × 5 monsters, normal and Feature Spin, pays as multipliers', () => {
+    expect(p.monsters).toHaveLength(5)
+    for (const t of p.monsters) {
+      expect(t.normal).toHaveLength(5)
+      expect(t.feature).toHaveLength(5)
+    }
+    expect(p.monsters[0].tier).toBe(1)
+    expect(p.monsters[0].normal[0]).toEqual({ hp: 50, pay: '0.43×' })
+    expect(p.monsters[4].feature[4]).toEqual({ hp: 923, pay: '10.17×' })
+  })
+  it('has the chests: heal, gold and a Feature Spin chest of 0.29%', () => {
+    expect(p.chests.heal.chance).toBe('20.00%')
+    expect(p.chests.heal.values[0]).toEqual({ value: 50, chance: '50.00%' })
+    expect(p.chests.gold.chance).toBe('20.00%')
+    expect(p.chests.gold.values.at(-1)).toEqual({ value: 20, chance: '0.75%' })
+    expect(p.chests.feature.chance).toBe('0.29%')
+    expect(p.chests.feature.tiers).toEqual(['50.00%', '35.00%', '15.00%'])
+  })
+  it('has the crit chance, the protected kills and the cap', () => {
+    expect(p.crit).toBe('5.00%')
+    expect(p.maxWin).toBe('10,000.00×')
+    expect(p.protectedKills).toEqual({ normal: 1, feature: 5 })
+  })
+})

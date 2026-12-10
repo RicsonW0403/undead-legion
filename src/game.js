@@ -1,0 +1,89 @@
+// The page's game logic without the DOM: when Spin is allowed, the bet steps, whether Auto goes on after a round
+// (and why it stops), and the rows of the paytable. Shared by local and server mode.
+import { mult } from './format.js';
+
+export const AUTO_COUNTS = [10, 25, 50, 100];
+const BIG_WIN = 10_000; // hundredths of the bet: a round that wins ≥ 100× stops Auto (design decision 13)
+
+/** Spin is allowed when nothing is playing or pending and the known balance covers the bet. */
+export function canSpin({ playing, balance, bet, busy }) {
+  return !playing && !busy && balance != null && balance >= bet;
+}
+
+/**
+ * The next (dir > 0) or previous (dir < 0) step from `bet`, clamped at both ends. A bet that is not a step (the rules
+ * changed) moves to the nearest step in that direction. `steps` is ascending.
+ */
+export function stepBet(steps, bet, dir) {
+  if (dir > 0) return steps.find((s) => s > bet) ?? steps[steps.length - 1];
+  if (dir < 0) return steps.findLast((s) => s < bet) ?? steps[0];
+  return validBet(steps, bet);
+}
+
+/** `bet` if it is one of the steps (a saved bet), else the smallest step. */
+export function validBet(steps, bet) {
+  return steps.includes(bet) ? bet : steps[0];
+}
+
+/**
+ * After an Auto round has played (and been marked seen): go on with one spin fewer, or stop and say why. `auto.left`
+ * counts the spins still to play, the one just played included. Checked in this order:
+ * error, 'feature' (the round entered Feature Spin), 'bigWin' (total ≥ 100× the bet), 'done' (that was the last),
+ * 'balance' (the balance shown is below the bet), then 'hidden': the tab is hidden, so wait. 'hidden' returns the
+ * same `auto` (left kept), and the caller calls again once the tab is shown.
+ * → { auto: { left } | null, stop: null | 'feature' | 'bigWin' | 'balance' | 'error' | 'done' | 'hidden' }
+ */
+export function autoNext(auto, { spin, balanceShown, bet, error, hidden }) {
+  if (!auto) return { auto: null, stop: null };
+  const stop = (reason) => ({ auto: null, stop: reason });
+  if (error) return stop('error');
+  if (spin?.events?.some((ev) => ev.e === 'enterFeature')) return stop('feature');
+  if ((spin?.total ?? 0) >= BIG_WIN) return stop('bigWin');
+  if (auto.left <= 1) return stop('done');
+  if (balanceShown == null || balanceShown < bet) return stop('balance');
+  if (hidden) return { auto, stop: 'hidden' };
+  return { auto: { left: auto.left - 1 }, stop: null };
+}
+
+/** Basis points as a percentage with two decimals, in integer math: 1220 → "12.20%". */
+export const percent = (bp) => `${Math.floor(bp / 100)}.${String(bp % 100).padStart(2, '0')}%`;
+
+/** A share of a weighted table as a percentage of its total weight (weights are bp out of 10,000 in the sheet). */
+const share = (weight, all) => percent(all === 10_000 ? weight : Math.round((weight * 10_000) / all));
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+
+/**
+ * The paytable's numbers, formatted:
+ * - soldiers: [{ type, hp, atk: [L1, L2, L3], odds: [L1, L2, L3] }] (the opening's chance of each soldier and level);
+ * - featureOpening: [tier 1, 2, 3], blank: the chance of an empty opening;
+ * - monsters: [{ tier, normal: [{ hp, pay }], feature: [{ hp, pay }] }], pay as "0.43×";
+ * - chests: heal { chance, values: [{ value, chance }] }, gold { chance, values: [{ value (×), chance }] },
+ *   feature { chance, tiers: [tier 1, 2, 3] };
+ * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength, featureMults: [{ value (×), chance }].
+ */
+export function paytableRows(rules) {
+  const tiers = [1, 2, 3, 4, 5];
+  const byTier = (list) => (t) => list.filter((m) => m.tier === t).map((m) => ({ hp: m.hp, pay: mult(m.pay) }));
+  const weighted = (list, scale = 1) => {
+    const all = sum(list.map((w) => w.weight));
+    return list.map((w) => ({ value: w.value / scale, chance: share(w.weight, all) }));
+  };
+  const tierAll = sum(rules.featureTierFromChest);
+  return {
+    soldiers: rules.soldiers.map((s, type) => ({ type, hp: s.hp, atk: s.atk.slice(), odds: rules.opening.soldier[type].map(percent) })),
+    featureOpening: rules.opening.feature.map(percent),
+    blank: percent(rules.opening.blank),
+    monsters: tiers.map((tier) => ({ tier, normal: byTier(rules.monsters.normal)(tier), feature: byTier(rules.monsters.feature)(tier) })),
+    chests: {
+      heal: { chance: percent(rules.chests.healBp), values: weighted(rules.chests.heal) },
+      gold: { chance: percent(rules.chests.goldBp), values: weighted(rules.chests.gold, 100) },
+      feature: { chance: percent(rules.chests.featureBp), tiers: rules.featureTierFromChest.map((w) => share(w, tierAll)) },
+    },
+    featureMults: weighted(rules.featureSoldiers.mults, 100),
+    crit: percent(rules.critBp),
+    maxWin: mult(rules.maxWin),
+    growth: mult(rules.growth),
+    protectedKills: { ...rules.protectedKills },
+    stageLength: { ...rules.stageLength },
+  };
+}
