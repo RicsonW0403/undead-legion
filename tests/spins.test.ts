@@ -326,6 +326,39 @@ describe('rules changed by an admin', () => {
   })
 })
 
+describe('a spin held on the wallet keeps its snapshot (Review Focus 4)', () => {
+  for (const via of ['GET /spins/:id', 'settlePending'] as const) {
+    it(`debiting while the rules change: played and paid under the old rules once settled by ${via}`, async () => {
+      const t = await setup({ balance: 10_000 })
+      t.fake.down('debit', true)
+      const held = await t.spin(WIN43)
+      expect(held.json.spin.status).toBe('debiting')
+      const id = held.json.spin.id
+      await saveRules(t, (r) => { r.maxWin = 20; r.betSteps = [200, 300] })
+      t.fake.down('debit', false)
+      if (via === 'settlePending') {
+        await t.server.api.settlePending()
+        expect(await t.status(id)).toBe('settled')
+      } else {
+        const got = await t.c.get(`/api/legion/spins/${id}`)
+        expect(got.json.spin.status).toBe('settled')
+      }
+      const spin = (await t.c.get(`/api/legion/spins/${id}`)).json.spin
+      expect(spin).toMatchObject({ bet: 100, total: 43, payout: 43, capped: false, status: 'settled' })
+      const ref = await refOf(t.sql, id)
+      expect(t.fake.moves).toEqual([
+        { kind: 'debit', txId: `bet:${ref}`, amount: 100 },
+        { kind: 'credit', txId: `win:${ref}`, amount: 43 },
+      ])
+      expect(t.fake.balance(t.playerId)).toBe(9_943)
+      const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins where id = ${id}`
+      expect(rules.revisionId).toBeNull()
+      expect(rules.maxWin).toBe(RULES.maxWin)
+      expect(rules.betSteps).toEqual(RULES.betSteps)
+    })
+  }
+})
+
 describe('the player API', () => {
   it('/me gives the player, balance, the live rules, open spins, the last spin and unseen', async () => {
     const t = await setup({ balance: 7_000 })

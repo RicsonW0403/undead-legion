@@ -9,6 +9,10 @@
 //      and set `paying` (payout > 0) or `settled` (payout 0).
 //   4. Credit the payout, tx_id "win:<tx_ref>" → `settled`. Any failure → stays `paying`, logged, retried.
 //
+// Status moves: debiting → paying → settled, debiting → settled (payout 0), debiting → void. One accepted
+// exception: void → played (paying/settled) only when a later debit for the same tx id is confirmed (a deploy-overlap
+// race where another process voided the spin for balance first); the wallet moved the money, so the spin is played.
+//
 // tx_ref is random per spin (made by the database on insert), not the spin id: ids start again at 1 in a reset or
 // restored database, and a reused tx id would make the platform answer "duplicate" to a new spin's debit (a spin
 // played without being charged) or "tx_conflict" forever.
