@@ -12,8 +12,9 @@
 // The server debits, plays and credits at spin time: a settled spin's balance already includes the win (the page
 // holds it back until the round has played). A spin can come back still `debiting` with events null (the wallet is
 // down): waitForSpin polls it. Every call retries a thrown fetch, a timeout or a 502/503 up to `retries` times with
-// backoff (300 ms, 600 ms, 1.2 s); never a 4xx. Errors carry the server's `code`; a 401 is 'no_session' (expired, or
-// replaced by a newer launch); a request that never got an answer is 'network'.
+// backoff (300 ms, 600 ms, 1.2 s); never a 4xx. The timeout covers the reply's body too (a stalled body is retried).
+// Errors carry the server's `code`; a 401 is 'no_session' (expired, or replaced by a newer launch); a request that
+// never got an answer is 'network'.
 
 export const SESSION_KEY = 'undead-legion-session-v1';
 export const POLL_MS = 1500;
@@ -34,10 +35,14 @@ async function request(fetch, path, { method = 'GET', token, body, retries = 0, 
   const text = body === undefined ? undefined : JSON.stringify(body); // the same bytes on every attempt
   for (let attempt = 0; ; attempt++) {
     let res;
+    let json;
     const abort = new AbortController();
+    // The timer runs until the body has been read: a reply whose body stalls times out like a request that hangs.
     const timer = setTimeout(() => abort.abort(), timeoutMs);
     try {
       res = await fetch(path, { method, headers, body: text, signal: abort.signal });
+      // a body that isn't JSON reads as {}; one cut off by the timeout (or the network) counts as no answer
+      json = await res.json().catch((e) => { if (abort.signal.aborted) throw e; return {}; });
     } catch (e) {
       clearTimeout(timer);
       if (attempt < retries) { await sleep(300 * 2 ** attempt); continue; }
@@ -45,7 +50,6 @@ async function request(fetch, path, { method = 'GET', token, body, retries = 0, 
     }
     clearTimeout(timer);
     if (retryOn(res.status) && attempt < retries) { await sleep(300 * 2 ** attempt); continue; }
-    const json = await res.json().catch(() => ({}));
     if (res.ok) return json;
     if (res.status === 401) throw fail('no_session', json.error ?? 'Your game session has ended', 401);
     throw fail(json.code ?? `http_${res.status}`, json.error ?? `The game server answered ${res.status}`, res.status);

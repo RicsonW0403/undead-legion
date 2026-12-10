@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 import { createServerBackend, POLL_MS, SESSION_KEY, sessionToken, startSession, waitForSpin } from '../src/server-backend.js'
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: string }
-type Reply = Error | { status: number; json: unknown } | 'hang'
+type Reply = Error | { status: number; json: unknown } | 'hang' | 'stall'
 function fakeFetch(replies: Reply[]) {
   const calls: Call[] = []
   const fetch = async (url: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}) => {
@@ -16,6 +16,11 @@ function fakeFetch(replies: Reply[]) {
     if (r === 'hang') {
       // never answers: only the caller's timeout ends it
       return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted', 'AbortError'))))
+    }
+    if (r === 'stall') {
+      // the headers come back, the body never does: only the caller's timeout ends it
+      const body = () => new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted', 'AbortError'))))
+      return { ok: true, status: 200, json: body }
     }
     if (r instanceof Error) throw r
     return { ok: r.status < 400, status: r.status, json: async () => r.json }
@@ -74,6 +79,21 @@ it('a spin that times out is sent again with the same key (a timeout is a retry,
   expect(await b.spin({ key: 'abcdefgh1234', bet: 100 })).toMatchObject({ spin: { id: 7 } })
   expect(f.calls).toHaveLength(2)
   expect(f.calls[1].body).toBe(f.calls[0].body)
+})
+
+it('a spin whose body stalls after the headers times out and is sent again with the same key, like a thrown fetch', async () => {
+  const f = fakeFetch(['stall', spinReply()])
+  const b = createServerBackend({ token: 't', fetch: f.fetch, sleep: noSleep, timeoutMs: { spin: 20 } })
+  expect(await b.spin({ key: 'abcdefgh1234', bet: 100 })).toMatchObject({ spin: { id: 7 } })
+  expect(f.calls).toHaveLength(2)
+  expect(f.calls[1].body).toBe(f.calls[0].body)
+})
+
+it('a body that stalls on every attempt ends as a network failure, not an empty success', async () => {
+  const f = fakeFetch(['stall', 'stall'])
+  const b = createServerBackend({ token: 't', fetch: f.fetch, sleep: noSleep, retries: 1, timeoutMs: { other: 20 } })
+  await expect(b.seen(7)).rejects.toMatchObject({ code: 'network' })
+  expect(f.calls).toHaveLength(2)
 })
 
 it('a spin waits about a minute by default before it counts as timed out', async () => {
