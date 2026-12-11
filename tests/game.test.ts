@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { RULES } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
-import { AUTO_COUNTS, autoNext, canSpin, paytableRows, stepBet, validBet } from '../src/game.js'
+import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRows, stepBet, validBet } from '../src/game.js'
+// @ts-expect-error plain JS module without types
+import { forcedDraw } from '../src/local-backend.js'
+import { playRound } from '../server/engine.ts'
+import { seededDraw } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 
@@ -186,5 +190,38 @@ describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
   it('the cap: the payment that reaches it ends the round, a kill or a gold chest', () => {
     const cap = S.ptRuleLines(paytableRows(RULES)).find((l: string) => l.startsWith('A round pays at most'))
     expect(cap).toBe('A round pays at most 10,000.00× the bet; the payment that reaches it (a kill or a gold chest) ends the round.')
+  })
+})
+
+describe('featureForce: the local-mode Feature Spin test triggers', () => {
+  it('offers tiers 1, 2, 3 and a chest', () => {
+    expect(FEATURE_TESTS).toEqual([1, 2, 3, 'chest'])
+  })
+  it('forces the start of each tier band, and the strongest soldier with a chest on its first kill', () => {
+    expect([1, 2, 3].map((k) => featureForce(RULES, k))).toEqual(['opening:3000', 'opening:3015', 'opening:3025'])
+    // Death Knight L3 (attack 390) is the last soldier band, starting at 3000 - 2.
+    expect(featureForce(RULES, 'chest')).toBe('opening:2998,featureChest:0')
+  })
+  it('every trigger makes the engine play that Feature Spin, whatever the other draws (seeds 1-300)', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      for (const k of [1, 2, 3] as const) {
+        const r = playRound(RULES, forcedDraw(featureForce(RULES, k), seededDraw(seed)))
+        expect(r.opening).toEqual({ kind: 'feature', tier: k })
+      }
+      const r = playRound(RULES, forcedDraw(featureForce(RULES, 'chest'), seededDraw(seed)), { record: true, reelDraw: seededDraw(seed) })
+      expect(r.opening).toEqual({ kind: 'soldier', type: 2, level: 3 })
+      expect(r.events!.map((e) => e.e).slice(0, 6)).toEqual(['reels', 'summon', 'monster', 'hit', 'kill', expect.any(String)])
+      expect(r.featureEntries).toBeGreaterThanOrEqual(1)
+      expect(r.events!.findIndex((e) => e.e === 'featureChest')).toBeLessThan(r.events!.findIndex((e) => e.e === 'monster' && e.world === 'feature'))
+    }
+  })
+  it('is null when the rules give that Feature Spin no chance, or for an unknown kind', () => {
+    const r = structuredClone(RULES)
+    r.opening.feature[1] = 0
+    r.chests.featureBp = 0
+    expect(featureForce(r, 2)).toBeNull()
+    expect(featureForce(r, 'chest')).toBeNull()
+    expect(featureForce(r, 1)).toBe('opening:3000')
+    expect(featureForce(RULES, 4)).toBeNull()
   })
 })

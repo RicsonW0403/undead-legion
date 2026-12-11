@@ -169,6 +169,18 @@ it('forcedDraw consumes queued values per label, falls back otherwise, and ignor
   expect(forcedDraw(null, fb)(7, 'tier')).toBe(6)
 })
 
+it('forcedDraw.queue adds values after the URL ones, and clear empties only the labels named', () => {
+  const d = forcedDraw('opening:1', (n: number) => n - 1)
+  d.queue('opening:2,featureChest:0,bogus:3')
+  expect(d(10_000, 'opening')).toBe(1)
+  d.clear(['opening'])
+  expect(d(10_000, 'opening')).toBe(9999)
+  expect(d(10_000, 'featureChest')).toBe(0)
+  d.queue('heal:4')
+  d.clear(['featureChest'])
+  expect(d(10_000, 'heal')).toBe(4)
+})
+
 it('localRules returns a copy of valid saved rules, else a copy of the sheet', () => {
   const edited = structuredClone(RULES)
   edited.betSteps = [100, 200]

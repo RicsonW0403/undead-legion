@@ -21,6 +21,8 @@
 //   ?speed=1|2|4        the playback speed (else the saved one);
 //   ?beat=N             each round that starts pauses on beat N at t = 0.5 instead of playing (for screenshots);
 //   window.__legion     the game's state and controls for tools/legion-test.mjs and tools/perf-check.mjs.
+// Local mode also offers testers a trigger in the Auto menu: the next spin opens on Feature Spin tier 1, 2 or 3, or
+// its soldier's first kill drops a Feature Spin chest (game.js featureForce). It costs the bet like any spin.
 // Nothing spends coins on load: a round starts only from Spin or Auto (or replays the unseen one).
 //
 // One spin: Spin (or Space/Enter) → backend.spin({ key, bet }) → the balance shows shownBalance(balance, spin, false)
@@ -31,7 +33,8 @@
 import { coins } from './format.js';
 import { openHistory } from './history.js';
 import { createHubLink } from './hub.js';
-import { createLocalBackend, forcedDraw, RULES_KEY } from './local-backend.js';
+import { featureForce } from './game.js';
+import { createLocalBackend, forcedDraw, localRules, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
 import { beatMs, initialState, SPEEDS, stateAt } from './playback.js';
 import { createPlayer } from './player.js';
@@ -94,12 +97,19 @@ async function loadStatus(tries) {
 function startLocal() {
   if (q.has('scene')) return showcase(SAMPLES[q.get('scene')] ?? SAMPLES.forest);
   const force = q.get('force');
-  const backend = force
-    ? createLocalBackend({ draw: forcedDraw(force, (n) => cryptoInt(n)), reelDraw: forcedDraw(force, (n) => cryptoInt(n)) })
-    : createLocalBackend();
+  const draw = forcedDraw(force, (n) => cryptoInt(n));
+  const backend = createLocalBackend({ draw, reelDraw: forcedDraw(force, (n) => cryptoInt(n)) });
+  // A test trigger forces only the next spin: whatever it queued and that spin left unused is dropped after it.
+  const FORCED = ['opening', 'featureChest'];
+  let armed = false;
+  const spin = backend.spin;
+  backend.spin = async (input) => {
+    try { return await spin(input); } finally { if (armed) { armed = false; draw.clear(FORCED); } }
+  };
+  const forceNext = (spec) => { draw.clear(FORCED); draw.queue(spec); armed = true; };
   const beat = /^\d+$/.test(q.get('beat') ?? '') ? Number(q.get('beat')) : null;
   const speed = Number(q.get('speed'));
-  window.__legion = startGame(backend, { local: true, test: { pauseAt: beat, speed: SPEEDS.includes(speed) ? speed : null } });
+  window.__legion = startGame(backend, { local: true, forceNext, test: { pauseAt: beat, speed: SPEEDS.includes(speed) ? speed : null } });
 }
 
 async function boot() {
@@ -147,10 +157,11 @@ function showcase(state) {
 
 /**
  * The game on a backend. `local`: demo coins and the top-up. `test` (local mode only): { pauseAt, speed }; with it
- * the test hook is built and returned (else null). Server mode: `hubUrl` (the games site, from /api/status) and
- * `onNoSession()` (the session ended).
+ * the test hook is built and returned (else null). `forceNext(spec)` (local mode only) queues forced draws for the
+ * next spin: with it the Auto menu offers the Feature Spin test triggers. Server mode: `hubUrl` (the games site,
+ * from /api/status) and `onNoSession()` (the session ended).
  */
-function startGame(backend, { local = false, test = null, hubUrl = null, onNoSession = () => {} } = {}) {
+function startGame(backend, { local = false, forceNext = null, test = null, hubUrl = null, onNoSession = () => {} } = {}) {
   // Local mode passes no hub URL, so it never posts to a parent.
   const hub = createHubLink({ hubUrl: local ? undefined : hubUrl });
   const canvas = document.getElementById('scene');
@@ -266,6 +277,15 @@ function startGame(backend, { local = false, test = null, hubUrl = null, onNoSes
       sfx.click();
       game.startAuto(n);
     },
+    // Local mode only: the next spin, at the current bet, opens on the chosen Feature Spin.
+    featureTest: forceNext ? (kind) => {
+      if (st.auto || st.loadFailed || !spinAllowed()) return;
+      const spec = featureForce(localRules(), kind);
+      if (!spec) return game.line(errorLine(S.featureTestOff));
+      forceNext(spec);
+      sfx.click();
+      void game.spin();
+    } : undefined,
     speed: () => game.setSpeed(SPEEDS[(SPEEDS.indexOf(st.speed) + 1) % SPEEDS.length]),
     skip: () => game.skip(),
     topUp: () => void game.topUp(),

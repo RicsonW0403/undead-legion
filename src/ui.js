@@ -1,7 +1,7 @@
 // The page around the scene: the top bar (⌂, title, balance, bet −/+, win, Paytable, History, Mute), the line over
 // the scene, the bottom bar (speed, Auto with its count picker, the top-up, Spin, Skip) and the modal. It only draws
 // a view and reports taps; main.js owns the state.
-import { AUTO_COUNTS } from './game.js';
+import { AUTO_COUNTS, FEATURE_TESTS } from './game.js';
 import { coins } from './format.js';
 import { S } from './strings.js';
 
@@ -16,7 +16,8 @@ const stat = (id, name) => { $(`#${id} .stat-label`).textContent = name; };
 
 /**
  * Fills in the words and wires the controls. `on`: betDown(), betUp(), spin(), auto() (Auto or Stop pressed),
- * autoPick(n), speed(), skip(), topUp(), paytable(), history(), mute(), home(event), tap() (any press: unlocks sound).
+ * autoPick(n), speed(), skip(), topUp(), paytable(), history(), mute(), home(event), tap() (any press: unlocks sound),
+ * and in local mode only featureTest(kind): the Auto menu then also offers the test triggers (FEATURE_TESTS).
  */
 export function createUI(on) {
   $('#logo').textContent = S.title;
@@ -40,7 +41,10 @@ export function createUI(on) {
   label(close, S.close);
   const menu = $('#auto-menu');
   menu.setAttribute('aria-label', S.autoMenu);
-  menu.innerHTML = AUTO_COUNTS.map((n) => `<button role="menuitem" data-n="${n}">${esc(S.autoCount(n))}</button>`).join('');
+  menu.innerHTML = AUTO_COUNTS.map((n) => `<button role="menuitem" data-n="${n}">${esc(S.autoCount(n))}</button>`).join('')
+    + (on.featureTest ? `<div class="menu-tests" role="group" aria-label="${esc(S.featureTests)}"><span class="menu-head">${esc(S.featureTests)}</span>${
+      FEATURE_TESTS.map((k) => `<button role="menuitem" data-test="${k}" title="${esc(S.featureTestLong(k))}" aria-label="${esc(S.featureTestLong(k))}">${esc(S.featureTest(k))}</button>`).join('')}</div>` : '');
+  menu.classList.toggle('has-tests', !!on.featureTest);
 
   const wire = (sel, fn) => $(sel).addEventListener('click', (e) => { on.tap?.(); fn(e); });
   wire('#bet-down', () => on.betDown());
@@ -54,11 +58,12 @@ export function createUI(on) {
   wire('#hist-btn', () => on.history());
   wire('#mute-btn', () => on.mute());
   menu.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-n]');
+    const b = e.target.closest('button[data-n], button[data-test]');
     if (!b) return;
     on.tap?.();
     closeAutoMenu();
-    on.autoPick(Number(b.dataset.n));
+    if (b.dataset.n) on.autoPick(Number(b.dataset.n));
+    else on.featureTest(b.dataset.test === 'chest' ? 'chest' : Number(b.dataset.test));
   });
   // A tap anywhere else closes the picker.
   document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.auto-wrap')) closeAutoMenu(); });

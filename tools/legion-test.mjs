@@ -146,6 +146,33 @@ await group('reload', `force=${WIN}&speed=1`, async ({ page }) => {
   check('reload after the end: still one spin', (await save(page)).spins.length === 1);
 }, LANDSCAPE);
 
+// ---------- The local-mode Feature Spin test triggers in the Auto menu ----------
+await group('Feature Spin test triggers', 'speed=4', async ({ page }) => {
+  await page.click('#auto-btn');
+  await page.waitForSelector('#auto-menu:not([hidden])');
+  const labels = await page.$$eval('#auto-menu button[data-test]', (bs) => bs.map((b) => b.textContent.trim()));
+  check('the Auto menu offers Tier 1, Tier 2, Tier 3 and From a chest', JSON.stringify(labels) === JSON.stringify([1, 2, 3, 'chest'].map(S.featureTest)), labels.join(', '));
+  await page.screenshot({ path: 'shots/game-feature-test-menu-390x844.png' });
+  await page.click('#auto-menu button[data-test="3"]');
+  await page.waitForFunction(() => window.__legion.playing);
+  await page.click('#skip-btn');
+  await settled(page, 1);
+  let h = await hook(page);
+  check('Tier 3: the round opens on Feature Spin tier 3', h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 3
+    && h.spin.events.some((e) => e.e === 'enterFeature' && e.tier === 3), JSON.stringify(h.spin.opening));
+  check('Tier 3: it costs the bet like any spin', await balanceText(page) === coins(START - BET + h.spin.payout), await balanceText(page));
+  await page.click('#auto-btn');
+  await page.click('#auto-menu button[data-test="chest"]');
+  await page.waitForFunction(() => window.__legion.playing);
+  await page.click('#skip-btn');
+  await settled(page, 2);
+  h = await hook(page);
+  const ev = h.spin.events.map((e) => e.e);
+  check('From a chest: a soldier opening whose first kill drops the chest into Feature Spin', h.spin.opening?.kind === 'soldier'
+    && ev.indexOf('featureChest') > ev.indexOf('kill') && ev.indexOf('kill') > 0 && ev.includes('enterFeature'), ev.slice(0, 10).join(' '));
+  check('Auto stays off after a test trigger', h.auto === null && await text(page, '#auto-btn') === S.auto);
+});
+
 // ---------- 4. Auto 10, Feature Spin forced on spin 2 (Review Focus 3) ----------
 await group('auto stops on Feature Spin', `force=${BLANK},${FEATURE}&speed=4`, async ({ page }) => {
   await page.click('#auto-btn');

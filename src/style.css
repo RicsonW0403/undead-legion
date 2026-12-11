@@ -80,6 +80,12 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .auto-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; display: grid; grid-template-columns: repeat(2, 1fr);
   gap: 6px; padding: 6px; border-radius: 12px; background: #15111f; border: 1px solid var(--line); box-shadow: 0 8px 24px var(--shade); width: 132px; }
 #controls .auto-menu button { height: 38px; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); font-size: 15px; }
+/* Local mode only: the test triggers under the counts, three tiers in a row and the chest under them. */
+.auto-menu.has-tests { width: 196px; }
+.menu-tests { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.menu-head { grid-column: 1 / -1; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--bone); opacity: .7; }
+#controls .menu-tests button { font-size: 12px; letter-spacing: .02em; border-style: dashed; }
+#controls .menu-tests button[data-test="chest"] { grid-column: 1 / -1; }
 .topup-btn { flex: 0 1 auto; padding: 0 10px; border: 2px dashed var(--gold); background: transparent; color: var(--gold); }
 #controls .topup-btn { font-size: 13px; letter-spacing: .02em; text-transform: none; }
 .speed-btn { flex: 0 0 52px; border: 2px solid var(--line); background: var(--chip); color: var(--bone); }

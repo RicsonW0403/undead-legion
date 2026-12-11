@@ -27,6 +27,9 @@ npm run db         # a local Postgres for development (port 54333); prints the D
   mode, and only while the balance is below the smallest bet. The rules are the sheet's, or the stand-in admin page's
   test rules (`undead-legion-test-rules-v1`). Other saved settings: `undead-legion-mute-v1`,
   `undead-legion-speed-v1`, `undead-legion-bet-v1`.
+  For testers, the Auto menu also has "Test: force a Feature Spin": Tier 1, Tier 2 or Tier 3 makes the next spin open
+  on that Feature Spin, and "From a chest" makes it a soldier whose first kill drops a Feature Spin chest. Each costs
+  the bet like any spin. Platform mode has no such triggers.
 - **Platform mode** (`DATABASE_URL`, `PLATFORM_URL` and `PLATFORM_GAME_KEY` set): game-hub opens Undead Legion in an
   iframe with a one-time `?launch=` token (the session is kept in `undead-legion-session-v1`). The server plays every
   round, stores it with its event script in Postgres and moves coins only through the platform's wallet API. There

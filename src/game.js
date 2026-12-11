@@ -53,6 +53,30 @@ export function autoNext(auto, { spin, balanceShown, bet, error, hidden }) {
 }
 
 /** Basis points as a percentage with two decimals, in integer math: 1220 → "12.20%". */
+/** The local-mode test triggers in the Auto menu: a direct Feature Spin of tier 1, 2 or 3, or one from a chest. */
+export const FEATURE_TESTS = [1, 2, 3, 'chest'];
+
+/**
+ * The forced draws (forcedDraw's spec) that make the next round open on Feature Spin `kind` under `rules`: a tier
+ * 1, 2 or 3 opening, or ('chest') the strongest soldier opening (its first monster is protected, so it kills) with a
+ * Feature Spin chest on that first kill. Null when the rules make it impossible (a band or the chest at 0%).
+ */
+export function featureForce(rules, kind) {
+  const soldier = rules.opening.soldier.flat();
+  const before = (bands, i) => bands.slice(0, i).reduce((a, b) => a + b, 0);
+  if (kind === 1 || kind === 2 || kind === 3) {
+    if (!(rules.opening.feature[kind - 1] > 0)) return null;
+    return `opening:${before(soldier, 9) + before(rules.opening.feature, kind - 1)}`;
+  }
+  if (kind !== 'chest' || !(rules.chests.featureBp > 0)) return null;
+  let best = -1;
+  soldier.forEach((w, i) => {
+    const atk = (k) => rules.soldiers[Math.floor(k / 3)].atk[k % 3];
+    if (w > 0 && (best < 0 || atk(i) > atk(best))) best = i;
+  });
+  return best < 0 ? null : `opening:${before(soldier, best)},featureChest:0`;
+}
+
 export const percent = (bp) => `${Math.floor(bp / 100)}.${String(bp % 100).padStart(2, '0')}%`;
 
 /** A share of a weighted table as a percentage of its total weight (weights are bp out of 10,000 in the sheet). */

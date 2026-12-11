@@ -52,19 +52,25 @@ export function localRules(storage = globalThis.localStorage) {
  * A draw that serves queued values per label, from `spec` ('opening:3025,featureChest:0,featureChest:0': the same
  * label may repeat), and `fallback(n, label)` otherwise. Unknown labels and values that are not non-negative
  * integers are ignored; a value at or above n falls back too. Never throws, so a page URL can't break the game.
+ * `draw.queue(spec)` adds more values the same way; `draw.clear(labels)` empties those labels' queues.
  */
 export function forcedDraw(spec, fallback) {
   const queues = new Map();
-  for (const part of String(spec ?? '').split(',')) {
-    const [label, value, ...rest] = part.split(':').map(s => s.trim());
-    if (!label || rest.length || !/^\d+$/.test(value ?? '') || !LABELS.has(label)) continue;
-    if (!queues.has(label)) queues.set(label, []);
-    queues.get(label).push(Number(value));
-  }
-  return (n, label) => {
+  const draw = (n, label) => {
     const v = queues.get(label)?.shift();
     return v !== undefined && v < n ? v : fallback(n, label);
   };
+  draw.queue = (more) => {
+    for (const part of String(more ?? '').split(',')) {
+      const [label, value, ...rest] = part.split(':').map(s => s.trim());
+      if (!label || rest.length || !/^\d+$/.test(value ?? '') || !LABELS.has(label)) continue;
+      if (!queues.has(label)) queues.set(label, []);
+      queues.get(label).push(Number(value));
+    }
+  };
+  draw.clear = (labels) => { for (const l of labels) queues.delete(l); };
+  draw.queue(spec);
+  return draw;
 }
 const LABELS = new Set(['opening', 'featureTier', 'soldierType', 'soldierLevel', 'hpMult', 'atkMult', 'protected', 'tier',
   'config', 'crit', 'heal', 'healAmount', 'gold', 'goldMult', 'featureChest', 'reel']);

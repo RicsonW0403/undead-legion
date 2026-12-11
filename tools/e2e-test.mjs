@@ -186,6 +186,7 @@ try {
   check('⌂ is shown and is not a link to the hub', await frame.isVisible('#home-btn') && (await frame.getAttribute('#home-btn', 'href')) === null,
     String(await frame.getAttribute('#home-btn', 'href')));
   check('no test hook and no top-up in server mode', await frame.evaluate(() => window.__legion === undefined) && !(await frame.isVisible('#topup-btn')));
+  check('no Feature Spin test triggers in server mode', (await frame.$$('#auto-menu button[data-test]')).length === 0);
   check('no hub message on load', (await msgs()).length === 0, JSON.stringify(await msgs()));
 
   // 1. A forced winning spin: the server pays at spin; the page and the hub hear of it only when the round has played.
