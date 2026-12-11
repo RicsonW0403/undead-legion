@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PPM, RULES, scaledMonster, seededDraw, type Label, type Rules } from '../server/legion-rules.ts'
+import { PAY_UNIT, PPM, RULES, scaledMonster, seededDraw, type Label, type Rules } from '../server/legion-rules.ts'
 import { MAX_EXCHANGES, payoutCents, playRound, protectedWeights, type RoundEvent } from '../server/engine.ts'
 import { forced, openingDraw, QUIET } from './draws.ts'
 
@@ -13,7 +13,7 @@ function play(rules: Rules, plan: Plan) {
   expect(res.normal + res.feature).toBe(res.total)
   expect(ev[0].e).toBe('reels')
   expect(ev.filter((x) => x.e === 'end')).toHaveLength(1)
-  expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: res.feature, capped: res.capped, spent: 10_000 })
+  expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: res.feature, capped: res.capped, spent: PAY_UNIT })
   expect(draw.left()).toEqual({})
   return { res, ev, log: draw.log }
 }
@@ -100,7 +100,7 @@ describe('playRound, normal world', () => {
       { e: 'hit', dmg: 50, crit: false, monsterHp: 470 },
       { e: 'counter', dmg: 470, soldierHp: -370 },
       { e: 'fall', soldier: 1 },
-      { e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: 10_000 },
+      { e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: PAY_UNIT },
     ])
     expect(ev[ev.length - 5].e).toBe('monster')
     expect(res.kills).toBe(1)
@@ -113,7 +113,7 @@ describe('playRound, normal world', () => {
       { e: 'hit', dmg: 50, crit: false, monsterHp: 100 },
       { e: 'counter', dmg: 100, soldierHp: 0 },
       { e: 'fall', soldier: 1 },
-      { e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: 10_000 },
+      { e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: PAY_UNIT },
     ])
   })
 
@@ -170,7 +170,7 @@ describe('playRound, normal world', () => {
       { e: 'kill', pay: 1_400, total: 10_000, streak: 3, mult: 100 },
     ])
     expect(ev[ev.length - 2].e).toBe('kill')
-    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: 10_000, normal: 10_000, feature: 0, capped: true, spent: 10_000 })
+    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: 10_000, normal: 10_000, feature: 0, capped: true, spent: PAY_UNIT })
     expect(res.capped).toBe(true)
     expect(log.slice(-2)).toEqual(['tier', 'config'])
     expect(log.filter((l) => l === 'tier')).toHaveLength(2)
@@ -250,7 +250,7 @@ describe('playRound, normal world', () => {
       expect(res.feature).toBe(0)
       expect(ev[0].e).toBe('reels')
       expect(ev.filter((x) => x.e === 'end')).toHaveLength(1)
-      expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: 0, capped: res.capped, spent: 10_000 })
+      expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: 0, capped: res.capped, spent: PAY_UNIT })
       const atk = of(ev, 'summon')[0]?.soldier.atk ?? 0
       let last = 0
       for (const x of ev) {

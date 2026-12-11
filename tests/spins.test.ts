@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { connect, type Sql } from '../server/db.ts'
-import { checkRules, PPM, RULES, seededDraw, type Rules } from '../server/legion-rules.ts'
+import { checkRules, PAY_UNIT, PPM, RULES, seededDraw, type Rules } from '../server/legion-rules.ts'
 import { createRulesStore } from '../server/rules-store.ts'
 import { forced, QUIET } from './draws.ts'
 import { startFakePlatform, type FakePlatform } from './fake-platform.ts'
@@ -101,7 +101,7 @@ describe('a spin', () => {
     expect(r.status).toBe(200)
     const spin = r.json.spin
     expect(spin).toMatchObject({ total: 4_300, normal: 4_300, feature: 0, kills: 1, payout: 43, status: 'settled', capped: false })
-    expect(spin.events[spin.events.length - 1]).toEqual({ e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: 10_000 })
+    expect(spin.events[spin.events.length - 1]).toEqual({ e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: PAY_UNIT })
     expect(spin.events.some((e: { e: string }) => e.e === 'kill')).toBe(true)
     const ref = await refOf(t.sql, spin.id)
     expect(t.fake.moves).toEqual([

@@ -165,7 +165,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     }
     if (draw(PPM, 'gold') < rules.chests.goldPpm) {
       const mult = rules.chests.gold[pickWeighted(rules.chests.gold.map((x) => x.weight), draw(PPM, 'goldMult'))].value
-      const extra = pay(w.kind, amount * ((mult - 100) / 100))
+      const extra = pay(w.kind, amount * (mult - 100) / 100)
       emit({ e: 'gold', mult, extra, total })
       if (done) break
     }

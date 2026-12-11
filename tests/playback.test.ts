@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RULES, seededDraw } from '../server/legion-rules.ts'
+import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { apply, BEAT_MS, beatMs, DEFAULT_BEAT_MS, initialState, resultLine, shownBalance, stateAt, timeline } from '../src/playback.js'
@@ -17,7 +17,7 @@ describe('stateAt', () => {
       expect(stateAt(ev, ev.length - 1).total).toBe(r.total)
     }
     expect(stateAt([], -1)).toEqual(initialState())
-    expect(stateAt([{ e: 'end', total: 500, normal: 500, feature: 0, capped: false, spent: 10_000 }], -1)).toEqual(initialState())
+    expect(stateAt([{ e: 'end', total: 500, normal: 500, feature: 0, capped: false, spent: PAY_UNIT }], -1)).toEqual(initialState())
   })
   it('apply never mutates its input', () => {
     for (let seed = 1; seed <= 60; seed++) {
@@ -47,7 +47,7 @@ describe('worlds', () => {
     { e: 'fall', soldier: 2 },
     { e: 'takeover', soldier: 3 },
     { e: 'exitFeature' },
-    { e: 'end', total: 9_900, normal: 1_000, feature: 8_900, capped: false, spent: 10_000 },
+    { e: 'end', total: 9_900, normal: 1_000, feature: 8_900, capped: false, spent: PAY_UNIT },
   ]
   it('enterFeature starts a fresh world', () => {
     const s = stateAt(script, 8)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkRules, PPM, RULES, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
+import { checkRules, PAY_UNIT, PPM, RULES, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type RoundResult } from '../server/engine.ts'
 import { readReels } from '../server/reels.ts'
 import { forced, openingDraw, QUIET } from './draws.ts'
@@ -52,7 +52,7 @@ function checkRound(rules: Rules, res: RoundResult) {
   expect(ev[0]).toMatchObject({ e: 'reels', world: 'normal' })
   expect(readReels((ev[0] as Extract<RoundEvent, { e: 'reels' }>).cells)).toEqual(res.opening)
   expect(ev.filter((x) => x.e === 'end')).toHaveLength(1)
-  expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: res.feature, capped: res.capped, spent: (res.buy === null ? 1 : rules.buyFeature.price[res.buy - 1]) * 10_000 })
+  expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: res.feature, capped: res.capped, spent: (res.buy === null ? 1 : rules.buyFeature.price[res.buy - 1]) * PAY_UNIT })
 
   const worlds: { kind: 'normal' | 'feature'; queue: number[] }[] = []
   const top = () => worlds[worlds.length - 1]
@@ -197,7 +197,7 @@ describe('playRound, Feature Spin', () => {
       { e: 'counter', dmg: 723, soldierHp: -523 },
       { e: 'fall', soldier: 2 },
       { e: 'exitFeature' },
-      { e: 'end', total: 32_000, normal: 0, feature: 32_000, capped: false, spent: 10_000 },
+      { e: 'end', total: 32_000, normal: 0, feature: 32_000, capped: false, spent: PAY_UNIT },
     ])
     expect(res).toMatchObject({ kills: 5, featureEntries: 1, reinforcements: 0 })
   })
@@ -249,7 +249,7 @@ describe('playRound, Feature Spin', () => {
       { e: 'hit', dmg: 50, crit: false, monsterHp: 565 },
       { e: 'counter', dmg: 565, soldierHp: -465 },
       { e: 'fall', soldier: 1 },
-      { e: 'end', total: 57_800, normal: 25_800, feature: 32_000, capped: false, spent: 10_000 },
+      { e: 'end', total: 57_800, normal: 25_800, feature: 32_000, capped: false, spent: PAY_UNIT },
     ])
     expect(of(ev, 'kill').slice(6).map((k) => k.pay)).toEqual([6_400, 6_400, 6_400, 6_400, 6_400])
     expect(res).toMatchObject({ kills: 11, featureEntries: 1, reinforcements: 0 })
@@ -303,11 +303,11 @@ describe('playRound, Feature Spin', () => {
     expect(ev.slice(-4)).toEqual([
       { e: 'monster', world: 'feature', stage: 1, tier: 1, config: 0, hp: 75, pay: 6_400, protected: true },
       { e: 'hit', dmg: 100, crit: false, monsterHp: 0 },
-      { e: 'kill', pay: 5_700, total: 10_000, streak: 1, mult: 100 },
-      { e: 'end', total: 10_000, normal: 4_300, feature: 5_700, capped: true, spent: 10_000 },
+      { e: 'kill', pay: 5_700, total: rules.maxWin * 100, streak: 1, mult: 100 },
+      { e: 'end', total: rules.maxWin * 100, normal: 4_300, feature: 5_700, capped: true, spent: PAY_UNIT },
     ])
     expect(of(ev, 'exitFeature')).toEqual([])
-    expect(res).toMatchObject({ capped: true, total: 10_000, normal: 4_300, feature: 5_700, featureEntries: 1 })
+    expect(res).toMatchObject({ capped: true, total: rules.maxWin * 100, normal: 4_300, feature: 5_700, featureEntries: 1 })
     expect(log[log.length - 1]).toBe('protected')
   })
 })
@@ -395,18 +395,19 @@ describe('V6.1 mechanics: streak, tier boosts, purple chest by world, bought rou
       expect((ev[0] as Extract<RoundEvent, { e: 'reels' }>).cells.filter((c) => c === 3)).toHaveLength(tier + 2)
       expect(readReels((ev[0] as Extract<RoundEvent, { e: 'reels' }>).cells)).toEqual({ kind: 'feature', tier })
       expect(of(ev, 'summon')).toHaveLength(MANY.featureSoldiers.perTier[tier - 1])
-      expect(ev[ev.length - 1]).toMatchObject({ e: 'end', spent: MANY.buyFeature.price[tier - 1] * 10_000 })
+      expect(ev[ev.length - 1]).toMatchObject({ e: 'end', spent: MANY.buyFeature.price[tier - 1] * PAY_UNIT })
     }
     expect(playRound(QUIET, seededDraw(3)).buy).toBeNull()
   })
 
   it('a bought round reaching the cap pays exactly maxWin × 100 units and ends', () => {
     const r = withRules(QUIET, (x) => { x.maxWin = 100 })
+    const cap = r.maxWin * 100
     const draw = forced({ protected: [0, 0], ...FOOTMAN_L1_X2 }, HIGH)
     const res = playRound(r, draw, { record: true, reelDraw: seededDraw(5), buy: 1 })
-    expect(res).toMatchObject({ total: 10_000, feature: 10_000, normal: 0, capped: true, buy: 1 })
+    expect(res).toMatchObject({ total: cap, feature: cap, normal: 0, capped: true, buy: 1 })
     const ev = res.events!
-    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: 10_000, normal: 0, feature: 10_000, capped: true, spent: 95 * 10_000 })
+    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: cap, normal: 0, feature: cap, capped: true, spent: r.buyFeature.price[0] * PAY_UNIT })
     expect(of(ev, 'exitFeature')).toEqual([])
   })
 })
