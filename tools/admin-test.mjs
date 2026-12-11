@@ -62,7 +62,7 @@ check('a valid value enables Save, Export and Simulate again', !(await admin.isD
 // crit 6.00% saved: the idle game tab picks it up
 await setField('Crit chance', '6');
 await save();
-check('crit saved in basis points', (await admin.evaluate(() => JSON.parse(localStorage.getItem('undead-legion-test-rules-v1')).critBp)) === 600);
+check('crit saved in ppm', (await admin.evaluate(() => JSON.parse(localStorage.getItem('undead-legion-test-rules-v2')).critPpm)) === 60_000);
 await game.waitForTimeout(500);
 check('crit 6.00% saved: the game tab Paytable shows 6.00%', (await paytable()).includes('6.00%'));
 

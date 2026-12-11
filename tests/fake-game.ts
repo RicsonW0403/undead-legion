@@ -8,7 +8,7 @@ export const flush = () => new Promise((r) => setTimeout(r, 0))
 export type SpinView = Record<string, any>
 export const played = (id: number, over: Partial<SpinView> = {}): SpinView => ({
   id, bet: 100, opening: { kind: 'soldier', type: 0, level: 1 }, total: 43, normal: 43, feature: 0, capped: false, kills: 1,
-  payout: 43, status: 'settled', refunded: false, seenAt: null, createdAt: 1, events: [{ e: 'reels' }, { e: 'kill', pay: 43, total: 43 }, { e: 'end', total: 43 }],
+  payout: 43, status: 'settled', refunded: false, seenAt: null, createdAt: 1, events: [{ e: 'reels' }, { e: 'kill', pay: 4_300, total: 4_300 }, { e: 'end', total: 4_300 }],
   ...over,
 })
 

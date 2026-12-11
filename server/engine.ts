@@ -3,7 +3,7 @@
 // reel layout, which uses `opts.reelDraw` and only when recording, so recording never changes the round.
 // The worlds live on a stack: the normal world at the bottom (absent when the round opened on Feature Spin),
 // a Feature Spin world pushed on top of it. Only the top world plays; popping it resumes the one below.
-import { BP, MAX_EXCHANGES, pickWeighted, scaledMonster, stageOf, tierWeights, type Draw, type Rules } from './legion-rules.ts'
+import { MAX_EXCHANGES, PAY_UNIT, PPM, pickWeighted, scaledMonster, stageOf, tierWeights, type Draw, type Rules } from './legion-rules.ts'
 import { layoutReels, type ReelResult } from './reels.ts'
 
 export type World = 'normal' | 'feature'
@@ -24,7 +24,7 @@ export type RoundEvent =
   | { e: 'exitFeature' }
   | { e: 'end'; total: number; normal: number; feature: number; capped: boolean }
 
-/** Totals are in hundredths of the bet. */
+/** Totals are in pay units (PAY_UNIT = one bet). */
 export interface RoundResult {
   total: number; normal: number; feature: number; capped: boolean
   opening: ReelResult; kills: number; featureEntries: number; reinforcements: number
@@ -41,17 +41,17 @@ interface WorldState { kind: World; kills: number; soldier: Soldier | null; queu
 
 export { MAX_EXCHANGES }
 
-/** Payout in cents: floor(bet × total / 100) (R11). */
+/** Payout in cents: floor(bet × total / PAY_UNIT) (R11), exact in BigInt. */
 export function payoutCents(bet: number, total: number): number {
-  return Math.floor(bet * total / 100)
+  return Number(BigInt(bet) * BigInt(total) / BigInt(PAY_UNIT))
 }
 
 /**
- * The protected draw's bp per legal config (reading e): the configs whose scaled HP is at most `atk`, in table
- * order, each weighted by its tier's stage weight (a tier of weight 0 has no legal config). Each gets floor(10000·w/Σw); the leftover bp go one each to
- * the legal configs by ascending scaled pay, then index, cycling until the total is 10,000. Empty when none is legal.
+ * The protected draw's ppm per legal config (reading e): the configs whose scaled HP is at most `atk`, in table
+ * order, each weighted by its tier's stage weight (a tier of weight 0 has no legal config). Each gets floor(1,000,000·w/Σw); the leftover ppm go one each to
+ * the legal configs by ascending scaled pay, then index, cycling until the total is 1,000,000. Empty when none is legal.
  */
-export function protectedWeights(rules: Rules, world: World, stage: number, atk: number): { index: number; bp: number }[] {
+export function protectedWeights(rules: Rules, world: World, stage: number, atk: number): { index: number; ppm: number }[] {
   const tiers = tierWeights(rules, stage)
   const legal: { index: number; w: number; pay: number }[] = []
   for (let index = 0; index < rules.monsters[world].length; index++) {
@@ -61,10 +61,10 @@ export function protectedWeights(rules: Rules, world: World, stage: number, atk:
   }
   if (legal.length === 0) return []
   const sum = legal.reduce((s, c) => s + c.w, 0)
-  const out = legal.map((c) => ({ index: c.index, bp: Math.floor(BP * c.w / sum) }))
-  let left = BP - out.reduce((s, c) => s + c.bp, 0)
+  const out = legal.map((c) => ({ index: c.index, ppm: Math.floor(PPM * c.w / sum) }))
+  let left = PPM - out.reduce((s, c) => s + c.ppm, 0)
   const byPay = legal.map((c, i) => ({ i, pay: c.pay, index: c.index })).sort((a, b) => a.pay - b.pay || a.index - b.index)
-  for (let k = 0; left > 0; k = (k + 1) % byPay.length, left--) out[byPay[k].i].bp++
+  for (let k = 0; left > 0; k = (k + 1) % byPay.length, left--) out[byPay[k].i].ppm++
   return out
 }
 
@@ -88,15 +88,15 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
 
   /** Adds up to `amount` to the round and to `world`'s subtotal, stopping at the cap (R10). Returns what was paid. */
   const pay = (world: World, amount: number): number => {
-    const paid = Math.min(amount, rules.maxWin - total)
+    const paid = Math.min(amount, rules.maxWin * 100 - total)
     total += paid
     sub[world] += paid
-    if (total >= rules.maxWin) capped = done = true
+    if (total >= rules.maxWin * 100) capped = done = true
     return paid
   }
 
   // R1: the opening, walked over soldier[type][level], feature[tier], blank.
-  const r = draw(BP, 'opening')
+  const r = draw(PPM, 'opening')
   const bands = [...rules.opening.soldier.flat(), ...rules.opening.feature, rules.opening.blank]
   const pick = pickWeighted(bands, r)
   const opening: ReelResult = pick < 9
@@ -128,7 +128,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     // R6: the soldier attacks first; a crit is rolled only when the attack would not kill (reading h).
     let kill = atk >= foe.hp
     let crit = false
-    if (!kill && draw(BP, 'crit') < rules.critBp) kill = crit = true
+    if (!kill && draw(PPM, 'crit') < rules.critPpm) kill = crit = true
     if (!kill) {
       foe.hp -= atk
       emit({ e: 'hit', dmg: atk, crit: false, monsterHp: foe.hp })
@@ -144,22 +144,22 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     w.kills++
     kills++
     if (kills > rules.maxWin + 1) throw new Error('round too long')
-    const paid = pay(w.kind, foe.pay)
+    const paid = pay(w.kind, foe.pay * 100)
     emit({ e: 'kill', pay: paid, total })
     if (done) break
 
-    if (draw(BP, 'heal') < rules.chests.healBp) {
-      const amount = rules.chests.heal[pickWeighted(rules.chests.heal.map((x) => x.weight), draw(BP, 'healAmount'))].value
+    if (draw(PPM, 'heal') < rules.chests.healPpm) {
+      const amount = rules.chests.heal[pickWeighted(rules.chests.heal.map((x) => x.weight), draw(PPM, 'healAmount'))].value
       soldier.hp += amount
       emit({ e: 'heal', amount, soldierHp: soldier.hp })
     }
-    if (draw(BP, 'gold') < rules.chests.goldBp) {
-      const mult = rules.chests.gold[pickWeighted(rules.chests.gold.map((x) => x.weight), draw(BP, 'goldMult'))].value
-      const extra = pay(w.kind, Math.floor(foe.pay * (mult - 100) / 100))
+    if (draw(PPM, 'gold') < rules.chests.goldPpm) {
+      const mult = rules.chests.gold[pickWeighted(rules.chests.gold.map((x) => x.weight), draw(PPM, 'goldMult'))].value
+      const extra = pay(w.kind, foe.pay * (mult - 100))
       emit({ e: 'gold', mult, extra, total })
       if (done) break
     }
-    if (draw(BP, 'featureChest') < rules.chests.featureBp) featureChestHit(w)
+    if (draw(PPM, 'featureChest') < rules.chests.featurePpm) featureChestHit(w)
   }
 
   emit({ e: 'end', total, normal: sub.normal, feature: sub.feature, capped })
@@ -173,16 +173,16 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     if (w.kills < rules.protectedKills[w.kind]) {
       const legal = protectedWeights(rules, w.kind, stage, soldier.view.atk)
       if (legal.length > 0) {
-        index = legal[pickWeighted(legal.map((x) => x.bp), draw(BP, 'protected'))].index
+        index = legal[pickWeighted(legal.map((x) => x.ppm), draw(PPM, 'protected'))].index
         isProtected = true
       }
     }
     if (index < 0) {
-      const tier = pickWeighted(tierWeights(rules, stage), draw(BP, 'tier')) + 1
+      const tier = pickWeighted(tierWeights(rules, stage), draw(PPM, 'tier')) + 1
       index = (tier - 1) * 5 + draw(5, 'config')
     }
     const m = scaledMonster(rules, w.kind, index, stage)
-    emit({ e: 'monster', world: w.kind, stage, tier: m.tier, config: index, hp: m.hp, pay: m.pay, protected: isProtected })
+    emit({ e: 'monster', world: w.kind, stage, tier: m.tier, config: index, hp: m.hp, pay: m.pay * 100, protected: isProtected })
     return { hp: m.hp, pay: m.pay }
   }
 
@@ -206,7 +206,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   function featureChestHit(w: WorldState): void {
     emit({ e: 'featureChest', world: w.kind })
     if (w.kind === 'normal') {
-      enterFeature((pickWeighted(rules.featureTierFromChest, draw(BP, 'featureTier')) + 1) as 1 | 2 | 3)
+      enterFeature((pickWeighted(rules.featureTierFromChest, draw(PPM, 'featureTier')) + 1) as 1 | 2 | 3)
     } else {
       w.queue.push(summonFeatureSoldier(true))
       reinforcements++
@@ -226,10 +226,10 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   /** R3: a Feature Spin soldier drawn as type, level, HP multiplier, attack multiplier, each shown on its own reel. */
   function summonFeatureSoldier(queued: boolean): Soldier {
     const fs = rules.featureSoldiers
-    const type = pickWeighted(fs.type, draw(BP, 'soldierType')) as 0 | 1 | 2
-    const level = (pickWeighted(fs.level, draw(BP, 'soldierLevel')) + 1) as 1 | 2 | 3
-    const hpMult = fs.mults[pickWeighted(fs.mults.map((x) => x.weight), draw(BP, 'hpMult'))].value
-    const atkMult = fs.mults[pickWeighted(fs.mults.map((x) => x.weight), draw(BP, 'atkMult'))].value
+    const type = pickWeighted(fs.type, draw(PPM, 'soldierType')) as 0 | 1 | 2
+    const level = (pickWeighted(fs.level, draw(PPM, 'soldierLevel')) + 1) as 1 | 2 | 3
+    const hpMult = fs.mults[pickWeighted(fs.mults.map((x) => x.weight), draw(PPM, 'hpMult'))].value
+    const atkMult = fs.mults[pickWeighted(fs.mults.map((x) => x.weight), draw(PPM, 'atkMult'))].value
     const base = rules.soldiers[type]
     // Exact: checkRules keeps the multipliers whole multiples of 100 (reading g).
     const view: SoldierView = { id: nextId++, type, level, hp: base.hp * hpMult / 100, atk: base.atk[level - 1] * atkMult / 100, hpMult, atkMult }

@@ -1,9 +1,9 @@
 // The stand-in admin page (admin.html): edit every table of the rules in the sheet's units (percentages, ×, coins),
 // see the checks live, run the Monte Carlo simulation in a Web Worker, and save the rules as test rules for this
-// browser's local game (undead-legion-test-rules-v1). An open game tab picks them up through the storage event
+// browser's local game (undead-legion-test-rules-v2). An open game tab picks them up through the storage event
 // between rounds. Nothing is saved that checkRules finds wrong. In platform mode the page shows the body to send
 // through PUT /api/admin/rules instead (it holds no admin key).
-import { checkRules, RULES } from '../server/legion-rules.ts';
+import { checkRules, PPM, RULES } from '../server/legion-rules.ts';
 import settings from '../spec/undead-legion-settings.json';
 import { badFields, fromForm, parseValue, showValue, sums, toForm } from './admin-model.js';
 import { mult } from './format.js';
@@ -13,7 +13,6 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const num = (n) => n.toLocaleString('en');
 const pct = (x, d = 2) => `${(x * 100).toFixed(d)}%`;
-const BP = 10_000;
 const TARGETS = settings.notes.targets; // percentages: rtpNormal 66.5, rtpFeature 28.5, rtpTotal 95
 const LIST_TABLES = new Set(['general', 'betSteps']);
 
@@ -31,7 +30,7 @@ const status = (text) => { $('#status').textContent = text; };
 function input(f, i, label) {
   return `<input type="text" data-i="${i}" value="${esc(showValue(f.unit, f.value))}" inputmode="decimal" aria-label="${esc(label)}" />`;
 }
-const unitText = (u) => (u === 'bp' ? '%' : u === 'hundredths' ? '×' : u === 'cents' ? 'coins' : '');
+const unitText = (u) => (u === 'ppm' ? '%' : u === 'hundredths' ? '×' : u === 'cents' ? 'coins' : '');
 
 function tableHtml(list) {
   // list: [[field, index]] of one table, in order
@@ -91,9 +90,9 @@ function drawSums() {
   const total = sums(fields);
   document.querySelectorAll('[data-sum]').forEach((el) => {
     const v = total[el.dataset.sum] ?? 0;
-    el.textContent = `${showValue('bp', v)}%`;
-    el.classList.toggle('bad', v !== BP);
-    el.title = v === BP ? '' : 'Must be 100.00%';
+    el.textContent = `${showValue('ppm', v)}%`;
+    el.classList.toggle('bad', v !== PPM);
+    el.title = v === PPM ? '' : 'Must be 100.00%';
   });
 }
 
@@ -258,7 +257,7 @@ function startSim() {
     $('#s-hit').textContent = `${num(Math.round(hitRate * n))} in ${num(n)} rounds (${pct(hitRate)})`;
     $('#s-cap').textContent = `${num(c.capHits)} in ${num(n)} rounds`;
     $('#s-max').textContent = mult(maxTotal);
-    $('#sim-note').textContent = `Done: ${num(n)} rounds under a max win of ${mult(c.cap)}.`;
+    $('#sim-note').textContent = `Done: ${num(n)} rounds under a max win of ${mult(c.cap * 100)}.`;
   };
   w.onerror = (e) => {
     w.terminate();

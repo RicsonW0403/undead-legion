@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { playRound } from '../server/engine.ts'
-import { RULES, seededDraw } from '../server/legion-rules.ts'
+import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { roundSeed, simulate } from '../server/simulate.ts'
 
 describe('simulate', () => {
@@ -32,7 +32,7 @@ describe('simulate', () => {
     let calls = 0
     simulate(RULES, 200_000, 3, [1_000_000, 100], (_i, t) => {
       calls++
-      expect(t[1]).toBe(Math.min(t[0], 100))
+      expect(t[1]).toBe(Math.min(t[0], 100 * PAY_UNIT / 100)) // a cap of 100 is in hundredths: 10,000 pay units
     })
     expect(calls).toBe(200_000)
   })
@@ -52,13 +52,14 @@ describe('simulate', () => {
     for (let i = 0; i < n; i++) {
       const r = playRound(RULES, seededDraw(roundSeed(seed, i)))
       expect(totals[i]).toBe(r.total)
-      tot.push(r.total / 100); nor.push(r.normal / 100); fea.push(r.feature / 100)
+      tot.push(r.total / PAY_UNIT); nor.push(r.normal / PAY_UNIT); fea.push(r.feature / PAY_UNIT)
     }
     const se = (xs: number[]) => {
       const m = xs.reduce((a, b) => a + b, 0) / xs.length
       return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1) / xs.length)
     }
     const c = st.byCap[0]
+    expect(c.rtp).toBeCloseTo(tot.reduce((a, b) => a + b, 0) / n, 9)
     expect(c.se).toBeCloseTo(se(tot), 9)
     expect(c.seNormal).toBeCloseTo(se(nor), 9)
     expect(c.seFeature).toBeCloseTo(se(fea), 9)

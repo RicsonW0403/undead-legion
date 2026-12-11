@@ -12,8 +12,9 @@ export function coins(cents) {
 /** A net amount with its sign: "+40", "−50", "0". */
 export const signed = (cents) => (cents > 0 ? '+' : '') + coins(cents);
 
-/** Hundredths of the bet as a multiplier, with integer math: 107 → "1.07×", 1000000 → "10,000.00×". */
-export function mult(hundredths) {
+/** Pay units (PAY_UNIT per bet) as a multiplier floored to hundredths, with integer math: 10700 → "1.07×", 100000000 → "10,000.00×". */
+export function mult(units) {
+  const hundredths = Math.trunc(units / 100);
   const abs = Math.abs(hundredths);
   const s = Math.floor(abs / 100).toLocaleString('en') + '.' + String(abs % 100).padStart(2, '0') + '×';
   return hundredths < 0 ? MINUS + s : s;

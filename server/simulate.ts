@@ -1,7 +1,7 @@
 // The Monte Carlo simulator: plays many rounds, each from its own seed, and reports return with standard errors.
 // Floats are allowed here and nowhere else in server/ (the statistics only).
 import { playRound } from './engine.ts'
-import { seededDraw, type Rules } from './legion-rules.ts'
+import { PAY_UNIT, seededDraw, type Rules } from './legion-rules.ts'
 
 export interface CapStats { cap: number; rtp: number; rtpNormal: number; rtpFeature: number; se: number; seNormal: number; seFeature: number; capHits: number } // rtp as fractions of the bet
 export interface SimStats {
@@ -47,9 +47,9 @@ export function simulate(rules: Rules, rounds: number, seed: number, caps: numbe
       const r = playRound(variants[c], seededDraw(s))
       totals[c] = r.total
       sum[c] += r.total; sumN[c] += r.normal; sumF[c] += r.feature
-      const t = r.total / 100
+      const t = r.total / PAY_UNIT
       sumSq[c] += t * t
-      const tn = r.normal / 100, tf = r.feature / 100
+      const tn = r.normal / PAY_UNIT, tf = r.feature / PAY_UNIT
       sumSqN[c] += tn * tn
       sumSqF[c] += tf * tf
       if (r.capped) hits[c]++
@@ -68,11 +68,11 @@ export function simulate(rules: Rules, rounds: number, seed: number, caps: numbe
     onRound?.(i, totals)
   }
   const se = (sq: number, total: number) => {
-    const mean = total / 100 / rounds
+    const mean = total / PAY_UNIT / rounds
     return Math.sqrt((rounds > 1 ? Math.max(0, (sq - rounds * mean * mean) / (rounds - 1)) : 0) / rounds)
   }
   const byCap = caps.map((cap, c): CapStats => ({
-    cap, rtp: sum[c] / 100 / rounds, rtpNormal: sumN[c] / 100 / rounds, rtpFeature: sumF[c] / 100 / rounds,
+    cap, rtp: sum[c] / PAY_UNIT / rounds, rtpNormal: sumN[c] / PAY_UNIT / rounds, rtpFeature: sumF[c] / PAY_UNIT / rounds,
     se: se(sumSq[c], sum[c]), seNormal: se(sumSqN[c], sumN[c]), seFeature: se(sumSqF[c], sumF[c]), capHits: hits[c],
   }))
   return { rounds, byCap, openings, featureEntries: entries, reinforcements, kills: { mean: killsSum / rounds, max: killsMax }, maxTotal, hitRate: hitRounds / rounds }

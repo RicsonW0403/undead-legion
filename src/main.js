@@ -58,19 +58,19 @@ const store = {
 const REELS = [1, 4, 1, 1, 0, 1, 5, 1, 1];
 const SAMPLES = {
   forest: {
-    world: 'normal', reels: REELS, queue: [], kills: 4, stage: 2, total: 307, featureTier: 0, banner: null,
+    world: 'normal', reels: REELS, queue: [], kills: 4, stage: 2, total: 30_700, featureTier: 0, banner: null,
     soldier: { id: 1, type: 1, level: 2, hp: 200, atk: 220, hpMult: 100, atkMult: 100 },
-    monster: { tier: 3, hp: 80, maxHp: 300, pay: 172, protected: false },
+    monster: { tier: 3, hp: 80, maxHp: 300, pay: 17_200, protected: false },
   },
   // Feature Spin tier 3: three soldiers with their multipliers, one fighting and two queued, against a tier-3 demon.
   hell: {
-    world: 'feature', reels: REELS, kills: 2, stage: 1, total: 1250, featureTier: 3, banner: null,
+    world: 'feature', reels: REELS, kills: 2, stage: 1, total: 125_000, featureTier: 3, banner: null,
     soldier: { id: 2, type: 1, level: 2, hp: 800, atk: 440, hpMult: 400, atkMult: 200 },
     queue: [
       { id: 3, type: 0, level: 1, hp: 200, atk: 300, hpMult: 200, atkMult: 600 },
       { id: 4, type: 2, level: 1, hp: 600, atk: 320, hpMult: 200, atkMult: 200 },
     ],
-    monster: { tier: 3, hp: 78, maxHp: 518, pay: 297, protected: false },
+    monster: { tier: 3, hp: 78, maxHp: 518, pay: 29_700, protected: false },
   },
 };
 
@@ -149,7 +149,7 @@ boot().catch((e) => {
 function showcase(state) {
   createUI(new Proxy({}, { get: () => () => {} }));
   const scene = createScene(document.getElementById('scene'));
-  render({ balance: 100_000_000, local: true, bet: 100, win: coins(state.total), speedText: S.speeds[0] });
+  render({ balance: 100_000_000, local: true, bet: 100, win: coins(Math.trunc(state.total / 100)), speedText: S.speeds[0] });
   scene.resize();
   scene.render(state);
   new ResizeObserver(() => { scene.resize(); scene.render(state); }).observe(document.getElementById('scene'));

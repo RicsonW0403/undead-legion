@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { RULES } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
-import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRows, stepBet, validBet } from '../src/game.js'
+import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRows, percent, stepBet, validBet } from '../src/game.js'
 // @ts-expect-error plain JS module without types
 import { forcedDraw } from '../src/local-backend.js'
 import { playRound } from '../server/engine.ts'
@@ -10,8 +10,14 @@ import { seededDraw } from '../server/legion-rules.ts'
 import { S } from '../src/strings.js'
 
 const STEPS = [100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500]
-const plain = (over = {}) => ({ id: 1, total: 43, payout: 43, refunded: false, events: [{ e: 'reels' }, { e: 'end', total: 43 }], ...over })
+const plain = (over = {}) => ({ id: 1, total: 43, payout: 43, refunded: false, events: [{ e: 'reels' }, { e: 'end', total: 4_300 }], ...over })
 const ctx = (over = {}) => ({ spin: plain(), balanceShown: 100_000, bet: 100, error: false, hidden: false, ...over })
+
+describe('percent', () => {
+  it('shows ppm with 2 to 4 decimals', () => {
+    expect([585, 87_400, 6_000, 1_085, 1_000_000].map(percent)).toEqual(['0.0585%', '8.74%', '0.60%', '0.1085%', '100.00%'])
+  })
+})
 
 describe('AUTO_COUNTS', () => {
   it('offers 10, 25, 50 and 100', () => {
@@ -76,9 +82,9 @@ describe('autoNext', () => {
     const spin = plain({ events: [{ e: 'reels' }, { e: 'enterFeature', tier: 1 }, { e: 'end', total: 0 }], total: 0, payout: 0 })
     expect(autoNext({ left: 10 }, ctx({ spin }))).toEqual({ auto: null, stop: 'feature' })
   })
-  it('stops for a big win at total ≥ 10,000 (100× the bet), not below', () => {
-    expect(autoNext({ left: 10 }, ctx({ spin: plain({ total: 10_000 }) }))).toEqual({ auto: null, stop: 'bigWin' })
-    expect(autoNext({ left: 10 }, ctx({ spin: plain({ total: 9_999 }) }))).toEqual({ auto: { left: 9 }, stop: null })
+  it('stops for a big win at total ≥ 1,000,000 (100× the bet), not below', () => {
+    expect(autoNext({ left: 10 }, ctx({ spin: plain({ total: 1_000_000 }) }))).toEqual({ auto: null, stop: 'bigWin' })
+    expect(autoNext({ left: 10 }, ctx({ spin: plain({ total: 999_999 }) }))).toEqual({ auto: { left: 9 }, stop: null })
   })
   it('stops when the balance shown is below the bet', () => {
     expect(autoNext({ left: 10 }, ctx({ balanceShown: 99, bet: 100 }))).toEqual({ auto: null, stop: 'balance' })
@@ -99,11 +105,11 @@ describe('autoNext', () => {
     expect(autoNext({ left: 5 }, ctx({ hidden: true, balanceShown: 0 }))).toEqual({ auto: null, stop: 'balance' })
   })
   it('has a fixed precedence: error, feature, bigWin, done, balance, hidden', () => {
-    const feature = plain({ total: 20_000, events: [{ e: 'enterFeature', tier: 2 }] })
+    const feature = plain({ total: 2_000_000, events: [{ e: 'enterFeature', tier: 2 }] })
     const all = { spin: feature, balanceShown: 0, bet: 100, hidden: true }
     expect(autoNext({ left: 1 }, { ...all, error: true }).stop).toBe('error')
     expect(autoNext({ left: 1 }, { ...all, error: false }).stop).toBe('feature')
-    expect(autoNext({ left: 1 }, { ...all, error: false, spin: plain({ total: 20_000 }) }).stop).toBe('bigWin')
+    expect(autoNext({ left: 1 }, { ...all, error: false, spin: plain({ total: 2_000_000 }) }).stop).toBe('bigWin')
     expect(autoNext({ left: 1 }, { ...all, error: false, spin: plain() }).stop).toBe('done')
     expect(autoNext({ left: 2 }, { ...all, error: false, spin: plain() }).stop).toBe('balance')
   })
@@ -198,9 +204,9 @@ describe('featureForce: the local-mode Feature Spin test triggers', () => {
     expect(FEATURE_TESTS).toEqual([1, 2, 3, 'chest'])
   })
   it('forces the start of each tier band, and the strongest soldier with a chest on its first kill', () => {
-    expect([1, 2, 3].map((k) => featureForce(RULES, k))).toEqual(['opening:3000', 'opening:3015', 'opening:3025'])
-    // Death Knight L3 (attack 390) is the last soldier band, starting at 3000 - 2.
-    expect(featureForce(RULES, 'chest')).toBe('opening:2998,featureChest:0')
+    expect([1, 2, 3].map((k) => featureForce(RULES, k))).toEqual(['opening:300000', 'opening:301500', 'opening:302500'])
+    // Death Knight L3 (attack 390) is the last soldier band, starting at 300,000 - 200.
+    expect(featureForce(RULES, 'chest')).toBe('opening:299800,featureChest:0')
   })
   it('every trigger makes the engine play that Feature Spin, whatever the other draws (seeds 1-300)', () => {
     for (let seed = 1; seed <= 300; seed++) {
@@ -218,10 +224,10 @@ describe('featureForce: the local-mode Feature Spin test triggers', () => {
   it('is null when the rules give that Feature Spin no chance, or for an unknown kind', () => {
     const r = structuredClone(RULES)
     r.opening.feature[1] = 0
-    r.chests.featureBp = 0
+    r.chests.featurePpm = 0
     expect(featureForce(r, 2)).toBeNull()
     expect(featureForce(r, 'chest')).toBeNull()
-    expect(featureForce(r, 1)).toBe('opening:3000')
+    expect(featureForce(r, 1)).toBe('opening:300000')
     expect(featureForce(RULES, 4)).toBeNull()
   })
 })

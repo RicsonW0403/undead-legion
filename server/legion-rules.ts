@@ -1,10 +1,12 @@
 // The Undead Legion rules shared by the server, the page and the tools: the V5.9-R2 tables as one rules
 // object, the stage multipliers, weighted picks, the rule checks and a seeded random source.
-// All units are integers (design "Units"): probabilities in bp out of 10,000, pays and multipliers in
-// hundredths of the bet, HP and attack in points, money in cents. This module imports nothing at runtime,
-// so the page can load it in a browser.
+// All units are integers (design "Units"): probabilities in ppm out of 1,000,000, pays and multipliers in
+// hundredths of the bet, round money in pay units (PAY_UNIT per bet), HP and attack in points, money in cents.
+// This module imports nothing at runtime, so the page can load it in a browser.
 
-export const BP = 10_000
+export const PPM = 1_000_000
+/** Round totals and event money are in pay units: PAY_UNIT of them make one bet. A pay of p hundredths is p × 100 units. */
+export const PAY_UNIT = 10_000
 /** Attack exchanges after which the engine gives up on a round (shipped rules use a few hundred). checkRules does not bound a round's length, so a round past this is refunded: the engine throws 'round too long' and the server returns the bet. */
 export const MAX_EXCHANGES = 100_000
 
@@ -12,21 +14,22 @@ export type Label = 'opening' | 'featureTier' | 'soldierType' | 'soldierLevel' |
   | 'protected' | 'tier' | 'config' | 'crit' | 'heal' | 'healAmount' | 'gold' | 'goldMult' | 'featureChest' | 'reel'
 /** A uniform integer in [0, n). */
 export type Draw = (n: number, label: Label) => number
-/** `weight` is in bp. */
+/** `weight` is in ppm. */
 export interface Weighted { value: number; weight: number }
-/** `tier` 1..5; `pay` in hundredths of the bet. */
+/** `tier` 1..5; `pay` in hundredths of the bet (a kill pays `pay` × 100 pay units). */
 export interface Monster { tier: number; hp: number; pay: number }
 export interface Rules {
+  schema: 2
   maxWin: number
   betSteps: number[]
-  /** soldier[type 0..2][level-1], feature[tier-1], blank; bp. */
+  /** soldier[type 0..2][level-1], feature[tier-1], blank; ppm. */
   opening: { soldier: number[][]; feature: number[]; blank: number }
   /** Index = type: 0 Footman, 1 Armoured, 2 Death Knight. */
   soldiers: { hp: number; atk: number[] }[]
   /** `perTier`: how many soldiers a Feature Spin of tier 1, 2, 3 summons; absent in old snapshots (then the tier). */
   featureSoldiers: { type: number[]; level: number[]; mults: Weighted[]; perTier?: number[] }
   featureTierFromChest: number[]
-  critBp: number
+  critPpm: number
   protectedKills: { normal: number; feature: number }
   stageLength: { normal: number; feature: number }
   /** Stages 1..5 by tiers 1..5. */
@@ -35,20 +38,21 @@ export interface Rules {
   growth: number
   /** 25 each, tier-major, in table order. */
   monsters: { normal: Monster[]; feature: Monster[] }
-  chests: { healBp: number; heal: Weighted[]; goldBp: number; gold: Weighted[]; featureBp: number }
+  chests: { healPpm: number; heal: Weighted[]; goldPpm: number; gold: Weighted[]; featurePpm: number }
 }
 
 export const RULES: Rules = {
+  schema: 2,
   maxWin: 1_000_000,
   betSteps: [100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500],
   opening: {
     soldier: [
-      [1220, 645, 48],
-      [645, 342, 25],
-      [48, 25, 2],
+      [122000, 64500, 4800],
+      [64500, 34200, 2500],
+      [4800, 2500, 200],
     ],
-    feature: [15, 10, 4],
-    blank: 6971,
+    feature: [1500, 1000, 400],
+    blank: 697100,
   },
   soldiers: [
     {
@@ -65,26 +69,26 @@ export const RULES: Rules = {
     },
   ],
   featureSoldiers: {
-    type: [6000, 3000, 1000],
-    level: [6000, 3000, 1000],
+    type: [600000, 300000, 100000],
+    level: [600000, 300000, 100000],
     mults: [
-      { value: 200, weight: 6000 },
-      { value: 400, weight: 2500 },
-      { value: 600, weight: 1000 },
-      { value: 800, weight: 500 },
+      { value: 200, weight: 600000 },
+      { value: 400, weight: 250000 },
+      { value: 600, weight: 100000 },
+      { value: 800, weight: 50000 },
     ],
     perTier: [1, 1, 1],
   },
-  featureTierFromChest: [5000, 3500, 1500],
-  critBp: 500,
+  featureTierFromChest: [500000, 350000, 150000],
+  critPpm: 50_000,
   protectedKills: { normal: 1, feature: 5 },
   stageLength: { normal: 3, feature: 5 },
   stageWeights: [
-    [2000, 2000, 2000, 2000, 2000],
-    [1887, 2453, 1887, 1887, 1886],
-    [1887, 1887, 2453, 1887, 1886],
-    [1887, 1887, 1887, 2453, 1886],
-    [1887, 1887, 1887, 1887, 2452],
+    [200000, 200000, 200000, 200000, 200000],
+    [188700, 245300, 188700, 188700, 188600],
+    [188700, 188700, 245300, 188700, 188600],
+    [188700, 188700, 188700, 245300, 188600],
+    [188700, 188700, 188700, 188700, 245200],
   ],
   growth: 130,
   monsters: {
@@ -144,23 +148,23 @@ export const RULES: Rules = {
     ],
   },
   chests: {
-    healBp: 2000,
+    healPpm: 200_000,
     heal: [
-      { value: 50, weight: 5000 },
-      { value: 80, weight: 2800 },
-      { value: 120, weight: 1200 },
-      { value: 200, weight: 700 },
-      { value: 350, weight: 300 },
+      { value: 50, weight: 500000 },
+      { value: 80, weight: 280000 },
+      { value: 120, weight: 120000 },
+      { value: 200, weight: 70000 },
+      { value: 350, weight: 30000 },
     ],
-    goldBp: 2000,
+    goldPpm: 200_000,
     gold: [
-      { value: 200, weight: 5250 },
-      { value: 300, weight: 3050 },
-      { value: 500, weight: 1450 },
-      { value: 1000, weight: 175 },
-      { value: 2000, weight: 75 },
+      { value: 200, weight: 525000 },
+      { value: 300, weight: 305000 },
+      { value: 500, weight: 145000 },
+      { value: 1000, weight: 17500 },
+      { value: 2000, weight: 7500 },
     ],
-    featureBp: 29,
+    featurePpm: 2_900,
   },
 }
 
@@ -203,9 +207,9 @@ export function stageMult(rules: Rules, stage: number): number {
   return m
 }
 
-/** The stage's tier weights in bp: its row for stages 1..5, then 2000 each. Always a fresh array. */
+/** The stage's tier weights in ppm: its row for stages 1..5, then 200,000 each. Always a fresh array. */
 export function tierWeights(rules: Rules, stage: number): number[] {
-  return stage <= 5 ? rules.stageWeights[stage - 1].slice() : [2000, 2000, 2000, 2000, 2000]
+  return stage <= 5 ? rules.stageWeights[stage - 1].slice() : [200_000, 200_000, 200_000, 200_000, 200_000]
 }
 
 /** A monster of the world's table with HP and pay scaled by the stage multiplier, rounded half up. */
@@ -261,9 +265,10 @@ export function checkRules(rules: unknown): string[] {
   const errs: string[] = []
   if (!isObj(rules)) return ['rules must be an object']
   const r = rules as Record<string, any>
-  const bpSum = (name: string, a: unknown, len: number) => {
+  if (r.schema !== 2) errs.push('schema must be 2')
+  const ppmSum = (name: string, a: unknown, len: number) => {
     if (!isIntArr(a, len) || a.some((x) => x < 0)) errs.push(`${name} must be ${len} non-negative integers`)
-    else if (a.reduce((x, y) => x + y, 0) !== BP) errs.push(`${name} must sum to ${BP}`)
+    else if (a.reduce((x, y) => x + y, 0) !== PPM) errs.push(`${name} must sum to ${PPM}`)
   }
   const weighted = (name: string, a: unknown, len: number, minValue: number, whole: boolean, maxValue: number) => {
     if (!Array.isArray(a) || a.length !== len || !a.every((e) => isObj(e) && isInt(e.value) && isInt(e.weight) && e.weight >= 0)) {
@@ -275,7 +280,7 @@ export function checkRules(rules: unknown): string[] {
       else if (e.value > maxValue) errs.push(`${name} values must be at most ${maxValue}`)
       else if (whole && e.value % 100 !== 0) errs.push(`${name} values must be multiples of 100`)
     }
-    if ((a as Weighted[]).reduce((x, e) => x + e.weight, 0) !== BP) errs.push(`${name} weights must sum to ${BP}`)
+    if ((a as Weighted[]).reduce((x, e) => x + e.weight, 0) !== PPM) errs.push(`${name} weights must sum to ${PPM}`)
   }
 
   if (!isInt(r.maxWin) || r.maxWin < 1 || r.maxWin > MAX_WIN_LIMIT) errs.push(`maxWin must be an integer from 1 to ${MAX_WIN_LIMIT}`)
@@ -298,7 +303,7 @@ export function checkRules(rules: unknown): string[] {
   } else {
     const all = [...o.soldier.flat(), ...o.feature, o.blank]
     if (all.some((x: number) => x < 0)) errs.push('opening entries must not be negative')
-    if (all.reduce((x: number, y: number) => x + y, 0) !== BP) errs.push(`opening must sum to ${BP}`)
+    if (all.reduce((x: number, y: number) => x + y, 0) !== PPM) errs.push(`opening must sum to ${PPM}`)
   }
 
   if (!Array.isArray(r.soldiers) || r.soldiers.length !== 3 || !r.soldiers.every((s: any) => isObj(s) && isInt(s.hp) && s.hp > 0 && isIntArr(s.atk, 3) && s.atk.every((a: number) => a > 0))) {
@@ -310,15 +315,15 @@ export function checkRules(rules: unknown): string[] {
   const fs = r.featureSoldiers
   if (!isObj(fs)) errs.push('featureSoldiers must be an object')
   else {
-    bpSum('featureSoldiers.type', fs.type, 3)
-    bpSum('featureSoldiers.level', fs.level, 3)
+    ppmSum('featureSoldiers.type', fs.type, 3)
+    ppmSum('featureSoldiers.level', fs.level, 3)
     weighted('featureSoldiers.mults', fs.mults, 4, 100, true, MAX_FEATURE_MULT)
     // absent in old snapshots, and then the engine summons as many as the tier; checked only when present
     if (fs.perTier !== undefined && (!isIntArr(fs.perTier, 3) || fs.perTier.some((n: number) => n < 1 || n > 10))) errs.push('featureSoldiers.perTier must be 3 integers from 1 to 10')
   }
-  bpSum('featureTierFromChest', r.featureTierFromChest, 3)
+  ppmSum('featureTierFromChest', r.featureTierFromChest, 3)
 
-  if (!isInt(r.critBp) || r.critBp < 0 || r.critBp > BP) errs.push(`critBp must be an integer from 0 to ${BP}`)
+  if (!isInt(r.critPpm) || r.critPpm < 0 || r.critPpm > PPM) errs.push(`critPpm must be an integer from 0 to ${PPM}`)
   for (const k of ['protectedKills', 'stageLength'] as const) {
     const v = r[k]
     if (!isObj(v) || !isInt(v.normal) || !isInt(v.feature)) errs.push(`${k} must hold integer normal and feature`)
@@ -327,7 +332,7 @@ export function checkRules(rules: unknown): string[] {
   }
 
   if (!Array.isArray(r.stageWeights) || r.stageWeights.length !== 5) errs.push('stageWeights must have 5 rows')
-  else r.stageWeights.forEach((row: unknown, i: number) => bpSum(`stageWeights[${i}]`, row, 5))
+  else r.stageWeights.forEach((row: unknown, i: number) => ppmSum(`stageWeights[${i}]`, row, 5))
 
   if (!isInt(r.growth) || r.growth < 100 || r.growth > MAX_GROWTH) errs.push(`growth must be an integer from 100 to ${MAX_GROWTH}`)
 
@@ -359,8 +364,8 @@ export function checkRules(rules: unknown): string[] {
   const c = r.chests
   if (!isObj(c)) errs.push('chests must be an object')
   else {
-    if (!isInt(c.healBp) || !isInt(c.goldBp) || !isInt(c.featureBp) || c.healBp < 0 || c.goldBp < 0 || c.featureBp < 0
-      || c.healBp + c.goldBp + c.featureBp > BP) errs.push(`chests healBp, goldBp and featureBp must be non-negative and sum to at most ${BP}`)
+    if (!isInt(c.healPpm) || !isInt(c.goldPpm) || !isInt(c.featurePpm) || c.healPpm < 0 || c.goldPpm < 0 || c.featurePpm < 0
+      || c.healPpm + c.goldPpm + c.featurePpm > PPM) errs.push(`chests healPpm, goldPpm and featurePpm must be non-negative and sum to at most ${PPM}`)
     weighted('chests.heal', c.heal, 5, 1, false, MAX_HEAL)
     weighted('chests.gold', c.gold, 5, 100, false, MAX_GOLD_MULT)
   }

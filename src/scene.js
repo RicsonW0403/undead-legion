@@ -3,7 +3,7 @@
 // SceneState = { world: 'normal'|'feature', reels: number[9] | null, featureReels: number[9] | null,
 //   soldier: SoldierView | null, queue: SoldierView[], monster: { tier, hp, maxHp, pay, protected } | null,
 //   kills: number, stage: number, total, featureTier: 0|1|2|3, banner: string | null, paused: [] }
-// kills and stage are the current world's; total is in hundredths of the bet. Any missing field takes its default
+// kills and stage are the current world's; total is in pay units (10,000 to the bet). Any missing field takes its default
 // (src/playback.js initialState), and anything that cannot be drawn (a symbol, soldier type or tier out of range)
 // is left out rather than thrown on.
 //
@@ -780,7 +780,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       case 'gold': {
         const c = drawChest('gold', t);
-        popup(mult(num(b.mult)), c.cx, c.y - 4 * s, t, CHEST_OPEN[1], { size: Math.round(L.font * 1.9), color: '#ffd04a', rise: 20 });
+        popup(mult(num(b.mult) * 100), c.cx, c.y - 4 * s, t, CHEST_OPEN[1], { size: Math.round(L.font * 1.9), color: '#ffd04a', rise: 20 });
         popup(S.reward(mult(num(b.extra))), c.cx, c.y + Math.round(L.font * 0.6), t, 0.5, { color: '#ffe7a0', rise: 12 });
         total = Math.round(lerp(st.total, num(b.total, st.total), span(t, 0.45, 0.8)));
         break;

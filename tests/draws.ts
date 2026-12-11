@@ -1,6 +1,7 @@
 // Test draws: forced values per label (falling back to a seeded draw), a log of every label drawn, and QUIET,
 // the rules with no chests so random heals and gold never change a test's script.
 import { RULES, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
+import type { ReelResult } from '../server/reels.ts'
 
 export function forced(plan: Partial<Record<Label, number[]>>, fallback: Draw = seededDraw(1)): Draw & { left(): Partial<Record<Label, number[]>>; log: Label[] } {
   const queues: Partial<Record<Label, number[]>> = {}
@@ -25,6 +26,13 @@ export function forced(plan: Partial<Record<Label, number[]>>, fallback: Draw = 
 }
 
 export const QUIET: Rules = structuredClone(RULES)
-QUIET.chests.healBp = 0
-QUIET.chests.goldBp = 0
-QUIET.chests.featureBp = 0
+QUIET.chests.healPpm = 0
+QUIET.chests.goldPpm = 0
+QUIET.chests.featurePpm = 0
+
+/** The first opening draw of `result`'s band under `rules`: the bands are walked soldier[type][level], feature[tier], blank. */
+export function openingDraw(rules: Rules, result: ReelResult): number {
+  const bands = [...rules.opening.soldier.flat(), ...rules.opening.feature, rules.opening.blank]
+  const index = result.kind === 'soldier' ? result.type * 3 + result.level - 1 : result.kind === 'feature' ? 9 + result.tier - 1 : 12
+  return bands.slice(0, index).reduce((a, b) => a + b, 0)
+}

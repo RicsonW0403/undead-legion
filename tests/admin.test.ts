@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { connect, type Sql } from '../server/db.ts'
-import { RULES, seededDraw, type Rules } from '../server/legion-rules.ts'
+import { PPM, RULES, seededDraw, type Rules } from '../server/legion-rules.ts'
 import { forced } from './draws.ts'
 import { startFakePlatform, type FakePlatform } from './fake-platform.ts'
 import { client, freshDatabase, startServer } from './helpers.ts'
@@ -28,7 +28,7 @@ const as = (email: string | null, role: string | null, key: string | null = KEY)
 const admin = as('admin@example.com', 'admin')
 const viewer = as('viewer@example.com', 'viewer')
 
-const withCrit = (critBp: number): Rules => ({ ...structuredClone(RULES), critBp })
+const withCrit = (critPpm: number): Rules => ({ ...structuredClone(RULES), critPpm })
 
 beforeAll(async () => {
   fake = await startFakePlatform()
@@ -36,7 +36,7 @@ beforeAll(async () => {
   sql = connect(databaseUrl)
   server = await startServer({
     databaseUrl, platformUrl: fake.url, platformKey: fake.key, adminServiceKey: KEY, sweepMs: 0, rateLimitPerMinute: 30,
-    draw: forced({ opening: [9999] }), reelDraw: seededDraw(7),
+    draw: forced({ opening: [PPM - 1] }), reelDraw: seededDraw(7),
   })
 })
 
@@ -118,10 +118,10 @@ describe('rules', () => {
   })
 
   it('save, the next spin uses it, history, stale version, restore', async () => {
-    const saved = await admin.put('/api/admin/rules', { rules: withCrit(600), version: 0, note: 'More crits' })
+    const saved = await admin.put('/api/admin/rules', { rules: withCrit(60_000), version: 0, note: 'More crits' })
     expect(saved.status).toBe(200)
     expect(saved.json.version).toBe(1)
-    expect(saved.json.rules.critBp).toBe(600)
+    expect(saved.json.rules.critPpm).toBe(60_000)
     expect(saved.json).not.toHaveProperty('expected_return')
 
     const playerId = fake.addPlayer(10_000, 'Ann')
@@ -129,19 +129,19 @@ describe('rules', () => {
     const spin = await client(server.base, session.json.token).post('/api/legion/spins', { key: 'admin-test-spin', bet: 100 })
     expect(spin.status).toBe(200)
     const [{ rules }] = await sql<{ rules: Rules }[]>`select rules from legion_spins where id = ${spin.json.spin.id}`
-    expect(rules.critBp).toBe(600)
+    expect(rules.critPpm).toBe(60_000)
 
     const stale = await admin.put('/api/admin/rules', { rules: withCrit(700), version: 0 })
     expect([stale.status, stale.json.code]).toEqual([409, 'stale_version'])
 
     const history = await viewer.get('/api/admin/rules/history')
     expect(history.json.history[0]).toMatchObject({ version: 1, note: 'More crits', saved_by: 'admin@example.com' })
-    expect(history.json.history[0].rules.critBp).toBe(600)
+    expect(history.json.history[0].rules.critPpm).toBe(60_000)
 
     const restored = await admin.post(`/api/admin/rules/history/${history.json.history[0].id}/restore`, { version: 1 })
     expect(restored.status).toBe(200)
     expect(restored.json.version).toBe(2)
-    expect(restored.json.rules.critBp).toBe(600)
+    expect(restored.json.rules.critPpm).toBe(60_000)
     expect((await admin.post('/api/admin/rules/history/999999/restore', { version: 2 })).status).toBe(404)
   })
 })

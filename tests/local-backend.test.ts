@@ -3,11 +3,11 @@
 import { expect, it } from 'vitest'
 // @ts-expect-error plain JS module without types
 import { createLocalBackend, forcedDraw, localRules } from '../src/local-backend.js'
-import { RULES } from '../server/legion-rules.ts'
+import { PPM, RULES } from '../server/legion-rules.ts'
 import { QUIET } from './draws.ts'
 
-const KEY = 'undead-legion-local-v1'
-const RULES_KEY = 'undead-legion-test-rules-v1'
+const KEY = 'undead-legion-local-v2'
+const RULES_KEY = 'undead-legion-test-rules-v2'
 const START = 100_000_000
 
 function memStorage(initial: Record<string, string> = {}) {
@@ -22,7 +22,7 @@ const noEvents = ({ events: _e, ...rest }: Record<string, unknown>) => rest
 const spinIn = (bet = 100) => ({ key: 'k-' + Math.random().toString(36).slice(2, 10), bet })
 const save = (o: object) => JSON.stringify({ v: 1, balance: START, nextId: 1, spins: [], ...o })
 /** A Footman L1 that kills the protected 43-pay monster in one hit, then dies to a tier-5 monster; no crits. */
-const FOOTMAN = 'opening:0,protected:0,tier:8000,config:0,crit:9999,crit:9999'
+const FOOTMAN = 'opening:0,protected:0,tier:800000,config:0,crit:999999,crit:999999'
 const footmanBackend = (storage = memStorage()) =>
   createLocalBackend({ storage, rules: QUIET, draw: forcedDraw(FOOTMAN, () => 0), reelDraw: () => 0 })
 
@@ -36,9 +36,9 @@ it('a Footman L1 that dies after one kill pays 43 at bet 100, settled with event
   const b = footmanBackend()
   const r = await b.spin(spinIn(100))
   expect(r.balance).toBe(START - 100 + 43)
-  expect(r.spin).toMatchObject({ bet: 100, total: 43, normal: 43, feature: 0, kills: 1, payout: 43, status: 'settled', refunded: false, seenAt: null })
+  expect(r.spin).toMatchObject({ bet: 100, total: 4_300, normal: 4_300, feature: 0, kills: 1, payout: 43, status: 'settled', refunded: false, seenAt: null })
   expect(r.spin.opening).toEqual({ kind: 'soldier', type: 0, level: 1 })
-  expect(r.spin.events.at(-1)).toMatchObject({ e: 'end', total: 43 })
+  expect(r.spin.events.at(-1)).toMatchObject({ e: 'end', total: 4_300 })
   const me = await b.me()
   expect(me.unseen).toEqual(r.spin)
   expect(me.last).toEqual(noEvents(r.spin))
@@ -84,7 +84,7 @@ it('a reload keeps last and unseen unchanged', async () => {
 })
 
 it('a blank spin settles with events and is unseen; spins() omits events', async () => {
-  const b = createLocalBackend({ storage: memStorage(), draw: (_n: number, l: string) => (l === 'opening' ? 9999 : 0), reelDraw: () => 0 })
+  const b = createLocalBackend({ storage: memStorage(), draw: (_n: number, l: string) => (l === 'opening' ? PPM - 1 : 0), reelDraw: () => 0 })
   const r = await b.spin(spinIn())
   expect(r.spin).toMatchObject({ total: 0, payout: 0, status: 'settled', kills: 0 })
   expect(r.spin.events.length).toBeGreaterThan(0)
@@ -96,7 +96,7 @@ it('a blank spin settles with events and is unseen; spins() omits events', async
 
 it('a round that is too long is refunded: payout = bet, refunded, no events, no net debit', async () => {
   const endless = structuredClone(QUIET)
-  endless.critBp = 0
+  endless.critPpm = 0
   for (const m of endless.monsters.normal) m.hp = 1_000_000_000
   for (const s of endless.soldiers) s.hp = 1e17
   const b = createLocalBackend({ storage: memStorage(), rules: endless, draw: forcedDraw('opening:0', () => 0), reelDraw: () => 0 })
@@ -128,7 +128,7 @@ it('starts fresh on a corrupted save, a wrong version or a negative balance', as
 
 it('pages the spins 20 at a time, newest first, and keeps 200 with events only on the newest 20', async () => {
   const storage = memStorage()
-  const b = createLocalBackend({ storage, draw: (_n: number, l: string) => (l === 'opening' ? 9999 : 0), reelDraw: () => 0 })
+  const b = createLocalBackend({ storage, draw: (_n: number, l: string) => (l === 'opening' ? PPM - 1 : 0), reelDraw: () => 0 })
   for (let i = 0; i < 45; i++) await b.spin(spinIn())
   const p1 = await b.spins()
   expect(p1.spins).toHaveLength(20)
@@ -144,7 +144,7 @@ it('pages the spins 20 at a time, newest first, and keeps 200 with events only o
   saved.spins = Array.from({ length: 200 }, (_, i) => ({ ...tmpl, id: i + 1, key: 'old-key-' + i, events: [] }))
   saved.nextId = 201
   storage.setItem(KEY, JSON.stringify(saved))
-  await createLocalBackend({ storage, draw: (_n: number, l: string) => (l === 'opening' ? 9999 : 0), reelDraw: () => 0 }).spin(spinIn())
+  await createLocalBackend({ storage, draw: (_n: number, l: string) => (l === 'opening' ? PPM - 1 : 0), reelDraw: () => 0 }).spin(spinIn())
   const kept = JSON.parse(storage.getItem(KEY)!).spins
   expect(kept).toHaveLength(200)
   expect(kept[0].id).toBe(2)
@@ -156,15 +156,15 @@ it('pages the spins 20 at a time, newest first, and keeps 200 with events only o
 
 it('forcedDraw consumes queued values per label, falls back otherwise, and ignores junk', () => {
   const fb = (n: number) => n - 1
-  const d = forcedDraw('opening:3025,featureChest:0,featureChest:5,bogus:1,heal:-1,heal:x,gold:1.5,crit:20000', fb)
-  expect(d(10_000, 'opening')).toBe(3025)
-  expect(d(10_000, 'opening')).toBe(9999)
-  expect(d(10_000, 'featureChest')).toBe(0)
-  expect(d(10_000, 'featureChest')).toBe(5)
-  expect(d(10_000, 'featureChest')).toBe(9999)
-  expect(d(10_000, 'heal')).toBe(9999)
-  expect(d(10_000, 'gold')).toBe(9999)
-  expect(d(10_000, 'crit')).toBe(9999) // 20000 is not below n: falls back
+  const d = forcedDraw('opening:302500,featureChest:0,featureChest:5,bogus:1,heal:-1,heal:x,gold:1.5,crit:2000000', fb)
+  expect(d(PPM, 'opening')).toBe(302500)
+  expect(d(PPM, 'opening')).toBe(PPM - 1)
+  expect(d(PPM, 'featureChest')).toBe(0)
+  expect(d(PPM, 'featureChest')).toBe(5)
+  expect(d(PPM, 'featureChest')).toBe(PPM - 1)
+  expect(d(PPM, 'heal')).toBe(PPM - 1)
+  expect(d(PPM, 'gold')).toBe(PPM - 1)
+  expect(d(PPM, 'crit')).toBe(PPM - 1) // 2,000,000 is not below n: falls back
   expect(forcedDraw('', fb)(7, 'tier')).toBe(6)
   expect(forcedDraw(null, fb)(7, 'tier')).toBe(6)
 })
@@ -172,20 +172,20 @@ it('forcedDraw consumes queued values per label, falls back otherwise, and ignor
 it('forcedDraw.queue adds values after the URL ones, and clear empties only the labels named', () => {
   const d = forcedDraw('opening:1', (n: number) => n - 1)
   d.queue('opening:2,featureChest:0,bogus:3')
-  expect(d(10_000, 'opening')).toBe(1)
+  expect(d(PPM, 'opening')).toBe(1)
   d.clear(['opening'])
-  expect(d(10_000, 'opening')).toBe(9999)
-  expect(d(10_000, 'featureChest')).toBe(0)
+  expect(d(PPM, 'opening')).toBe(PPM - 1)
+  expect(d(PPM, 'featureChest')).toBe(0)
   d.queue('heal:4')
   d.clear(['featureChest'])
-  expect(d(10_000, 'heal')).toBe(4)
+  expect(d(PPM, 'heal')).toBe(4)
 })
 
 it('localRules returns a copy of valid saved rules, else a copy of the sheet', () => {
   const edited = structuredClone(RULES)
   edited.betSteps = [100, 200]
   expect(localRules(memStorage({ [RULES_KEY]: JSON.stringify(edited) })).betSteps).toEqual([100, 200])
-  for (const bad of ['{bad', JSON.stringify({ ...RULES, critBp: -5 })]) expect(localRules(memStorage({ [RULES_KEY]: bad }))).toEqual(RULES)
+  for (const bad of ['{bad', JSON.stringify({ ...RULES, critPpm: -5 })]) expect(localRules(memStorage({ [RULES_KEY]: bad }))).toEqual(RULES)
   const r = localRules(memStorage())
   r.betSteps.push(1)
   expect(RULES.betSteps).not.toContain(1)

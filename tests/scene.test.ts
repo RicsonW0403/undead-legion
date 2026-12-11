@@ -1,7 +1,7 @@
 // The scene under Node: a fake canvas whose 2D context records calls, so render() runs without a browser. The fake
 // drawImage throws on a source that is not an object, as a real canvas does.
 import { beforeAll, describe, expect, it } from 'vitest'
-import { RULES, seededDraw } from '../server/legion-rules.ts'
+import { PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { apply, initialState } from '../src/playback.js'
@@ -9,7 +9,7 @@ import { apply, initialState } from '../src/playback.js'
 import { beatFx, createScene } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
 import { drawSprite } from '../src/sprites.js'
-import { forced } from './draws.ts'
+import { forced, openingDraw } from './draws.ts'
 
 type Call = [string, unknown[]]
 
@@ -48,8 +48,8 @@ const roundOf = (draw: ReturnType<typeof seededDraw>, seed: number) =>
 function scripts(): RoundEvent[][] {
   const out: RoundEvent[][] = []
   for (let seed = 1; seed <= 30; seed++) out.push(roundOf(seededDraw(seed), seed))
-  out.push(roundOf(forced({ opening: [3025], featureChest: [0] }, seededDraw(3)), 3))
-  out.push(roundOf(forced({ opening: [0], featureChest: [0], featureTier: [9999] }, seededDraw(5)), 5))
+  out.push(roundOf(forced({ opening: [openingDraw(RULES, { kind: 'feature', tier: 3 })], featureChest: [0] }, seededDraw(3)), 3))
+  out.push(roundOf(forced({ opening: [0], featureChest: [0], featureTier: [PPM - 1] }, seededDraw(5)), 5))
   out.push(roundOf(forced({ opening: [0], heal: [0], gold: [0], crit: [0, 0] }, seededDraw(6)), 6))
   return out
 }
@@ -134,7 +134,7 @@ describe('beatFx', () => {
   const beats: any[] = [
     { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }, { e: 'hit', dmg: 50, crit: false, monsterHp: 10 },
     { e: 'counter', dmg: 20, soldierHp: 3 }, { e: 'enterFeature', tier: 3 }, { e: 'fall', soldier: 1 },
-    { e: 'kill', pay: 10, total: 10 }, { e: 'featureChest', world: 'normal' },
+    { e: 'kill', pay: 1_000, total: 1_000 }, { e: 'featureChest', world: 'normal' },
   ]
   const ts = Array.from({ length: 41 }, (_, k) => k / 40)
 

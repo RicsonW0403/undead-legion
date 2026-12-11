@@ -5,7 +5,7 @@ import { playRound, type RoundEvent } from '../server/engine.ts'
 import { createPlayer } from '../src/player.js'
 // @ts-expect-error plain JS module without types
 import { apply, BEAT_MS, initialState, stateAt } from '../src/playback.js'
-import { forced } from './draws.ts'
+import { forced, openingDraw } from './draws.ts'
 
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
 /** The n-th seeded round (from seed 1) that opens on a soldier and has at least 8 beats. */
@@ -16,7 +16,7 @@ const fight = (n: number) => {
   }
 }
 // A Feature Spin round from the opening: tier 3, three soldiers.
-const featureRound = () => playRound(RULES, forced({ opening: [3025] }, seededDraw(3)), { record: true, reelDraw: seededDraw(4) }).events!
+const featureRound = () => playRound(RULES, forced({ opening: [openingDraw(RULES, { kind: 'feature', tier: 3 })] }, seededDraw(3)), { record: true, reelDraw: seededDraw(4) }).events!
 
 /** A player on a fake clock, a manual requestAnimationFrame and a scene that records every render. */
 function rig() {

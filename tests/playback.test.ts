@@ -3,7 +3,7 @@ import { RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { apply, BEAT_MS, beatMs, DEFAULT_BEAT_MS, initialState, resultLine, shownBalance, stateAt, timeline } from '../src/playback.js'
-import { forced } from './draws.ts'
+import { forced, openingDraw } from './draws.ts'
 
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) })
 const deepFreeze = <T>(o: T): T => { if (o && typeof o === 'object') { Object.values(o).forEach(deepFreeze); Object.freeze(o) } return o }
@@ -17,7 +17,7 @@ describe('stateAt', () => {
       expect(stateAt(ev, ev.length - 1).total).toBe(r.total)
     }
     expect(stateAt([], -1)).toEqual(initialState())
-    expect(stateAt([{ e: 'end', total: 5, normal: 5, feature: 0, capped: false }], -1)).toEqual(initialState())
+    expect(stateAt([{ e: 'end', total: 500, normal: 500, feature: 0, capped: false }], -1)).toEqual(initialState())
   })
   it('apply never mutates its input', () => {
     for (let seed = 1; seed <= 60; seed++) {
@@ -31,10 +31,10 @@ describe('worlds', () => {
   const script: RoundEvent[] = [
     { e: 'reels', world: 'normal', cells: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
     { e: 'summon', world: 'normal', soldier: sold(1, 120), queued: false },
-    { e: 'monster', world: 'normal', stage: 3, tier: 2, config: 0, hp: 50, pay: 10, protected: false },
+    { e: 'monster', world: 'normal', stage: 3, tier: 2, config: 0, hp: 50, pay: 1_000, protected: false },
     { e: 'counter', dmg: 20, soldierHp: 100 },
-    { e: 'kill', pay: 10, total: 10 },
-    { e: 'monster', world: 'normal', stage: 4, tier: 2, config: 0, hp: 50, pay: 10, protected: false },
+    { e: 'kill', pay: 1_000, total: 1_000 },
+    { e: 'monster', world: 'normal', stage: 4, tier: 2, config: 0, hp: 50, pay: 1_000, protected: false },
     { e: 'heal', amount: 5, soldierHp: 105 },
     { e: 'featureChest', world: 'normal' },
     { e: 'enterFeature', tier: 2 },
@@ -42,12 +42,12 @@ describe('worlds', () => {
     { e: 'summon', world: 'feature', soldier: sold(2), queued: false },
     { e: 'summon', world: 'feature', soldier: sold(3), queued: true },
     { e: 'summon', world: 'feature', soldier: sold(4), queued: true },
-    { e: 'monster', world: 'feature', stage: 1, tier: 1, config: 0, hp: 80, pay: 7, protected: false },
+    { e: 'monster', world: 'feature', stage: 1, tier: 1, config: 0, hp: 80, pay: 700, protected: false },
     { e: 'hit', dmg: 30, crit: false, monsterHp: 50 },
     { e: 'fall', soldier: 2 },
     { e: 'takeover', soldier: 3 },
     { e: 'exitFeature' },
-    { e: 'end', total: 99, normal: 10, feature: 89, capped: false },
+    { e: 'end', total: 9_900, normal: 1_000, feature: 8_900, capped: false },
   ]
   it('enterFeature starts a fresh world', () => {
     const s = stateAt(script, 8)
@@ -65,7 +65,7 @@ describe('worlds', () => {
     expect(s.soldier!.hp).toBe(105)
     expect([s.kills, s.stage]).toEqual([1, 4])
     expect(s.monster).toBeNull()
-    expect(stateAt(script, 18).total).toBe(99)
+    expect(stateAt(script, 18).total).toBe(9_900)
   })
   it('fall then takeover brings the first queued soldier, monster hp unchanged', () => {
     const a = stateAt(script, 14)
@@ -115,7 +115,7 @@ describe('chest round trip on real engine scripts', () => {
   })
   it('a real round that opens on Feature Spin has no normal world to return to: it stays in hell to the end', () => {
     for (const seed of [3, 4, 5, 6, 7]) {
-      const ev = playRound(RULES, forced({ opening: [3025] }, seededDraw(seed)), { record: true, reelDraw: seededDraw(seed + 1) }).events!
+      const ev = playRound(RULES, forced({ opening: [openingDraw(RULES, { kind: 'feature', tier: 3 })] }, seededDraw(seed)), { record: true, reelDraw: seededDraw(seed + 1) }).events!
       const enter = ev.findIndex((e) => e.e === 'enterFeature')
       expect(enter).toBe(1)
       expect(stateAt(ev, enter).paused).toEqual([])
@@ -153,9 +153,9 @@ describe('timeline', () => {
   it('is fast for a 2,000-kill script', () => {
     const ev: RoundEvent[] = [{ e: 'summon', world: 'normal', soldier: sold(1), queued: false }]
     for (let k = 1; k <= 2000; k++) {
-      ev.push({ e: 'monster', world: 'normal', stage: k, tier: 1, config: 0, hp: 10, pay: 1, protected: false })
+      ev.push({ e: 'monster', world: 'normal', stage: k, tier: 1, config: 0, hp: 10, pay: 100, protected: false })
       ev.push({ e: 'hit', dmg: 10, crit: false, monsterHp: 0 })
-      ev.push({ e: 'kill', pay: 1, total: k })
+      ev.push({ e: 'kill', pay: 100, total: k })
     }
     const t0 = performance.now()
     timeline(ev, 1)
@@ -174,10 +174,10 @@ describe('balance and result line', () => {
     expect(shownBalance(10_000, { payout: 43 }, true)).toBe(10_000)
   })
   it('words the result', () => {
-    expect(resultLine({ payout: 43, total: 43, refunded: false }, 100)).toEqual({ text: 'You won 0.43!', kind: 'win' })
-    expect(resultLine({ payout: 12_000, total: 12_000, refunded: false }, 100)).toEqual({ text: 'BIG WIN 120!', kind: 'big' })
-    expect(resultLine({ payout: 250, total: 250, refunded: false }, 100).text).toBe('You won 2.50!')
-    expect(resultLine({ payout: 100_000, total: 10_000, refunded: false }, 1000).text).toBe('BIG WIN 1,000!')
+    expect(resultLine({ payout: 43, total: 4_300, refunded: false }, 100)).toEqual({ text: 'You won 0.43!', kind: 'win' })
+    expect(resultLine({ payout: 12_000, total: 1_200_000, refunded: false }, 100)).toEqual({ text: 'BIG WIN 120!', kind: 'big' })
+    expect(resultLine({ payout: 250, total: 25_000, refunded: false }, 100).text).toBe('You won 2.50!')
+    expect(resultLine({ payout: 100_000, total: 1_000_000, refunded: false }, 1000).text).toBe('BIG WIN 1,000!')
     expect(resultLine({ payout: 0, total: 0, refunded: false }, 100)).toEqual({ text: 'The legion fell. No win.', kind: 'loss' })
     expect(resultLine({ payout: 100, total: 0, refunded: true, events: [] }, 100))
       .toEqual({ text: "This round couldn't be played. Your bet was returned.", kind: 'refund' })

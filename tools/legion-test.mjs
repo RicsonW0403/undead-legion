@@ -15,6 +15,8 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
 import { S } from '../src/strings.js';
+import { featureForce } from '../src/game.js';
+import { PPM, RULES } from '../server/legion-rules.ts';
 
 const base = process.argv[2] ?? 'http://localhost:5178';
 mkdirSync('shots', { recursive: true });
@@ -24,14 +26,14 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 
 const START = 100_000_000; // cents: 1,000,000 demo coins
 const BET = 100;
-const SAVE_KEY = 'undead-legion-local-v1';
+const SAVE_KEY = 'undead-legion-local-v2';
 const PORTRAIT = { width: 390, height: 844 };
 const LANDSCAPE = { width: 844, height: 390 };
 // Openings (rules.opening walked in order): 0 is Footman L1 (its first monster is always one it kills in one hit, so
-// the round wins); 3000 is Feature Spin tier 1 (after the 3000 bp of soldiers); 9999 is blank (pays nothing).
+// the round wins); Feature Spin tier 1 follows the soldier bands (featureForce); the last ppm is blank (pays nothing).
 const WIN = 'opening:0';
-const FEATURE = 'opening:3000';
-const BLANK = 'opening:9999';
+const FEATURE = featureForce(RULES, 1);
+const BLANK = `opening:${PPM - 1}`;
 
 async function open(params = '', size = PORTRAIT) {
   const ctx = await browser.newContext({ viewport: size });

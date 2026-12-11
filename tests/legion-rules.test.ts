@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  RULES, checkRules, pickWeighted, scaledMonster, seeded, seededDraw, stageMult, stageOf, tierWeights,
+  PAY_UNIT, PPM, RULES, checkRules, pickWeighted, scaledMonster, seeded, seededDraw, stageMult, stageOf, tierWeights,
   type Rules,
 } from '../server/legion-rules.ts'
 
@@ -9,20 +9,25 @@ const spec = JSON.parse(readFileSync(new URL('../spec/undead-legion-settings.jso
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
 describe('RULES', () => {
+  it('exports PPM and PAY_UNIT, and RULES carries schema 2', () => {
+    expect(PPM).toBe(1_000_000); expect(PAY_UNIT).toBe(10_000); expect(RULES.schema).toBe(2)
+    expect(RULES.opening.blank).toBe(697_100); expect(RULES.critPpm).toBe(50_000); expect(RULES.chests.featurePpm).toBe(2_900)
+  })
+
   it('matches the spec JSON', () => {
     expect(RULES).toEqual(spec.rules)
   })
 
-  it('bp tables sum to 10,000', () => {
-    expect(sum(RULES.opening.soldier.flat()) + sum(RULES.opening.feature) + RULES.opening.blank).toBe(10_000)
+  it('ppm tables sum to 1,000,000', () => {
+    expect(sum(RULES.opening.soldier.flat()) + sum(RULES.opening.feature) + RULES.opening.blank).toBe(PPM)
     expect(RULES.opening.soldier.flat().length + RULES.opening.feature.length + 1).toBe(13)
-    for (const row of RULES.stageWeights) expect(sum(row)).toBe(10_000)
-    expect(sum(RULES.featureSoldiers.type)).toBe(10_000)
-    expect(sum(RULES.featureSoldiers.level)).toBe(10_000)
-    expect(sum(RULES.featureSoldiers.mults.map((m) => m.weight))).toBe(10_000)
-    expect(sum(RULES.featureTierFromChest)).toBe(10_000)
-    expect(sum(RULES.chests.heal.map((m) => m.weight))).toBe(10_000)
-    expect(sum(RULES.chests.gold.map((m) => m.weight))).toBe(10_000)
+    for (const row of RULES.stageWeights) expect(sum(row)).toBe(PPM)
+    expect(sum(RULES.featureSoldiers.type)).toBe(PPM)
+    expect(sum(RULES.featureSoldiers.level)).toBe(PPM)
+    expect(sum(RULES.featureSoldiers.mults.map((m) => m.weight))).toBe(PPM)
+    expect(sum(RULES.featureTierFromChest)).toBe(PPM)
+    expect(sum(RULES.chests.heal.map((m) => m.weight))).toBe(PPM)
+    expect(sum(RULES.chests.gold.map((m) => m.weight))).toBe(PPM)
   })
 })
 
@@ -59,13 +64,13 @@ describe('scaledMonster', () => {
 })
 
 describe('tierWeights', () => {
-  it('reads the stage row, then 2000 each', () => {
-    expect(tierWeights(RULES, 2)).toEqual([1887, 2453, 1887, 1887, 1886])
-    expect(tierWeights(RULES, 6)).toEqual([2000, 2000, 2000, 2000, 2000])
+  it('reads the stage row, then 200,000 each', () => {
+    expect(tierWeights(RULES, 2)).toEqual([188_700, 245_300, 188_700, 188_700, 188_600])
+    expect(tierWeights(RULES, 6)).toEqual([200_000, 200_000, 200_000, 200_000, 200_000])
   })
   it('cannot be used to mutate RULES', () => {
     try { tierWeights(RULES, 2)[0] = 1 } catch { /* frozen is fine */ }
-    expect(RULES.stageWeights[1][0]).toBe(1887)
+    expect(RULES.stageWeights[1][0]).toBe(188_700)
   })
 })
 
@@ -98,8 +103,8 @@ describe('checkRules', () => {
     expect(checkRules(structuredClone(RULES) as Rules)).toEqual([])
   })
   const faults: [string, (r: any) => void][] = [
-    ['opening not summing', (r) => { r.opening.blank = 6970 }],
-    ['stage row of 4', (r) => { r.stageWeights[0] = [2500, 2500, 2500, 2500] }],
+    ['opening not summing', (r) => { r.opening.blank = 697_000 }],
+    ['stage row of 4', (r) => { r.stageWeights[0] = [250_000, 250_000, 250_000, 250_000] }],
     ['soldier attack 0', (r) => { r.soldiers[1].atk[0] = 0 }],
     ['monster pay 0', (r) => { r.monsters.feature[3].pay = 0 }],
     ['24 monsters', (r) => { r.monsters.normal.pop() }],
@@ -108,7 +113,7 @@ describe('checkRules', () => {
     ['mult 250', (r) => { r.featureSoldiers.mults[0].value = 250 }],
     ['mult below 100', (r) => { r.featureSoldiers.mults[0].value = 0 }],
     ['gold mult below 100', (r) => { r.chests.gold[0].value = 99 }],
-    ['critBp above 10000', (r) => { r.critBp = 10_001 }],
+    ['critPpm above 1,000,000', (r) => { r.critPpm = 1_000_001 }],
     ['negative protected', (r) => { r.protectedKills.feature = -1 }],
     ['stageLength 0', (r) => { r.stageLength.normal = 0 }],
     ['maxWin 0', (r) => { r.maxWin = 0 }],
@@ -119,9 +124,9 @@ describe('checkRules', () => {
     ['bet step not whole coin', (r) => { r.betSteps = [150] }],
     ['31 bet steps', (r) => { r.betSteps = Array.from({ length: 31 }, (_, i) => (i + 1) * 100) }],
     ['payout bound', (r) => { r.betSteps = [100_000_000]; r.maxWin = 10_000_000 }],
-    ['heal weights', (r) => { r.chests.heal[0].weight = 4999 }],
-    ['chest bp over 10000', (r) => { r.chests.featureBp = 7000 }],
-    ['tier from chest', (r) => { r.featureTierFromChest = [5000, 5000, 1] }],
+    ['heal weights', (r) => { r.chests.heal[0].weight = 499_900 }],
+    ['chest ppm over 1,000,000', (r) => { r.chests.featurePpm = 700_000 }],
+    ['tier from chest', (r) => { r.featureTierFromChest = [500_000, 500_000, 1] }],
     ['soldier hp over 100,000', (r) => { r.soldiers[0].hp = 100_001 }],
     ['soldier attack over 100,000', (r) => { r.soldiers[2].atk[2] = 100_001 }],
     ['feature mult over 10,000', (r) => { r.featureSoldiers.mults[3].value = 10_100 }],
@@ -159,6 +164,11 @@ describe('checkRules', () => {
       (r) => { delete r.featureSoldiers.perTier },
     ]
     for (const mutate of ok) expect(faulty(mutate)).toEqual([])
+  })
+  it('refuses rules without schema 2', () => {
+    const { schema: _, ...old } = structuredClone(RULES)
+    expect(checkRules(old)).toContain('schema must be 2')
+    expect(faulty((r) => { r.schema = 1 })).toContain('schema must be 2')
   })
   it('rejects non-objects', () => {
     for (const bad of [null, 5, 'x', [], undefined]) expect(checkRules(bad).length).toBeGreaterThan(0)

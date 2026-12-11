@@ -27,7 +27,7 @@ import postgres from 'postgres';
 import { chromium } from 'playwright';
 import { createApi } from '../server/api.ts';
 import { createApp, hubOriginOf } from '../server/app.ts';
-import { seededDraw } from '../server/legion-rules.ts';
+import { PPM, seededDraw } from '../server/legion-rules.ts';
 import { coins } from '../src/format.js';
 import { S } from '../src/strings.js';
 import { forced } from '../tests/draws.ts';
@@ -41,7 +41,7 @@ const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(`h
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The draw: Footman L1 opens, kills the protected 43-pay monster, then dies to a 520-HP one (no chests, no crit).
-const WIN43 = { opening: [0], protected: [0], heal: [9999], gold: [9999], featureChest: [9999], tier: [8000], config: [0], crit: [9999] };
+const WIN43 = { opening: [0], protected: [0], heal: [PPM - 1], gold: [PPM - 1], featureChest: [PPM - 1], tier: [800_000], config: [0], crit: [PPM - 1] };
 const BET = 100;
 const PAY = 43;
 let draw = forced(WIN43);
@@ -326,7 +326,7 @@ try {
   {
     draw = forced(WIN43);
     const n = (await msgs()).length;
-    frame = await openGame('&force=opening:9999&beat=1&speed=4&mode=server');
+    frame = await openGame(`&force=opening:${PPM - 1}&beat=1&speed=4&mode=server`);
     const hookless = await frame.evaluate(() => window.__legion === undefined);
     const speed = await text(frame, '#speed-btn');
     await frame.click('#spin-btn');

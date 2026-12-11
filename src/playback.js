@@ -1,6 +1,7 @@
 // The playback model: pure, no DOM. An event script is folded into a SceneState (the shape src/scene.js reads), each
 // event gets a duration, and the balance stays held back until the round has played.
 import { coins } from './format.js';
+import { PAY_UNIT } from '../server/legion-rules.ts';
 import { S } from './strings.js';
 
 export const BEAT_MS = { reels: 1400, summon: 700, monster: 500, hit: 380, counter: 380, kill: 550, heal: 700, gold: 800,
@@ -13,8 +14,8 @@ export function beatMs(ev) {
   const e = ev?.e;
   return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
 }
-/** Hundredths of the bet: a round that wins ≥ 100× is a big win (its own line, and it stops Auto: design decision 13). */
-export const BIG_WIN = 10_000;
+/** Pay units: a round that wins ≥ 100× the bet is a big win (its own line, and it stops Auto: design decision 13). */
+export const BIG_WIN = 100 * PAY_UNIT;
 
 /**
  * Forest, empty lane, total 0. `paused` holds the normal world while Feature Spin plays (scene.js reads it only to

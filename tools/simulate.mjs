@@ -4,7 +4,7 @@
 //   --payouts   each round's total under the first cap as a little-endian Uint32; round i alone is
 //               playRound(rules, seededDraw(roundSeed(seed, i)))
 import { readFileSync, writeFileSync } from 'node:fs';
-import { checkRules, RULES } from '../server/legion-rules.ts';
+import { checkRules, PAY_UNIT, RULES } from '../server/legion-rules.ts';
 import { DEFAULT_CAPS, simulate } from '../server/simulate.ts';
 
 const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => {
@@ -58,7 +58,7 @@ console.log(`openings        soldier ${pct(stats.openings.soldier / n, 3)} · Fe
 console.log(`Feature Spin entries per million rounds: ${perMillion(stats.featureEntries.opening + stats.featureEntries.chest)} (opening ${perMillion(stats.featureEntries.opening)}, chest ${perMillion(stats.featureEntries.chest)})`);
 console.log(`reinforcements per million rounds: ${perMillion(stats.reinforcements)}`);
 console.log(`kills per round: mean ${stats.kills.mean.toFixed(3)}, max ${stats.kills.max}`);
-console.log(`hit rate ${pct(stats.hitRate, 3)} · biggest round ${(stats.maxTotal / 100).toLocaleString('en')}x the bet`);
+console.log(`hit rate ${pct(stats.hitRate, 3)} · biggest round ${(stats.maxTotal / PAY_UNIT).toLocaleString('en')}x the bet`);
 for (const c of stats.byCap) console.log(`cap ${c.cap / 100}x: ${capLine(c.capHits)}`);
 if (payouts) {
   writeFileSync(flags.payouts, new Uint8Array(payouts.buffer));

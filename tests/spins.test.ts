@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { connect, type Sql } from '../server/db.ts'
-import { checkRules, RULES, seededDraw, type Rules } from '../server/legion-rules.ts'
+import { checkRules, PPM, RULES, seededDraw, type Rules } from '../server/legion-rules.ts'
 import { createRulesStore } from '../server/rules-store.ts'
 import { forced, QUIET } from './draws.ts'
 import { startFakePlatform, type FakePlatform } from './fake-platform.ts'
@@ -19,10 +19,10 @@ const newKey = () => `key-${Date.now().toString(36)}-${++keys}`
 
 type Plan = Parameters<typeof forced>[0]
 /** Footman L1 opens, kills the protected 43-pay monster, then dies to the 520-HP one: total 43. */
-const WIN43: Plan = { opening: [0], protected: [0], heal: [9999], gold: [9999], featureChest: [9999], tier: [8000], config: [0], crit: [9999] }
+const WIN43: Plan = { opening: [0], protected: [0], heal: [PPM - 1], gold: [PPM - 1], featureChest: [PPM - 1], tier: [800_000], config: [0], crit: [PPM - 1] }
 /** Plays the same, but the first two kills (43 each) and a third reach a cap of 100. */
 const CAP: Plan = { opening: [0], protected: [0], tier: [0, 0], config: [0, 0] }
-const BLANK: Plan = { opening: [9999] }
+const BLANK: Plan = { opening: [PPM - 1] }
 
 /** A platform, a database, an Undead Legion server and one launched player with `balance` cents. */
 async function setup(opts: { balance?: number; sweepMs?: number } = {}) {
@@ -100,8 +100,8 @@ describe('a spin', () => {
     const r = await t.spin(WIN43)
     expect(r.status).toBe(200)
     const spin = r.json.spin
-    expect(spin).toMatchObject({ total: 43, normal: 43, feature: 0, kills: 1, payout: 43, status: 'settled', capped: false })
-    expect(spin.events[spin.events.length - 1]).toEqual({ e: 'end', total: 43, normal: 43, feature: 0, capped: false })
+    expect(spin).toMatchObject({ total: 4_300, normal: 4_300, feature: 0, kills: 1, payout: 43, status: 'settled', capped: false })
+    expect(spin.events[spin.events.length - 1]).toEqual({ e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false })
     expect(spin.events.some((e: { e: string }) => e.e === 'kill')).toBe(true)
     const ref = await refOf(t.sql, spin.id)
     expect(t.fake.moves).toEqual([
@@ -126,7 +126,7 @@ describe('a spin', () => {
     const t = await setup({ balance: 10_000 })
     await saveRules(t, (r) => { r.maxWin = 100 }, QUIET)
     const r = await t.spin(CAP)
-    expect(r.json.spin).toMatchObject({ capped: true, total: 100, payout: 100, status: 'settled' })
+    expect(r.json.spin).toMatchObject({ capped: true, total: 10_000, payout: 100, status: 'settled' })
     expect(t.fake.balance(t.playerId)).toBe(10_000)
     expect(t.fake.moves.map((m) => [m.kind, m.amount])).toEqual([['debit', 100], ['credit', 100]])
   })
@@ -231,7 +231,7 @@ describe('the wallet failing', () => {
       expect(r.json.spin).toMatchObject({ status: 'debiting', opening: null, payout: 0, events: null })
       expect(t.fake.balance(t.playerId)).toBe(how === 'lost' ? 9_900 : 10_000)
       const later = await t.c.get(`/api/legion/spins/${r.json.spin.id}`)
-      expect(later.json.spin).toMatchObject({ status: 'settled', payout: 43, total: 43 })
+      expect(later.json.spin).toMatchObject({ status: 'settled', payout: 43, total: 4_300 })
       expect(later.json.spin.events.length).toBeGreaterThan(2)
       expect(t.fake.moves).toEqual([
         { kind: 'debit', txId: `bet:${await refOf(t.sql, r.json.spin.id)}`, amount: 100 },
@@ -359,7 +359,7 @@ describe('a spin held on the wallet keeps its snapshot (Review Focus 4)', () => 
         expect(got.json.spin.status).toBe('settled')
       }
       const spin = (await t.c.get(`/api/legion/spins/${id}`)).json.spin
-      expect(spin).toMatchObject({ bet: 100, total: 43, payout: 43, capped: false, status: 'settled' })
+      expect(spin).toMatchObject({ bet: 100, total: 4_300, payout: 43, capped: false, status: 'settled' })
       const ref = await refOf(t.sql, id)
       expect(t.fake.moves).toEqual([
         { kind: 'debit', txId: `bet:${ref}`, amount: 100 },
@@ -421,17 +421,17 @@ describe('the player API', () => {
 describe('a round that cannot be played is refunded', () => {
   /** Valid rules whose round never ends: a Footman of 100,000 HP with attack 1 heals 10,000 per kill of a 141-HP monster. */
   const endless = (r: Rules) => {
-    r.opening.soldier = [[10_000, 0, 0], [0, 0, 0], [0, 0, 0]]
+    r.opening.soldier = [[PPM, 0, 0], [0, 0, 0], [0, 0, 0]]
     r.opening.feature = [0, 0, 0]
     r.opening.blank = 0
     r.soldiers[0] = { hp: 100_000, atk: [1, 1, 1] }
-    r.critBp = 0
+    r.critPpm = 0
     r.growth = 100
     for (const m of [...r.monsters.normal, ...r.monsters.feature]) { m.hp = 141; m.pay = 100 }
-    r.chests.healBp = 10_000
+    r.chests.healPpm = PPM
     for (const h of r.chests.heal) h.value = 10_000
-    r.chests.goldBp = 0
-    r.chests.featureBp = 0
+    r.chests.goldPpm = 0
+    r.chests.featurePpm = 0
     r.maxWin = 10_000_000
   }
 
@@ -486,7 +486,7 @@ describe('a round that cannot be played is refunded', () => {
   it('any other engine error leaves the spin debiting, unrefunded, and logged for a retry', async () => {
     const t = await setup({ balance: 10_000 })
     // forced() throws on a value out of range: an engine error that is not 'round too long'
-    const r = await t.spin({ opening: [10_000] })
+    const r = await t.spin({ opening: [1_000_000] })
     expect(r.json.spin).toMatchObject({ status: 'debiting', refunded: false, events: null })
     expect(t.calls('credit')).toBe(0)
     expect(t.logs.some((l) => String(l[0]).includes('unexpected error'))).toBe(true)

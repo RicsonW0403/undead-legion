@@ -1,6 +1,7 @@
 // The page's game logic without the DOM: when Spin is allowed, the bet steps, whether Auto goes on after a round
 // (and why it stops), and the rows of the paytable. Shared by local and server mode.
 import { mult } from './format.js';
+import { PPM } from '../server/legion-rules.ts';
 import { BIG_WIN } from './playback.js';
 
 export const AUTO_COUNTS = [10, 25, 50, 100];
@@ -34,7 +35,7 @@ export function validBet(steps, bet) {
  * After an Auto round has played (and been marked seen): go on with one spin fewer, or stop and say why. `auto.left`
  * counts the spins still to play, the one just played included. Checked in this order:
  * error (seen failed, or the spin was refunded: its round couldn't be played), 'feature' (the round entered Feature
- * Spin), 'bigWin' (total ≥ 100× the bet), 'done' (that was the last),
+ * Spin), 'bigWin' (total ≥ 100× the bet, in pay units), 'done' (that was the last),
  * 'balance' (the balance shown is below the bet), then 'hidden': the tab is hidden, so wait. 'hidden' returns the
  * same `auto` (left kept), and the caller calls again once the tab is shown. Other fields of `auto` (the run's token)
  * are kept.
@@ -52,7 +53,6 @@ export function autoNext(auto, { spin, balanceShown, bet, error, hidden }) {
   return { auto: { ...auto, left: auto.left - 1 }, stop: null };
 }
 
-/** Basis points as a percentage with two decimals, in integer math: 1220 → "12.20%". */
 /** The local-mode test triggers in the Auto menu: a direct Feature Spin of tier 1, 2 or 3, or one from a chest. */
 export const FEATURE_TESTS = [1, 2, 3, 'chest'];
 
@@ -68,7 +68,7 @@ export function featureForce(rules, kind) {
     if (!(rules.opening.feature[kind - 1] > 0)) return null;
     return `opening:${before(soldier, 9) + before(rules.opening.feature, kind - 1)}`;
   }
-  if (kind !== 'chest' || !(rules.chests.featureBp > 0)) return null;
+  if (kind !== 'chest' || !(rules.chests.featurePpm > 0)) return null;
   let best = -1;
   soldier.forEach((w, i) => {
     const atk = (k) => rules.soldiers[Math.floor(k / 3)].atk[k % 3];
@@ -77,10 +77,14 @@ export function featureForce(rules, kind) {
   return best < 0 ? null : `opening:${before(soldier, best)},featureChest:0`;
 }
 
-export const percent = (bp) => `${Math.floor(bp / 100)}.${String(bp % 100).padStart(2, '0')}%`;
+/** Ppm as a percentage with 2 to 4 decimals (trailing zeros past 2 dropped), in integer math: 87400 → "8.74%", 585 → "0.0585%". */
+export function percent(ppm) {
+  const frac = String(ppm % 10_000).padStart(4, '0').replace(/0{1,2}$/, '');
+  return `${Math.floor(ppm / 10_000)}.${frac}%`;
+}
 
-/** A share of a weighted table as a percentage of its total weight (weights are bp out of 10,000 in the sheet). */
-const share = (weight, all) => percent(all === 10_000 ? weight : Math.round((weight * 10_000) / all));
+/** A share of a weighted table as a percentage of its total weight (weights are ppm out of 1,000,000). */
+const share = (weight, all) => percent(all === PPM ? weight : Math.round((weight * PPM) / all));
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 /**
@@ -96,7 +100,7 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  */
 export function paytableRows(rules) {
   const tiers = [1, 2, 3, 4, 5];
-  const byTier = (list) => (t) => list.filter((m) => m.tier === t).map((m) => ({ hp: m.hp, pay: mult(m.pay) }));
+  const byTier = (list) => (t) => list.filter((m) => m.tier === t).map((m) => ({ hp: m.hp, pay: mult(m.pay * 100) }));
   const weighted = (list, scale = 1) => {
     const all = sum(list.map((w) => w.weight));
     return list.map((w) => ({ value: w.value / scale, chance: share(w.weight, all) }));
@@ -108,9 +112,9 @@ export function paytableRows(rules) {
     blank: percent(rules.opening.blank),
     monsters: tiers.map((tier) => ({ tier, normal: byTier(rules.monsters.normal)(tier), feature: byTier(rules.monsters.feature)(tier) })),
     chests: {
-      heal: { chance: percent(rules.chests.healBp), values: weighted(rules.chests.heal) },
-      gold: { chance: percent(rules.chests.goldBp), values: weighted(rules.chests.gold, 100) },
-      feature: { chance: percent(rules.chests.featureBp), tiers: rules.featureTierFromChest.map((w) => share(w, tierAll)) },
+      heal: { chance: percent(rules.chests.healPpm), values: weighted(rules.chests.heal) },
+      gold: { chance: percent(rules.chests.goldPpm), values: weighted(rules.chests.gold, 100) },
+      feature: { chance: percent(rules.chests.featurePpm), tiers: rules.featureTierFromChest.map((w) => share(w, tierAll)) },
     },
     featureMults: weighted(rules.featureSoldiers.mults, 100),
     perTier: (rules.featureSoldiers.perTier ?? [1, 2, 3]).slice(),
@@ -118,9 +122,9 @@ export function paytableRows(rules) {
       min: Math.min(...rules.featureSoldiers.mults.map((m) => m.value)) / 100,
       max: Math.max(...rules.featureSoldiers.mults.map((m) => m.value)) / 100,
     },
-    crit: percent(rules.critBp),
-    maxWin: mult(rules.maxWin),
-    growth: mult(rules.growth),
+    crit: percent(rules.critPpm),
+    maxWin: mult(rules.maxWin * 100),
+    growth: mult(rules.growth * 100),
     protectedKills: { ...rules.protectedKills },
     stageLength: { ...rules.stageLength },
   };

@@ -92,7 +92,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 
 ### Tables
 
-Probabilities are in basis points out of 10,000. The full tables are in `spec/undead-legion-settings.json`, and the
+Probabilities are in ppm (out of 1,000,000); round totals and event money are in pay units (10,000 to the bet). The full tables are in `spec/undead-legion-settings.json`, and the
 Paytable panel in the game shows them for the live rules.
 
 | Opening | L1 | L2 | L3 |

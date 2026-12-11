@@ -9,20 +9,20 @@
 //   topUp()               → { balance }   +1,000 coins, only while the balance is below the smallest bet
 //
 // SpinView (as the server's): { id, bet, opening, total, normal, feature, capped, kills, payout, status, seenAt,
-// createdAt, refunded, events? }. Money is in cents, totals in hundredths of the bet, times are epoch ms. Local
+// createdAt, refunded, events? }. Money is in cents, totals in pay units (10,000 to the bet), times are epoch ms. Local
 // spins never wait on a wallet: they go straight to 'settled'. A round the engine cannot finish ('round too long')
 // is refunded as on the server: payout = bet, refunded true, events [], totals 0.
 // `unseen` is the newest spin not yet marked seen that has events (an empty array counts), for the page to replay.
 // The save keeps the last 200 spins, with events only on the newest 20. Every change is saved before the call
 // resolves. Errors carry a `code`: 'insufficient_balance' | 'bad_spin' | 'no_spin' | 'topup_refused'.
 //
-// The odds are the stand-in admin's saved rules (undead-legion-test-rules-v1) when they pass checkRules, else the sheet's.
+// The odds are the stand-in admin's saved rules (undead-legion-test-rules-v2) when they pass checkRules, else the sheet's.
 import { payoutCents, playRound } from '../server/engine.ts';
 import { checkRules, RULES } from '../server/legion-rules.ts';
 import { cryptoInt } from './random.js';
 
-const KEY = 'undead-legion-local-v1';
-export const RULES_KEY = 'undead-legion-test-rules-v1';
+const KEY = 'undead-legion-local-v2';
+export const RULES_KEY = 'undead-legion-test-rules-v2';
 const START_BALANCE = 100_000_000; // 1,000,000 coins
 const TOP_UP = 100_000; // 1,000 coins
 const KEEP = 200; // spins kept in the save
