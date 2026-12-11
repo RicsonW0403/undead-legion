@@ -324,11 +324,24 @@ export function createRounds({
     failSpin(text);
   }
 
+  /**
+   * May this spin or buy start? A buy waiting to be resent is judged by its own bet and cost, not the rules' current
+   * switch (the server answers buy_off if it was turned off), so a retry can always be settled.
+   */
+  const allowed = (buy) => {
+    if (buy == null) return spinAllowed();
+    if (st.retry?.buy !== buy) return buyAllowed(buy);
+    const price = st.rules?.buyFeature?.price?.[buy - 1];
+    return !st.ended && !st.auto && Number.isInteger(price)
+      && canSpin({ playing: playing(), balance: st.shown, bet: st.retry.bet * price, busy: st.busy });
+  };
+
   /** A spin (buy null) or a buy of that tier: the same round, request and flow. */
   async function play(buy) {
     if (st.ended) return false;
     if (st.loadFailed) return void load();
-    if (buy == null ? !spinAllowed() : !buyAllowed(buy)) return false;
+    if (buy == null && st.retry?.buy != null) buy = st.retry.buy; // a pending buy is resent whatever is pressed
+    if (!allowed(buy)) return false;
     const run = st.auto?.run ?? null;
     st.busy = true;
     line(null);
@@ -336,7 +349,7 @@ export function createRounds({
     if (st.rulesChanged) { // saved mid-round (Auto goes straight on): the bet may need to snap before it is sent
       st.busy = false;
       await syncRules();
-      if (buy == null ? !spinAllowed() : !buyAllowed(buy)) {
+      if (!allowed(buy)) {
         if (st.auto) stopAuto('balance'); // the snapped bet is more than the balance
         draw();
         return false;
@@ -400,7 +413,7 @@ export function createRounds({
     void spin();
   }
   function startAuto(n) {
-    if (st.auto || !spinAllowed()) return;
+    if (st.auto || st.retry?.buy != null || !spinAllowed()) return; // Auto never buys: the buy is resent first
     st.auto = { left: n, run: ++runs };
     void spin();
   }

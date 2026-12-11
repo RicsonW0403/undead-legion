@@ -581,6 +581,33 @@ describe('Buy Feature', () => {
     expect(b.calls.spin[1].buy).toBe(3)
   })
 
+  it('an unanswered buy keeps Auto from starting; a plain Spin press resends the buy', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    b.next.push(Object.assign(new Error('down'), { code: 'network', status: 0 }))
+    const g = fakeGame(b)
+    await g.game.load()
+    expect(await g.game.buy(1)).toBe(false)
+    expect(g.st.retry.buy).toBe(1)
+    g.game.startAuto(10)
+    await flush()
+    expect(b.calls.spin).toHaveLength(1)
+    expect(g.st.auto).toBeNull()
+    expect(await g.game.spin()).toBe(true)
+    expect(b.calls.spin[1]).toEqual({ ...b.calls.spin[0] })
+    expect(b.calls.spin[1].buy).toBe(1)
+  })
+
+  it('a pending buy is resent only when the balance covers its cost', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    b.next.push(Object.assign(new Error('down'), { code: 'network', status: 0 }))
+    const g = fakeGame(b)
+    await g.game.load()
+    await g.game.buy(1)
+    g.st.shown = 100 * price[0] - 1
+    expect(await g.game.spin()).toBe(false)
+    expect(b.calls.spin).toHaveLength(1)
+  })
+
   it('buy is refused while Auto runs, when the shown balance is below the cost, and when Buy Feature is off', async () => {
     const b = fakeBackend({ balance: 100_000, rules: rules() })
     const g = fakeGame(b)
