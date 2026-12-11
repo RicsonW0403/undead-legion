@@ -1,7 +1,7 @@
 // The scene under Node: a fake canvas whose 2D context records calls, so render() runs without a browser. The fake
 // drawImage throws on a source that is not an object, as a real canvas does.
 import { beforeAll, describe, expect, it } from 'vitest'
-import { PPM, RULES, seededDraw } from '../server/legion-rules.ts'
+import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { apply, initialState } from '../src/playback.js'
@@ -154,5 +154,49 @@ describe('beatFx', () => {
     expect(peak(beats[1], 'flashSoldier')).toBe(0)
     expect(peak(beats[2], 'flashSoldier')).toBeGreaterThan(0)
     expect(beatFx(null, 0.5, false)).toEqual({ shake: 0, flashSoldier: 0, flashMonster: 0 })
+  })
+})
+
+describe('game feel beats', () => {
+  const texts = (calls: Call[]) => calls.filter(([k]) => k === 'fillText').map(([, a]) => String(a[0]))
+  const sol = (id: number, extra: object = {}) => ({ id, type: 0, level: 1, hp: 100, atk: 10, hpMult: 100, atkMult: 100, ...extra })
+
+  it('renders kill beats with a streak, summons with ×12 boosts and a hellfire burst, and an end below its spent without throwing', () => {
+    const calls: Call[] = []
+    const sc = scene({}, 844, 300, calls)
+    const base = { ...initialState(), soldier: sol(1), streak: 3, monster: { tier: 1, hp: 0, maxHp: 10, pay: 1_000 } }
+    sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult: 125 }, 0.6)
+    expect(texts(calls)).toContain('×1.25')
+    expect(texts(calls)).toContain('Streak 3')
+    calls.length = 0
+    sc.render({ ...base, mult: 0 }, { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100 }, 0.6)
+    expect(texts(calls).some((t) => t.startsWith('×1.'))).toBe(false)
+    calls.length = 0
+    const boosted = sol(2, { hpMult: 1200, atkMult: 1000 })
+    sc.render({ ...initialState() }, { e: 'summon', world: 'normal', soldier: boosted, queued: false }, 0.9)
+    expect(texts(calls)).toEqual(expect.arrayContaining(['HP ×12', 'ATK ×10']))
+    expect(calls.some(([k]) => k === 'strokeText')).toBe(true)
+    // the feature world: every summon, queued too, rises from hellfire at any t
+    const feature = { ...initialState(), world: 'feature', featureTier: 3, soldier: sol(3), queue: [sol(4)] }
+    for (const queued of [false, true]) for (const t of [0, 0.3, 0.6, 1]) {
+      expect(() => sc.render(feature, { e: 'summon', world: 'feature', soldier: sol(5, { hpMult: 400 }), queued }, t)).not.toThrow()
+    }
+    const fire = (world: string) => {
+      const c: Call[] = []
+      const s2 = scene({}, 844, 300, c)
+      s2.render({ ...initialState(), world, featureTier: world === 'feature' ? 3 : 0 }, { e: 'summon', world, soldier: sol(6), queued: false }, 0.3)
+      return c.filter(([k]) => k === 'fillRect').length
+    }
+    expect(fire('feature')).toBeGreaterThan(fire('normal'))
+    // the end: a celebration only when total >= spent
+    const end = (total: number, spent: number) => {
+      const c: Call[] = []
+      const s3 = scene({}, 844, 300, c)
+      s3.render({ ...initialState(), total }, { e: 'end', total, normal: total, feature: 0, capped: false, spent }, 0.5)
+      return c.filter(([k]) => k === 'fillRect').length
+    }
+    expect(end(PAY_UNIT * 5, PAY_UNIT)).toBeGreaterThan(end(PAY_UNIT / 2, PAY_UNIT))
+    expect(end(PAY_UNIT, PAY_UNIT)).toBeGreaterThan(end(PAY_UNIT - 1, PAY_UNIT))
+    expect(() => sc.render({ ...initialState(), total: 10 }, { e: 'end', total: 10, normal: 10, feature: 0, capped: false }, 0.5)).not.toThrow()
   })
 })

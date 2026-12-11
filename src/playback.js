@@ -6,12 +6,15 @@ import { S } from './strings.js';
 
 export const BEAT_MS = { reels: 1400, summon: 700, monster: 500, hit: 380, counter: 380, kill: 550, heal: 700, gold: 800,
   featureChest: 900, enterFeature: 2000, fall: 700, takeover: 500, exitFeature: 1400, end: 900 };
+/** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
+const ENTER_FEATURE_MS = [2000, 2600, 3200];
 export const SPEEDS = [1, 2, 4];
 export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or a name like 'toString') still gets a beat
 
 /** A beat's length at 1×. Own keys only, so an inherited name such as 'toString' can't give NaN. */
 export function beatMs(ev) {
   const e = ev?.e;
+  if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
   return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
 }
 /** Pay units: a round that wins ≥ 100× the bet is a big win (its own line, and it stops Auto: design decision 13). */
@@ -24,7 +27,7 @@ export const BIG_WIN = 100 * PAY_UNIT;
  */
 export function initialState() {
   return { world: 'normal', reels: null, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
-    total: 0, featureTier: 0, banner: null, paused: [] };
+    streak: 0, total: 0, featureTier: 0, banner: null, paused: [] };
 }
 
 /** The next state; the input is never mutated. */
@@ -34,7 +37,7 @@ export function apply(state, ev) {
       if (state.world === 'normal' && state.paused.length === 0) return { ...state, reels: ev.cells.slice() };
       return state.world === 'feature' ? { ...state, featureReels: ev.cells.slice() } : state;
     case 'summon':
-      return ev.queued ? { ...state, queue: [...state.queue, ev.soldier] } : { ...state, soldier: ev.soldier };
+      return ev.queued ? { ...state, queue: [...state.queue, ev.soldier] } : { ...state, soldier: ev.soldier, streak: 0 };
     case 'monster':
       return { ...state, stage: ev.stage, monster: { tier: ev.tier, hp: ev.hp, maxHp: ev.hp, pay: ev.pay, protected: ev.protected } };
     case 'hit':
@@ -43,30 +46,30 @@ export function apply(state, ev) {
     case 'heal':
       return state.soldier ? { ...state, soldier: { ...state.soldier, hp: ev.soldierHp } } : state;
     case 'kill':
-      return { ...state, kills: state.kills + 1, total: ev.total, monster: null };
+      return { ...state, kills: state.kills + 1, streak: ev.streak ?? state.streak + 1, total: ev.total, monster: null };
     case 'gold':
     case 'end':
       return { ...state, total: ev.total };
     case 'enterFeature': {
       // A chest pauses the normal world (its soldier has just made a kill); a Feature Spin opening has none to pause.
       const paused = state.soldier
-        ? [...state.paused, { soldier: state.soldier, queue: state.queue, kills: state.kills, stage: state.stage }]
+        ? [...state.paused, { soldier: state.soldier, queue: state.queue, kills: state.kills, stage: state.stage, streak: state.streak }]
         : state.paused;
       return { ...state, paused,
-        world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, monster: null };
+        world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, streak: 0, monster: null };
     }
     case 'fall':
       return { ...state, soldier: null };
     case 'takeover': {
       const at = state.queue.findIndex((s) => s.id === ev.soldier);
       if (at < 0) return state;
-      return { ...state, soldier: state.queue[at], queue: state.queue.filter((_, k) => k !== at) };
+      return { ...state, soldier: state.queue[at], streak: 0, queue: state.queue.filter((_, k) => k !== at) };
     }
     case 'exitFeature': {
       if (state.paused.length === 0) return { ...state, soldier: null, monster: null };
       const p = state.paused[state.paused.length - 1];
       return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null,
-        soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage };
+        soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage, streak: p.streak ?? 0 };
     }
     default: // featureChest, and anything unknown
       return state;

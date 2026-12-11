@@ -101,6 +101,12 @@ export const summon = () => {
   [392, 523.25, 659.25].forEach((f, i) => tone(f, 0.18, { type: 'triangle', vol: 0.09, delay: i * 0.06 }));
   noise(0.35, { freq: 3000, q: 0.7, vol: 0.05, slide: 2000 });
 };
+/** A summon boosted ×10 or more: the summon chime, then a higher bell chord over it. */
+export const boostBig = () => {
+  summon();
+  [783.99, 1046.5, 1318.5, 1568].forEach((f, i) => tone(f, 0.45, { type: 'triangle', vol: 0.1, delay: 0.1 + i * 0.07 }));
+  tone(2093, 0.6, { type: 'sine', vol: 0.05, delay: 0.4 });
+};
 export const monster = () => noise(0.25, { freq: 220, q: 0.8, vol: 0.08, type: 'lowpass' });
 export function hit(crit) {
   noise(0.08, { freq: 1800, q: 1.2, vol: 0.22 });

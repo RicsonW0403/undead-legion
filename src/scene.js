@@ -2,7 +2,7 @@
 //
 // SceneState = { world: 'normal'|'feature', reels: number[9] | null, featureReels: number[9] | null,
 //   soldier: SoldierView | null, queue: SoldierView[], monster: { tier, hp, maxHp, pay, protected } | null,
-//   kills: number, stage: number, total, featureTier: 0|1|2|3, banner: string | null, paused: [] }
+//   kills: number, stage: number, streak: number, total, featureTier: 0|1|2|3, banner: string | null, paused: [] }
 // kills and stage are the current world's; total is in pay units (10,000 to the bet). Any missing field takes its default
 // (src/playback.js initialState), and anything that cannot be drawn (a symbol, soldier type or tier out of range)
 // is left out rather than thrown on.
@@ -248,6 +248,7 @@ const RETURN = [0.5, 0.85]; // the attacker walks back
 const REEL_STOP = [0.5, 0.67, 0.84]; // the reel columns stop, left to right
 const CHEST_OPEN = [0.28, 0.38];
 const BURN = [0.05, 0.8]; // the forest burns into hell, bottom to top (the fire line is mid-screen at 0.5)
+const BIG_BOOST = 1000; // a summon boost of ×10 or more (in hundredths) gets the purple-gold reveal
 const GLOW = ['#f0dca0', '#86b8ff', '#5cf2ff']; // summon glow by soldier type
 const CHEST_GLOW = { heal: '#6cf07a', gold: '#ffd04a', feature: '#c47aff' };
 const CHEST = 16;
@@ -293,6 +294,7 @@ function normalize(raw) {
     monster: isObj(s.monster) ? s.monster : null,
     kills: num(s.kills),
     stage: num(s.stage, 1),
+    streak: num(s.streak),
     total: num(s.total),
     featureTier: num(s.featureTier),
     banner: typeof s.banner === 'string' ? s.banner : null,
@@ -341,13 +343,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const snap = v => Math.round(v / L.s) * L.s; // whole art pixels
 
   // ----- text: integer device pixels, a dark outline under light letters -----
-  function text(str, x, y, { size = L.font, color = '#efe6d2', align = 'left', weight = 800 } = {}) {
+  function text(str, x, y, { size = L.font, color = '#efe6d2', align = 'left', weight = 800, stroke = 'rgba(6, 4, 10, .9)' } = {}) {
     ctx.font = `${weight} ${size}px ${FONT}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.lineWidth = Math.max(2, Math.round(size / 4));
-    ctx.strokeStyle = 'rgba(6, 4, 10, .9)';
+    ctx.strokeStyle = stroke;
     ctx.strokeText(str, Math.round(x), Math.round(y));
     ctx.fillStyle = color;
     ctx.fillText(str, Math.round(x), Math.round(y));
@@ -363,14 +365,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.fill();
   }
   /** A number or word floating up from (x, y) over part [a, 1] of the beat, fading at the end. */
-  function popup(str, x, y, t, a, { size = Math.round(L.font * 1.3), color = '#ffffff', rise = 14, weight = 900 } = {}) {
+  function popup(str, x, y, t, a, { size = Math.round(L.font * 1.3), color = '#ffffff', rise = 14, weight = 900, stroke } = {}) {
     if (t < a) return;
     const k = span(t, a, 1);
     const half = textWidth(str, size, weight) / 2 + L.pad;
     const cx = clamp(x, half, Math.max(half, L.W - half)); // kept inside the canvas
     const floor = L.laneTop + L.hudH + Math.round(size * 0.6); // never over the HUD row
     faded(span(t, a, a + 0.06) * (1 - span(t, 0.8, 1)), () => {
-      text(str, cx, Math.max(floor, y - snap(easeOut(k) * rise * L.s)), { size, color, align: 'center', weight });
+      text(str, cx, Math.max(floor, y - snap(easeOut(k) * rise * L.s)), { size, color, align: 'center', weight, stroke });
     });
   }
 
@@ -671,16 +673,19 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       const rise = easeOut(span(t, 0.05, 0.6));
       const color = pick(GLOW, b.soldier.type) ?? GLOW[0];
       const glowK = Math.sin(Math.PI * span(t, 0, 0.95));
+      const hellSummon = (b.world ?? st.world) === 'feature'; // Feature Spin soldiers rise from hellfire
       if (b.queued) {
         const slot = st.queue.length;
         if (slot < QUEUE_SHOWN) {
           const at = queueAt(slot);
+          if (hellSummon) hellfire(at, t);
           glow(at, color, glowK * 0.8, t);
           drawSoldier(b.soldier, at, { alpha: 0.7, labels: 0, rise });
           multPopups(b.soldier, at.x + (FIGHTER * s) / 2, at.y + top(soldierName(b.soldier)) * s - Math.round(L.font * 0.9), t, color);
         }
         if (sol) drawSoldier(sol, first);
       } else {
+        if (hellSummon) hellfire(first, t);
         glow(first, color, glowK, t);
         drawSoldier(b.soldier, first, { rise, labels: span(t, 0.6, 0.75) });
         multPopups(b.soldier, first.x + FIGHTER * s + 4 * s, first.y + 10 * s, t, color, 'left');
@@ -771,6 +776,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       case 'kill':
         popup(S.reward(mult(num(b.pay))), overMonster.x, overMonster.y, t, 0.1, { size: Math.round(L.font * 1.5), color: '#ffd04a', rise: 18 });
+        if (num(b.mult, 100) > 100) {
+          popup(S.streakMult(+(num(b.mult) / 100).toFixed(2)), overMonster.x, overMonster.y - Math.round(L.font * 1.7), t, 0.15,
+            { size: Math.round(L.font * 1.25), color: '#ff9a3a', rise: 18 });
+        }
         total = Math.round(lerp(st.total, num(b.total, st.total), span(t, 0.2, 0.7)));
         break;
       case 'heal': {
@@ -798,17 +807,57 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /** A Feature Spin soldier's multipliers ("HP ×4", "ATK ×2"), when it has any, popping up during its summon. */
   function multPopups(sol, x, y, t, color, align = 'center') {
     const parts = [];
-    if (num(sol.hpMult, 100) > 100) parts.push(S.hpMult(num(sol.hpMult) / 100));
-    if (num(sol.atkMult, 100) > 100) parts.push(S.atkMult(num(sol.atkMult) / 100));
+    // A boost of ×10 or more is purple-gold and 1.3× larger.
+    const add = (str, m) => parts.push({ str, big: m >= BIG_BOOST });
+    if (num(sol.hpMult, 100) > 100) add(S.hpMult(num(sol.hpMult) / 100), num(sol.hpMult));
+    if (num(sol.atkMult, 100) > 100) add(S.atkMult(num(sol.atkMult) / 100), num(sol.atkMult));
     if (!parts.length || t < 0.5) return;
     const size = Math.round(L.font * 1.05);
-    const w = Math.max(...parts.map(p => textWidth(p, size, 900)));
+    const sizeOf = p => (p.big ? Math.round(size * 1.3) : size);
+    const w = Math.max(...parts.map(p => textWidth(p.str, sizeOf(p), 900)));
     // Kept inside the canvas.
     const cx = align === 'center' ? clamp(x, w / 2 + L.pad, Math.max(w / 2 + L.pad, L.W - w / 2 - L.pad)) : Math.min(x, L.W - w - L.pad);
-    const line = Math.round(size * 1.25);
+    const line = Math.round(size * (parts.some(p => p.big) ? 1.6 : 1.25));
     faded(span(t, 0.5, 0.6), () => {
-      parts.forEach((p, k) => text(p, cx, y + k * line - (align === 'center' ? (parts.length - 1) * line : 0), { size, color, align, weight: 900 }));
+      parts.forEach((p, k) => text(p.str, cx, y + k * line - (align === 'center' ? (parts.length - 1) * line : 0),
+        p.big ? { size: sizeOf(p), color: '#ffd04a', stroke: '#7a2cd0', align, weight: 900 } : { size, color, align, weight: 900 }));
     });
+  }
+
+  /** A burst of hellfire at a soldier's spot while it rises: a few flame columns that climb, flare and die down. */
+  function hellfire(at, t) {
+    const k = Math.sin(Math.PI * span(t, 0, 0.9));
+    if (k <= 0) return;
+    const s = L.s;
+    const feet = at.y + FIGHTER * s;
+    const cx = at.x + (FIGHTER * s) / 2;
+    const reach = (14 + 20 * easeOut(span(t, 0, 0.6))) * s;
+    ctx.save();
+    for (let i = 0; i < 9; i++) {
+      const w = (3 + Math.floor(hash(i * 7 + 3) * 3)) * s;
+      const h = Math.round(reach * (0.45 + 0.55 * hash(i * 7 + 4 + Math.floor(t * 8)))); // the tongues flicker
+      ctx.globalAlpha = 0.85 * k;
+      ctx.fillStyle = i % 3 === 0 ? '#ffc040' : i % 3 === 1 ? '#ff7a1a' : '#e0301a';
+      ctx.fillRect(Math.round(cx + (i - 4) * 4 * s - w / 2), feet - h, w, h);
+    }
+    ctx.globalAlpha = 0.6 * k;
+    ctx.fillStyle = '#ff5a1a';
+    ctx.fillRect(Math.round(cx - 18 * s), feet - 2 * s, 36 * s, 3 * s);
+    ctx.restore();
+  }
+
+  /** The end banner's celebration, only for a round that won back its cost: gold glints rising from the banner. */
+  function celebrate(k) {
+    const cy = Math.round(L.laneTop + (L.py - L.laneTop) * 0.45);
+    ctx.save();
+    ctx.fillStyle = '#ffe7a0';
+    for (let i = 0; i < 14; i++) {
+      const x = Math.round(L.laneX + hash(i * 3 + 31) * L.laneW);
+      const rise = ((hash(i * 3 + 32) * 0.5 + k * 0.9) % 1) * L.font * 3;
+      ctx.globalAlpha = 0.9 * (1 - rise / (L.font * 3));
+      ctx.fillRect(x, Math.round(cy - L.font * 0.5 - rise), L.s, L.s * 2);
+    }
+    ctx.restore();
   }
 
   function drawHud(st, total) {
@@ -822,6 +871,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const stage = S.stage(st.stage);
     pill(left, y, textWidth(stage, size) + 2 * padX, h);
     text(stage, left + padX, y + h / 2 + 1, { size });
+    // The current soldier's kill streak, under the stage label.
+    if (st.streak >= 2) {
+      const str = S.streak(st.streak);
+      const y2 = y + h + Math.round(size * 0.25);
+      pill(left, y2, textWidth(str, size) + 2 * padX, h);
+      text(str, left + padX, y2 + h / 2 + 1, { size, color: '#ff9a3a' });
+    }
     // The round's total so far, on the right.
     const big = Math.round(size * 1.25);
     const shown = mult(total);
@@ -951,7 +1007,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const hud = back && k >= 0.4
       ? { ...st, world: 'normal', featureTier: 0, stage: num(st.paused[st.paused.length - 1].stage, 1) }
       : st;
-    drawHud(hud, total);
+    // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
+    const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
+    drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, total);
 
     if (e === 'enterFeature' && k >= 0.62) {
       const tier = pick([1, 2, 3], num(b.tier) - 1);
@@ -961,7 +1019,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (e === 'end') {
       const sum = num(b.total, st.total);
       const str = b.capped ? S.maxWin(mult(sum)) : sum > 0 ? S.totalBanner(mult(sum)) : S.noWin;
-      faded(span(k, 0, 0.2), () => drawBanner(str, { scale: 1.8 }));
+      // Below its cost the round gets the total, but no celebration (and a quieter colour).
+      const won = sum > 0 && sum >= num(b.spent, 0);
+      faded(span(k, 0, 0.2), () => drawBanner(str, won ? { scale: 1.8 } : { scale: 1.8, color: '#b8b0a0', edge: 'rgba(160, 150, 140, .4)' }));
+      if (won && !reduced()) celebrate(k);
     }
     if (st.banner) drawBanner(st.banner);
     ctx.restore();

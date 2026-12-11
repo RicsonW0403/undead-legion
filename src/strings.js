@@ -18,6 +18,8 @@ export const S = {
   soldiers: ['Footman', 'Armoured', 'Death Knight'],
   feature: 'Feature Spin',
   stage: (n) => `Stage ${n}`,
+  streak: (n) => `Streak ${n}`,
+  streakMult: (x) => `×${x}`,
   sceneLabel: 'The reels and the battle lane',
 };
 Object.assign(S, {

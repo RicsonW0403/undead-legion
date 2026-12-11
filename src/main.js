@@ -237,7 +237,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     if (late || !ev) return;
     const sec = beatMs(ev) / 1000 / player.speed;
     const play = {
-      reels: () => sfx.reels(sec), summon: sfx.summon, monster: sfx.monster, hit: () => sfx.hit(!!ev.crit),
+      reels: () => sfx.reels(sec), summon: () => ((ev.soldier?.hpMult ?? 0) >= 1000 || (ev.soldier?.atkMult ?? 0) >= 1000 ? sfx.boostBig() : sfx.summon()), monster: sfx.monster, hit: () => sfx.hit(!!ev.crit),
       counter: sfx.counter, kill: sfx.kill, heal: () => sfx.chest('heal'), gold: () => sfx.chest('gold'),
       featureChest: () => sfx.chest('feature'), enterFeature: () => sfx.rumble(sec), fall: sfx.fall,
     };
