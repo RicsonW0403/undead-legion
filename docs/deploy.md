@@ -161,9 +161,15 @@ jq '{ rules: (.rules | .critPpm = 40000), version, note: "Crit 4.00%" }' \
   live.json > put.json
 curl -s -X PUT "${H[@]}" -H 'content-type: application/json' --data @put.json "$BASE/api/admin/rules"
 
-# Or switch Buy Feature off (BUY disappears from the page and a buy is refused with 400 buy_off)
+# Or switch Buy Feature off. First fetch live.json again (step 1): the PUT above moved the version, and a stale
+# version is refused. A buy is then refused with 400 buy_off. BUY goes from a page on its next reload, or when it
+# meets a refused buy (buy_off, or price_changed after a price edit: the page refetches the rules and says so); an
+# already open page shows BUY until then. A buy whose price the page showed is refused 400 price_changed when the
+# prices were edited since (nothing is debited), and the player buys again at the new price.
+curl -s "${H[@]}" "$BASE/api/admin/rules" > live.json
 jq '{ rules: (.rules | .buyFeature.enabled = false), version, note: "Buy Feature off" }' \
   live.json > put.json
+curl -s -X PUT "${H[@]}" -H 'content-type: application/json' --data @put.json "$BASE/api/admin/rules"
 ```
 
 The reply is the saved rules with the new `version`. Bad rules are `400 bad_rules` with a `problems` list, and

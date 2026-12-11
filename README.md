@@ -79,8 +79,10 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   tier 1, 2 or 3 for **95×, 248× or 513×** the bet. A buy skips the opening draw and plays like a spin (the debit is
   `bet × price`, the win is paid against that cost); Auto never buys. A tier's button is disabled when the balance
   can't cover it. A buy usually wins back less than it cost (a tier returns about 94.8% of its price on average).
-  `buyFeature.enabled` switches it off (markets that don't allow it): BUY is then hidden and the server answers
-  400 `buy_off`. Request: `POST /api/legion/spins { key, bet, buy? }` with `buy` 1, 2 or 3.
+  `buyFeature.enabled` switches it off (markets that don't allow it): the server answers a buy 400 `buy_off`, and
+  BUY is hidden once the page has the new rules (local mode: at once; server mode: after a reload, or when it meets
+  a refused buy, which refetches them). Request: `POST /api/legion/spins { key, bet, buy?, price? }` with `buy` 1, 2
+  or 3 and `price` the × the bet the page showed; another price is refused 400 `price_changed` (nothing debited).
 - **The cap.** A round pays at most 10,000.00× the bet. The payment that reaches the cap is cut to fit and ends the
   round at once.
 - **Money.** Bets are whole coins: 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25. The win is `floor(bet × total / 10,000)` cents,
@@ -180,7 +182,7 @@ Errors are `{ error, code? }` with the HTTP status. Player routes need `x-sessio
 | `GET /api/status` | `{ platform, hub? }`; 503 while the database can't be reached (the health check) |
 | `POST /api/session { launch }` | redeems game-hub's launch token → a game session token, the player and the balance |
 | `GET /api/legion/me` | player, balance, live rules, spins still waiting, the last spin, the newest unseen round with its events |
-| `POST /api/legion/spins { key, bet, buy? }` | debit the bet (a buy: `bet × price`), play the round and return it with its events. `bet` must be one of the live bet steps and `buy` 1, 2 or 3 (else 400 `bad_spin`; 400 `buy_off` when Buy Feature is off); a repeated `key` returns the original spin; 429 `too_many_open` after 5 spins waiting on the wallet |
+| `POST /api/legion/spins { key, bet, buy?, price? }` | debit the bet (a buy: `bet × price`), play the round and return it with its events. `bet` must be one of the live bet steps and `buy` 1, 2 or 3 (else 400 `bad_spin`; 400 `buy_off` when Buy Feature is off); a buy also sends `price` (the × the bet it showed), which must equal the live `buyFeature.price[buy - 1]` (else 400 `price_changed`, nothing made or debited); a repeated `key` returns the original spin before any of these checks; 429 `too_many_open` after 5 spins waiting on the wallet |
 | `GET /api/legion/spins/:id` | one spin and the balance (poll it while `debiting` or `paying`) |
 | `POST /api/legion/spins/:id/seen` | marks the round as shown once, so a reload doesn't replay it |
 | `GET /api/legion/spins?before=` | the player's history, newest first, 20 a page, without events |
