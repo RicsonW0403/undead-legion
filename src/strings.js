@@ -87,6 +87,8 @@ Object.assign(S, {
   buyPrice: (p) => `${p}×`,
   buyCost: (c) => `${c} coins`,
   buyOff: "Buy Feature isn't available right now.",
+  priceChanged: 'The Buy Feature price changed. Check the new price and buy again.',
+  buyPending: (t) => `Press Spin to resend your Buy (Feature Spin T${t}).`,
   wonBack: (c) => `Won back ${c}`,
   buyOpening: (t) => `Buy · Feature Spin T${t}`,
   spinFailed: 'The spin failed. Try again.',

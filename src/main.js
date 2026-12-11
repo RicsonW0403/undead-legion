@@ -217,7 +217,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       showTopUp: local && !!backend.topUp && !!st.rules && st.shown != null && st.shown < Math.min(...all) && game.idle(),
       topUpBusy: st.topUpBusy,
       // BUY: while the rules offer it and no round plays or is watched; pressable when a spin could start
-      buy: { shown: st.rules?.buyFeature?.enabled === true && game.idle() && st.round?.kind !== 'watch', enabled: spinOk },
+      buy: { shown: st.rules?.buyFeature?.enabled === true && game.idle() && st.round?.kind !== 'watch', enabled: spinOk && !st.retry },
       muted: sfx.isMuted(),
       // ⌂: server mode only; in the hub's iframe it asks the hub to close the game, else it links to the games site
       home: !local && !!hubUrl,
@@ -295,8 +295,9 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     history,
     buy() {
       const r = st.rules;
-      if (!r?.buyFeature?.enabled || !spinAllowed() || st.auto) return;
-      openBuy({ prices: r.buyFeature.price, bet: st.bet, balance: st.shown, perTier: r.featureSoldiers.perTier }, (t) => { sfx.click(); void game.buy(t); });
+      if (!r?.buyFeature?.enabled || !spinAllowed() || st.auto || st.retry) return;
+      // the row passes the price it showed: if the rules change while the dialog is open, the buy says so instead
+      openBuy({ prices: r.buyFeature.price, bet: st.bet, balance: st.shown, perTier: r.featureSoldiers.perTier }, (t, price) => { sfx.click(); void game.buy(t, price); });
     },
     mute: () => { if (sfx.toggleMute()) sfx.hush(); draw(); },
     // ⌂ in the hub's iframe asks the hub to close the game; opened directly it is a plain link to the games site

@@ -1,4 +1,4 @@
-// Spins and Buy Feature buys, through the platform wallet. POST /api/legion/spins { key, bet, buy? }:
+// Spins and Buy Feature buys, through the platform wallet. POST /api/legion/spins { key, bet, buy?, price? }:
 //
 //   1. Insert the spin as `debiting`, with a snapshot of the rules it is played under (the full Rules plus
 //      revisionId).
@@ -6,6 +6,9 @@
 //      draw) costs bet × the tier's buyFeature price, from that snapshot. The cost is stored on the row at insert, so
 //      every retry and a refund use the same amount whatever the prices become. A buy while buyFeature.enabled is
 //      false is refused 400 buy_off (nothing inserted); a buy other than 1, 2, 3 or null is bad_spin.
+//      A buy also carries `price`, the integer × the bet the player was shown for that tier: it must equal the live
+//      rules' price[buy − 1], else 400 price_changed (nothing inserted, nothing debited), so the debit is never a
+//      price the player didn't see. A missing price is price_changed too.
 //   2. Debit the cost, tx_id "bet:<tx_ref>". Refused for balance (insufficient_balance) → `void`.
 //      Anything else (unreachable, a lost reply, any other refusal) → stays `debiting`, logged, retried.
 //   3. Only after a confirmed debit, in one transaction with the spin row locked and still `debiting`: play the
@@ -32,7 +35,7 @@
 // so two processes (a deploy overlap) can't move a spin twice either.
 //
 // `key` is the page's id for one Spin press: unique per player, so a retried request gets the original spin back
-// instead of playing a second one. At most MAX_OPEN spins per player may wait on the wallet.
+// instead of playing a second one, before any other check (bet, buy, price or the rules now). At most MAX_OPEN spins per player may wait on the wallet.
 
 import { payoutCents, playRound, type RoundEvent } from './engine.ts'
 import type { Sql } from './db.ts'
@@ -58,7 +61,7 @@ export interface SpinView {
   cost: number
   /** The reels of the opening; null until played (debiting, void). */
   opening: ReelResult | null
-  /** Hundredths of the bet. */
+  /** Pay units: PAY_UNIT to the bet (a total of 1 × the bet is PAY_UNIT). */
   total: number
   normal: number
   feature: number
@@ -255,6 +258,10 @@ export function createSpins(o: {
       const live = await o.rules.live()
       if (!live.rules.betSteps.includes(bet)) throw badSpin("That bet isn't offered any more")
       if (buy !== null && !live.rules.buyFeature.enabled) throw new HttpError(400, "Buy Feature isn't available", 'buy_off')
+      // the price the player was shown must still be the live one (a missing or different price is refused)
+      if (buy !== null && input.price !== live.rules.buyFeature.price[buy - 1]) {
+        throw new HttpError(400, 'The Buy Feature price changed', 'price_changed')
+      }
       // what the debit takes, fixed here from the rules the spin is made under (and kept for every retry and a refund)
       const cost = buy === null ? bet : bet * live.rules.buyFeature.price[buy - 1]
       const snapshot: Snapshot = { ...structuredClone(live.rules), revisionId: live.revisionId }

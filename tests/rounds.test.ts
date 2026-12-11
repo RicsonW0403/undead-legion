@@ -8,7 +8,7 @@ import { S } from '../src/strings.js'
 import { coins } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { initialState } from '../src/playback.js'
-import { RULES } from '../server/legion-rules.ts'
+import { PAY_UNIT, RULES } from '../server/legion-rules.ts'
 import { deferred, fakeBackend, fakeGame, flush, played } from './fake-game.ts'
 
 describe('Auto runs', () => {
@@ -553,14 +553,14 @@ describe('Buy Feature', () => {
   const price = RULES.buyFeature.price
   const rules = (enabled = true) => ({ betSteps: [100, 200, 300], buyFeature: { enabled, price } })
 
-  it('buy(2) sends { key, bet, buy: 2 }, shows balance − cost while it plays, and settles to balance − cost + payout', async () => {
+  it('buy(2) sends { key, bet, buy: 2, price }, shows balance − cost while it plays, and settles to balance − cost + payout', async () => {
     const b = fakeBackend({ balance: 100_000, rules: rules() })
     const cost = 100 * price[1]
     b.next.push({ spin: played(7, { bet: 100, buy: 2, cost, payout: 4_000 }), balance: 100_000 - cost + 4_000 })
     const g = fakeGame(b)
     await g.game.load()
     expect(await g.game.buy(2)).toBe(true)
-    expect(b.calls.spin).toEqual([{ key: 'key00000001', bet: 100, buy: 2 }])
+    expect(b.calls.spin).toEqual([{ key: 'key00000001', bet: 100, buy: 2, price: price[1] }])
     expect(g.st.shown).toBe(100_000 - cost)
     g.player.finish()
     await flush()
@@ -649,5 +649,96 @@ describe('Buy Feature', () => {
     expect(g.lines.at(-1)).toBe(S.buyOff)
     expect(g.player.plays).toBe(0)
     expect(g.st.busy).toBe(false)
+  })
+
+  it('a buy that wins 100x the bet but less than its cost is "Won back": no jingle, no big win', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    const cost = 100 * price[2]
+    b.next.push({ spin: played(9, { bet: 100, buy: 3, cost, payout: 20_000, total: 200 * PAY_UNIT }), balance: 100_000 - cost + 20_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    expect(await g.game.buy(3)).toBe(true)
+    g.player.finish()
+    await flush()
+    await flush()
+    expect(g.lines.at(-1)).toBe(S.wonBack(coins(20_000)))
+    expect(g.jingles.n).toBe(0)
+  })
+
+  it('Buy Feature switched off while the dialog was open: the buy says so, with no request', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    const g = fakeGame(b)
+    await g.game.load()
+    b.rules = rules(false) // another tab saved the rules while the dialog showed
+    g.game.rulesChanged()
+    await flush()
+    expect(await g.game.buy(1, price[0])).toBe(false)
+    expect(g.lines.at(-1)).toBe(S.buyOff)
+    expect(b.calls.spin).toHaveLength(0)
+  })
+
+  it('the price changed while the dialog was open: nothing is bought, the line says the price changed; the new price buys', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    const g = fakeGame(b)
+    await g.game.load()
+    b.rules = { betSteps: [100, 200, 300], buyFeature: { enabled: true, price: [price[0] + 5, price[1], price[2]] } }
+    g.game.rulesChanged()
+    await flush()
+    expect(await g.game.buy(1, price[0])).toBe(false)
+    expect(g.lines.at(-1)).toBe(S.priceChanged)
+    expect(b.calls.spin).toHaveLength(0)
+    expect(await g.game.buy(1, price[0] + 5)).toBe(true)
+    expect(b.calls.spin[0]).toMatchObject({ buy: 1, price: price[0] + 5 })
+  })
+
+  it('a buy the balance cannot cover says "Not enough coins", with no request', async () => {
+    const poor = fakeBackend({ balance: 100 * price[0] - 1, rules: rules() })
+    const p = fakeGame(poor)
+    await p.game.load()
+    expect(await p.game.buy(1, price[0])).toBe(false)
+    expect(p.lines.at(-1)).toBe(S.notEnough)
+    expect(poor.calls.spin).toHaveLength(0)
+  })
+
+  it('a price_changed reply shows S.priceChanged, refetches me() and plays nothing', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    const g = fakeGame(b)
+    await g.game.load()
+    b.rules = { betSteps: [100, 200, 300], buyFeature: { enabled: true, price: [1, 2, 3] } }
+    b.next.push(Object.assign(new Error('The Buy Feature price changed'), { code: 'price_changed', status: 400 }))
+    expect(await g.game.buy(1)).toBe(false) // the page's rules still had the old price: the server decided
+    await flush()
+    expect(b.calls.spin[0]).toMatchObject({ buy: 1, price: price[0] })
+    expect(b.calls.me).toBe(2)
+    expect(g.st.rules.buyFeature.price).toEqual([1, 2, 3])
+    expect(g.lines.at(-1)).toBe(S.priceChanged)
+    expect(g.st.retry).toBeNull()
+    expect(g.player.plays).toBe(0)
+    expect(g.st.busy).toBe(false)
+  })
+
+  it('an unanswered buy is resent with its price and the failure line notes the pending buy', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    b.next.push(Object.assign(new Error('down'), { code: 'network', status: 0 }))
+    const g = fakeGame(b)
+    await g.game.load()
+    expect(await g.game.buy(2, price[1])).toBe(false)
+    expect(g.lines.at(-1)).toBe(S.spinFailed)
+    expect(g.notes.at(-1)).toBe(S.buyPending(2))
+    expect(g.st.retry).toMatchObject({ buy: 2, price: price[1] })
+    // the rules moved meanwhile: the resend still carries the price the player saw
+    b.rules = { betSteps: [100, 200, 300], buyFeature: { enabled: true, price: [1, 2, 3] } }
+    g.game.rulesChanged()
+    await flush()
+    await g.game.spin()
+    expect(b.calls.spin[1]).toEqual(b.calls.spin[0])
+    // a plain spin that never got an answer has no buy note
+    const plain = fakeBackend({ balance: 100_000, rules: rules() })
+    plain.next.push(Object.assign(new Error('down'), { code: 'network', status: 0 }))
+    const q = fakeGame(plain)
+    await q.game.load()
+    await q.game.spin()
+    expect(q.lines.at(-1)).toBe(S.spinFailed)
+    expect(q.notes.at(-1)).toBeNull()
   })
 })

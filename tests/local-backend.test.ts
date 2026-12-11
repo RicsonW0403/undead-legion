@@ -191,7 +191,7 @@ it('localRules returns a copy of valid saved rules, else a copy of the sheet', (
   expect(RULES.betSteps).not.toContain(1)
 })
 
-const buyIn = (buy: number, bet = 100) => ({ ...spinIn(bet), buy })
+const buyIn = (buy: number, bet = 100) => ({ ...spinIn(bet), buy, price: RULES.buyFeature.price[buy - 1] })
 const buyBackend = (storage = memStorage()) => createLocalBackend({ storage, draw: () => 0, reelDraw: () => 0 })
 
 it('a local buy of tier 1 at bet 100 costs 9,500 cents and plays a tier-1 Feature Spin', async () => {
@@ -212,6 +212,22 @@ it('a buy the balance cannot cover is refused with nothing charged; buy_off and 
   await expect(off.spin(buyIn(1))).rejects.toMatchObject({ code: 'buy_off' })
   await expect(buyBackend().spin(buyIn(4))).rejects.toMatchObject({ code: 'bad_spin' })
   expect((await off.me()).balance).toBe(START)
+})
+
+it('a buy whose price is missing or not the live one is refused price_changed with nothing charged; a resent key still returns the original', async () => {
+  const b = buyBackend()
+  const { price, ...noPrice } = buyIn(2)
+  await expect(b.spin(noPrice)).rejects.toMatchObject({ code: 'price_changed' })
+  await expect(b.spin({ ...buyIn(2), price: price + 1 })).rejects.toMatchObject({ code: 'price_changed' })
+  await expect(b.spin({ ...buyIn(2), price: String(price) })).rejects.toMatchObject({ code: 'price_changed' })
+  expect(await b.me()).toMatchObject({ balance: START, last: null })
+  const body = buyIn(2)
+  const first = await b.spin(body)
+  expect(first.spin).toMatchObject({ buy: 2, cost: 100 * price })
+  expect((await b.spin({ ...body, price: price + 1 })).spin.id).toBe(first.spin.id)
+  expect((await b.me()).balance).toBe(first.balance)
+  // a plain spin carries no price
+  expect((await buyBackend().spin(spinIn(100))).spin).toMatchObject({ buy: null })
 })
 
 it('a V5.9 save (undead-legion-local-v1) and V5.9 test rules are ignored: a fresh 1,000,000-coin V6.1 game', async () => {

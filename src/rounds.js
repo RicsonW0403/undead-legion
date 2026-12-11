@@ -30,12 +30,17 @@
 // marked seen (that resent spin was shown elsewhere, another tab) is not played again: the balance, its result line
 // and one hub:balance, no seen(). bad_spin (the bets changed) refetches me. no_session ends the game (onNoSession).
 //
-// Buy Feature: buy(tier) is a spin that asks for a Feature Spin of that tier (backend.spin({ key, bet, buy })). Its
-// cost is the bet times the tier's price (st.rules.buyFeature), taken off the shown balance like a bet, and its result
-// line is judged against that cost (resultLine). It is refused, with no request, unless the page is idle, Auto is
-// off, Buy Feature is enabled in the rules and the shown balance covers the cost; Auto never buys. An unanswered buy
-// keeps its tier in st.retry with its key and bet, so any press (Spin too) sends the same buy again. A buy_off reply
-// (switched off meanwhile) fetches the rules again, says so and plays nothing.
+// Buy Feature: buy(tier, shownPrice) is a spin that asks for a Feature Spin of that tier (backend.spin({ key, bet,
+// buy, price })). Its cost is the bet times the tier's price (st.rules.buyFeature), taken off the shown balance like a
+// bet, and its result line is judged against that cost (resultLine: below the cost is "Won back", never a big win).
+// `price` is the × the bet the player was shown (the dialog's row passes it; else the live one): the backend refuses
+// a buy whose price is not the live one (price_changed), so the debit is never a price the player didn't see. A buy
+// is refused, with no request, unless the page is idle and Auto is off; then, in this order, with a line saying why:
+// Buy Feature off in the rules (buyOff), the price the dialog showed is not the live one (priceChanged: nothing is
+// bought, the player looks at the new price), the shown balance doesn't cover the cost (notEnough). Auto never buys.
+// An unanswered buy keeps its tier and price in st.retry with its key and bet, so any press (Spin too) sends the same
+// buy again, and the failure line says so (buyPending). A buy_off or price_changed reply (changed meanwhile) fetches
+// the rules again, says so and plays nothing.
 //
 // Auto: each run has a token (st.auto.run) and each round remembers the run that started it (autoRun), so only that
 // run's own rounds drive it: a slow seen() from an older run, or from a manual round, never moves a newer run.
@@ -95,7 +100,7 @@ export function createRounds({
     line: null, // the line's main part, kept when a note is added
     note: null, // the note under it (why Auto stopped), kept until the next spin starts
     rulesChanged: false, // the stand-in admin saved new rules; taken up between rounds (syncRules)
-    retry: null, // { key, bet, buy }: a spin request that never got an answer; the next press sends it again (the bet locked)
+    retry: null, // { key, bet, buy, price }: a spin request that never got an answer; the next press sends it again (the bet locked)
     ended: false, // the game session ended (server mode): nothing more is drawn or sent
   };
   let runs = 0; // Auto runs started (the next run's token)
@@ -263,9 +268,9 @@ export function createRounds({
   }
 
   /** A spin that couldn't start: its line, and Auto stops (with `reason`). */
-  function failSpin(text, reason = 'error') {
+  function failSpin(text, reason = 'error', note = null) {
     if (st.auto) stopAuto(reason, errorLine(text));
-    else line(errorLine(text));
+    else line(errorLine(text), note);
     draw();
   }
 
@@ -335,8 +340,8 @@ export function createRounds({
     return !st.ended && !st.auto && !playing() && !st.busy;
   };
 
-  /** A spin (buy null) or a buy of that tier: the same round, request and flow. */
-  async function play(buy) {
+  /** A spin (buy null) or a buy of that tier at `shownPrice` (× the bet; null: the live one): the same round, request and flow. */
+  async function play(buy, shownPrice = null) {
     if (st.ended) return false;
     if (st.loadFailed) return void load();
     if (buy == null && st.retry?.buy != null) buy = st.retry.buy; // a pending buy is resent whatever is pressed
@@ -360,7 +365,9 @@ export function createRounds({
     if (st.retry) {
       st.bet = st.retry.bet;
       buy = st.retry.buy;
+      shownPrice = st.retry.price;
     }
+    const price = buy == null ? null : shownPrice ?? st.rules?.buyFeature?.price?.[buy - 1] ?? null;
     const bet = st.bet;
     const key = st.retry?.key ?? newKey();
     st.retry = null;
@@ -368,18 +375,20 @@ export function createRounds({
     const timer = setTimeout(() => { waited = true; line(waitingLine()); }, waits.spin);
     let r;
     try {
-      r = await backend.spin(buy == null ? { key, bet } : { key, bet, buy });
+      r = await backend.spin(buy == null ? { key, bet } : { key, bet, buy, price });
     } catch (e) {
       clearTimeout(timer);
       st.busy = false;
       if (e?.code === 'no_session') return endSession(), false;
       // never answered (or the server failed): the server may have made the spin, so the next press asks for it again
-      if (e?.code === 'network' || e?.status >= 500) st.retry = { key, bet, buy };
+      const unanswered = e?.code === 'network' || e?.status >= 500;
+      if (unanswered) st.retry = { key, bet, buy, price };
       if (e?.code === 'bad_spin') return betsChanged(), false;
       if (e?.code === 'buy_off') return betsChanged(S.buyOff), false;
+      if (e?.code === 'price_changed') return betsChanged(S.priceChanged), false;
       // refused for balance here (local mode) stops Auto as the server's void does
       if (e?.code === 'insufficient_balance') failSpin(S.notEnough, 'balance');
-      else failSpin(S.spinFailed);
+      else failSpin(S.spinFailed, 'error', unanswered && buy != null ? S.buyPending(buy) : null);
       return false;
     }
     clearTimeout(timer);
@@ -390,12 +399,20 @@ export function createRounds({
 
   const spin = () => play(null);
   /**
-   * Buy Feature: a Feature Spin of `tier` (1, 2 or 3) for the bet times its price. Refused (false, no request) unless
-   * buyAllowed; a buy waiting to be resent is the only one that can be pressed (it is resent as it was).
+   * Buy Feature: a Feature Spin of `tier` (1, 2 or 3) for the bet times its price. `shownPrice`: the × the bet the
+   * player saw (null: the live one). Refused (false, no request) unless the page is idle and Auto off, then with a
+   * line: Buy Feature off (buyOff), the price changed since it was shown (priceChanged), or not enough balance
+   * (notEnough). A buy waiting to be resent is the only one that can be pressed (it is resent as it was).
    */
-  async function buy(tier) {
-    if (st.retry && st.retry.buy !== tier) return false;
-    return play(tier);
+  async function buy(tier, shownPrice = null) {
+    if (st.retry) return st.retry.buy === tier ? play(tier) : false;
+    if (st.ended || st.auto || playing() || st.busy) return false;
+    const price = st.rules?.buyFeature?.price?.[tier - 1];
+    const refuse = (text) => { line(errorLine(text)); draw(); return false; };
+    if (st.rules?.buyFeature?.enabled !== true || !Number.isInteger(price)) return refuse(S.buyOff);
+    if (shownPrice != null && shownPrice !== price) return refuse(S.priceChanged);
+    if (!buyAllowed(tier)) return refuse(S.notEnough);
+    return play(tier, shownPrice);
   }
 
   /** After an Auto round has played and been marked seen: the next spin, a wait while hidden, or a stop with its reason. */

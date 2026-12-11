@@ -41,7 +41,7 @@ export function fakeBackend(o: { balance?: number; rules?: Record<string, unknow
       calls.me++
       return { balance: b.balance, rules: b.rules, open: [], last: b.last, unseen: b.unseen, local: false }
     },
-    async spin(input: { key: string; bet: number; buy?: number }) {
+    async spin(input: { key: string; bet: number; buy?: number; price?: number }) {
       calls.spin.push(input)
       const r = b.next.shift()
       if (r instanceof Error) throw r
@@ -74,6 +74,8 @@ export type FakeBackend = ReturnType<typeof fakeBackend>
 export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; sleep?: (ms: number) => Promise<void>; waitMs?: { seen?: number; spin?: number } } = {}) {
   const hub = { balance: 0, close: 0 }
   const lines: (string | null)[] = []
+  const notes: (string | null)[] = [] // the note under each line, in step with `lines`
+  const jingles = { n: 0 }
   const shows: unknown[][] = []
   const view = { reels: [1, 4, 1, 1, 0, 1, 5, 1, 1] as number[] | null }
   const ended: string[] = []
@@ -94,8 +96,8 @@ export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; s
     player,
     hub: { balanceChanged: () => void hub.balance++, close: () => (hub.close++, true) },
     view: {
-      draw() {}, line: (main: { text: string } | null) => void lines.push(main?.text ?? null), show: (...args: unknown[]) => void shows.push(args),
-      reels: () => view.reels, blurSpin() {}, jingle() {}, hush() {}, resize() {},
+      draw() {}, line: (main: { text: string } | null, note: string | null = null) => void (lines.push(main?.text ?? null), notes.push(note)), show: (...args: unknown[]) => void shows.push(args),
+      reels: () => view.reels, blurSpin() {}, jingle: () => void jingles.n++, hush() {}, resize() {},
     },
     store: { get: (k: string) => saved.get(k) ?? null, set: (k: string, v: string) => void saved.set(k, v) },
     newKey: () => `key${String(++keys).padStart(8, '0')}`,
@@ -104,5 +106,5 @@ export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; s
     onNoSession: () => void ended.push('no_session'),
     ...(opts.waitMs ? { waitMs: opts.waitMs } : {}),
   })
-  return { game, st: game.st, player, hub, lines, ended, shows, view }
+  return { game, st: game.st, player, hub, lines, notes, jingles, ended, shows, view }
 }

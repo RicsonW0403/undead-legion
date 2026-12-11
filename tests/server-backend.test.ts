@@ -60,6 +60,16 @@ it('every call sends x-session-token, to the /api/legion/* routes', async () => 
   expect(b.topUp).toBeUndefined()
 })
 
+it('a buy POST carries buy and the price shown; a plain spin carries neither, and a price_changed refusal keeps its code', async () => {
+  const f = fakeFetch([spinReply(), spinReply(), { status: 400, json: { error: 'The Buy Feature price changed', code: 'price_changed' } }])
+  const b = createServerBackend({ token: 't', fetch: f.fetch, sleep: noSleep })
+  await b.spin({ key: 'abcdefgh1234', bet: 100, buy: 2, price: 248 })
+  await b.spin({ key: 'abcdefgh5678', bet: 100, price: 248 })
+  expect(JSON.parse(f.calls[0].body!)).toEqual({ key: 'abcdefgh1234', bet: 100, buy: 2, price: 248 })
+  expect(JSON.parse(f.calls[1].body!)).toEqual({ key: 'abcdefgh5678', bet: 100 })
+  await expect(b.spin({ key: 'abcdefgh9999', bet: 100, buy: 1, price: 95 })).rejects.toMatchObject({ code: 'price_changed', status: 400 })
+})
+
 it('a spin POST that throws once is sent twice with identical bodies (the same key) and resolves once', async () => {
   const f = fakeFetch([new TypeError('Failed to fetch'), spinReply()])
   const b = createServerBackend({ token: 't', fetch: f.fetch, sleep: noSleep })

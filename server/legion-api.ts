@@ -8,13 +8,15 @@
 //                                    last: the newest spin, whatever its status (null if none)
 //                                    unseen: the newest played spin (paying | settled) the page hasn't marked seen,
 //                                    with its events, so a reload can replay it (null if none)
-//   POST /api/legion/spins           { key, bet, buy? } → { spin: SpinView, balance, stale? }   the spin is played at once
+//   POST /api/legion/spins           { key, bet, buy?, price? } → { spin: SpinView, balance, stale? }   the spin is played at once
 //                                    and comes back with its events. bet: one of the live betSteps, else 400 bad_spin
 //                                    "That bet isn't offered any more". buy: absent or null for a spin, or 1, 2, 3 to buy
 //                                    a Feature Spin of that tier for bet × buyFeature.price[buy - 1] (the spin's cost,
 //                                    fixed when it is made); any other buy is 400 bad_spin, and 400 buy_off when the
-//                                    live rules have buyFeature.enabled false. 400 bad_spin (with the reason), 429
-//                                    too_many_open; a repeated key → the original spin, whatever buy and the prices say now.
+//                                    live rules have buyFeature.enabled false. A buy must also send price: the integer
+//                                    × the bet the player was shown, equal to the live buyFeature.price[buy - 1], else
+//                                    400 price_changed (a missing price too; nothing is made or debited). 400 bad_spin (with the reason), 429
+//                                    too_many_open; a repeated key → the original spin, whatever buy, price and the prices say now.
 //                                    status debiting: the wallet is down, poll GET /api/legion/spins/:id;
 //                                    void: refused for balance; paying: the credit is retried, poll the spin.
 //   GET  /api/legion/spins/:id       { spin: SpinView, balance, stale? }   404 no_spin

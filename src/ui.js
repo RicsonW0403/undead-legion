@@ -211,8 +211,8 @@ export function placeBuy(layout) {
 
 /**
  * The Buy Feature dialog: a row per tier (soldiers, price in bets, cost in coins) with a Buy button, disabled when the
- * balance can't cover it, then the note. `buy` = { prices, bet, balance, perTier } in cents; onBuy(tier) runs after the
- * dialog has closed.
+ * balance can't cover it, then the note. `buy` = { prices, bet, balance, perTier } in cents; onBuy(tier, price) runs after the
+ * dialog has closed, with the price (× the bet) the row showed.
  */
 export function openBuy({ prices, bet, balance, perTier }, onBuy) {
   const rows = prices.map((price, k) => {
@@ -225,7 +225,8 @@ export function openBuy({ prices, bet, balance, perTier }, onBuy) {
     const b = e.target.closest('button[data-tier]');
     if (!b || b.disabled) return;
     closeModal();
-    onBuy(Number(b.dataset.tier));
+    const tier = Number(b.dataset.tier);
+    onBuy(tier, prices[tier - 1]);
   });
 }
 

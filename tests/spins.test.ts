@@ -53,7 +53,9 @@ async function setup(opts: { balance?: number; sweepMs?: number; shipped?: boole
     },
     spin(plan?: Plan, body: Record<string, unknown> = {}) {
       if (plan) draw = forced(plan)
-      return c.post('/api/legion/spins', { key: newKey(), bet: 100, ...body })
+      // a buy shows its price: the shipped one unless the test sends another (or null for none)
+      const price = body.buy === 1 || body.buy === 2 || body.buy === 3 ? { price: RULES.buyFeature.price[body.buy - 1] } : {}
+      return c.post('/api/legion/spins', { key: newKey(), bet: 100, ...price, ...body })
     },
     seen: (id: number) => c.post(`/api/legion/spins/${id}/seen`, {}),
     rules: createRulesStore(sql),
@@ -557,7 +559,7 @@ describe('Buy Feature', () => {
 
   it('a resent buy key after the prices changed returns the original spin, charged its stored cost once', async () => {
     const t = await setup({ balance: 100_000, shipped: true })
-    const body = { key: newKey(), bet: 100, buy: 1 }
+    const body = { key: newKey(), bet: 100, buy: 1, price: RULES.buyFeature.price[0] }
     const a = await t.c.post('/api/legion/spins', body)
     const cost = priceOf(1)
     expect(a.json.spin.cost).toBe(cost)
@@ -569,8 +571,33 @@ describe('Buy Feature', () => {
     expect(c.json.spin).toEqual(a.json.spin)
     expect(t.fake.moves.filter((m) => m.kind === 'debit')).toEqual([{ kind: 'debit', txId: `bet:${await refOf(t.sql, a.json.spin.id)}`, amount: cost }])
     // a new key now costs the new price
-    const d = await t.spin(undefined, { buy: 2 })
+    const d = await t.spin(undefined, { buy: 2, price: 2 })
     expect(d.json.spin.cost).toBe(200)
+  })
+
+  it('a buy whose price is missing or not the live one is refused 400 price_changed before anything is made; a resent key still wins', async () => {
+    const t = await setup({ balance: 100_000, shipped: true })
+    const live = RULES.buyFeature.price[0]
+    const count = async () => (await t.sql<{ n: number }[]>`select count(*) as n from legion_spins_v2`)[0].n
+    for (const price of [undefined, live - 1, live + 1, null, `${live}`, live + 0.5]) {
+      const r = await t.c.post('/api/legion/spins', { key: newKey(), bet: 100, buy: 1, price })
+      expect([r.status, r.json.code, r.json.error]).toEqual([400, 'price_changed', 'The Buy Feature price changed'])
+    }
+    expect(t.calls('debit')).toBe(0)
+    expect(await count()).toBe(0)
+    // the page's price is the old one after the admin changed the prices
+    await saveRules(t, (r) => { r.buyFeature.price = [1, 2, 3] }, RULES)
+    expect((await t.spin(undefined, { buy: 1 })).json.code).toBe('price_changed')
+    expect((await t.spin(undefined, { buy: 1, price: 1 })).json.spin).toMatchObject({ buy: 1, cost: 100 })
+    // a repeated key returns the original spin before the price is looked at
+    const body = { key: newKey(), bet: 100, buy: 1, price: 1 }
+    const a = await t.c.post('/api/legion/spins', body)
+    const again = await t.c.post('/api/legion/spins', { ...body, price: 999 })
+    expect([again.status, again.json.spin]).toEqual([200, a.json.spin])
+    // buy_off still comes first, and a plain spin needs no price
+    await buyRules(t, false)
+    expect((await t.c.post('/api/legion/spins', { key: newKey(), bet: 100, buy: 1, price: 999 })).json.code).toBe('buy_off')
+    expect((await t.spin(BLANK)).json.spin).toMatchObject({ buy: null })
   })
 
   it('a held debit is retried with the stored cost after the prices change', async () => {
@@ -645,5 +672,20 @@ describe('Buy Feature', () => {
     const saved = await t.rules.save(structuredClone(RULES), live.version, 'test')
     expect(saved.version).toBe(2)
     expect((await t.rules.live()).revisionId).toBe(saved.revisionId)
+  })
+})
+
+describe('legion_spins_v2 totals', () => {
+  it('total, normal and feature are bigint: a total past 2^31 pay units is stored and read back as a number', async () => {
+    const t = await setup({ shipped: true })
+    const cols = await t.sql<{ column_name: string; data_type: string }[]>`
+      select column_name, data_type from information_schema.columns
+      where table_name = 'legion_spins_v2' and column_name in ('total', 'normal', 'feature') order by column_name`
+    expect(cols.map((c) => [c.column_name, c.data_type])).toEqual([['feature', 'bigint'], ['normal', 'bigint'], ['total', 'bigint']])
+    const big = 3_000_000_000
+    const [row] = await t.sql<{ total: number; normal: number; feature: number }[]>`
+      insert into legion_spins_v2 (player_id, key, bet, cost, rules, total, normal, feature)
+      values (${t.playerId}, 'bigtotal-key', 100, 100, '{}', ${big}, ${big}, ${big}) returning total, normal, feature`
+    expect(row).toEqual({ total: big, normal: big, feature: big })
   })
 })

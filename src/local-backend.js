@@ -2,8 +2,9 @@
 // Implements the backend interface the page uses; the server backend (src/server-backend.js) has the same one:
 //
 //   me()                  → { balance, rules, open: [], last: SpinView | null, unseen: SpinView | null, local: true }
-//   spin({ key, bet, buy? }) → { spin: SpinView (with events), balance }   the round is played at once; balance includes the payout
-//                        buy 1, 2 or 3: a Buy Feature of that tier, costing bet × its price (rules.buyFeature)
+//   spin({ key, bet, buy?, price? }) → { spin: SpinView (with events), balance }   the round is played at once; balance includes the payout
+//                        buy 1, 2 or 3: a Buy Feature of that tier, costing bet × its price (rules.buyFeature); `price` is
+//                        the × the bet the page showed, and must equal the live price[buy − 1] (else price_changed)
 //   getSpin(id)           → { spin, balance }
 //   seen(id)              → { spin }   marks the spin as shown (seenAt), once
 //   spins({ before })     → { spins (no events, newest first, 20 a page), next (pass as before) or null }
@@ -15,7 +16,7 @@
 // is refunded as on the server: payout = cost, refunded true, events [], totals 0.
 // `unseen` is the newest spin not yet marked seen that has events (an empty array counts), for the page to replay.
 // The save keeps the last 200 spins, with events only on the newest 20. Every change is saved before the call
-// resolves. Errors carry a `code`: 'insufficient_balance' | 'bad_spin' | 'buy_off' | 'no_spin' | 'topup_refused'.
+// resolves. Errors carry a `code`: 'insufficient_balance' | 'bad_spin' | 'buy_off' | 'price_changed' | 'no_spin' | 'topup_refused'.
 //
 // The odds are the stand-in admin's saved rules (undead-legion-test-rules-v2) when they pass checkRules, else the sheet's.
 import { payoutCents, playRound } from '../server/engine.ts';
@@ -120,6 +121,7 @@ export function createLocalBackend({ storage = globalThis.localStorage, draw = n
       if (!Number.isInteger(bet) || !live.betSteps.includes(bet)) throw fail('bad_spin', "That bet isn't offered");
       if (buy !== null && buy !== 1 && buy !== 2 && buy !== 3) throw fail('bad_spin', 'buy must be 1, 2 or 3');
       if (buy !== null && !live.buyFeature.enabled) throw fail('buy_off', "Buy Feature isn't available");
+      if (buy !== null && input.price !== live.buyFeature.price[buy - 1]) throw fail('price_changed', 'The Buy Feature price changed');
       const cost = buy === null ? bet : bet * live.buyFeature.price[buy - 1];
       if (s.balance < cost) throw fail('insufficient_balance', 'Not enough coins');
       let spin;
