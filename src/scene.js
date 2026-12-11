@@ -19,6 +19,7 @@
 // queue behind it, the monster on the rightmost, and the middle ones are walking room.
 import { ASSETS } from './assets.js';
 import { mult } from './format.js';
+import { BIG_BOOST } from './playback.js';
 import { SPRITES, drawSprite, hasSprite } from './sprites.js';
 import { S } from './strings.js';
 
@@ -248,7 +249,6 @@ const RETURN = [0.5, 0.85]; // the attacker walks back
 const REEL_STOP = [0.5, 0.67, 0.84]; // the reel columns stop, left to right
 const CHEST_OPEN = [0.28, 0.38];
 const BURN = [0.05, 0.8]; // the forest burns into hell, bottom to top (the fire line is mid-screen at 0.5)
-const BIG_BOOST = 1000; // a summon boost of ×10 or more (in hundredths) gets the purple-gold reveal
 const GLOW = ['#f0dca0', '#86b8ff', '#5cf2ff']; // summon glow by soldier type
 const CHEST_GLOW = { heal: '#6cf07a', gold: '#ffd04a', feature: '#c47aff' };
 const CHEST = 16;
@@ -777,7 +777,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       case 'kill':
         popup(S.reward(mult(num(b.pay))), overMonster.x, overMonster.y, t, 0.1, { size: Math.round(L.font * 1.5), color: '#ffd04a', rise: 18 });
         if (num(b.mult, 100) > 100) {
-          popup(S.streakMult(+(num(b.mult) / 100).toFixed(2)), overMonster.x, overMonster.y - Math.round(L.font * 1.7), t, 0.15,
+          popup(S.streakMult((num(b.mult) / 100).toFixed(2)), overMonster.x, overMonster.y - Math.round(L.font * 1.7), t, 0.15,
             { size: Math.round(L.font * 1.25), color: '#ff9a3a', rise: 18 });
         }
         total = Math.round(lerp(st.total, num(b.total, st.total), span(t, 0.2, 0.7)));

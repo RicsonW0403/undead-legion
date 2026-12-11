@@ -168,6 +168,12 @@ describe('game feel beats', () => {
     sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult: 125 }, 0.6)
     expect(texts(calls)).toContain('×1.25')
     expect(texts(calls)).toContain('Streak 3')
+    for (const [mult, str] of [[110, '×1.10'], [150, '×1.50'], [200, '×2.00']] as const) {
+      calls.length = 0
+      sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult }, 0.6)
+      expect(texts(calls)).toContain(str)
+    }
+    calls.length = 0
     calls.length = 0
     sc.render({ ...base, mult: 0 }, { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100 }, 0.6)
     expect(texts(calls).some((t) => t.startsWith('×1.'))).toBe(false)

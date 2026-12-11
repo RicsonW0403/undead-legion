@@ -19,6 +19,8 @@ export function beatMs(ev) {
 }
 /** Pay units: a round that wins ≥ 100× the bet is a big win (its own line, and it stops Auto: design decision 13). */
 export const BIG_WIN = 100 * PAY_UNIT;
+/** A summon boost of ×10 or more (in hundredths): the purple-gold reveal and the big boost sound. */
+export const BIG_BOOST = 1000;
 
 /**
  * Forest, empty lane, total 0. `paused` holds the normal world while Feature Spin plays (scene.js reads it only to
@@ -103,13 +105,14 @@ export function shownBalance(balanceAfter, spin, finished) {
 
 /**
  * The line shown when the round ends, judged against what the round cost (a spin's bet, a buy's price): a refund; a
- * big win (≥ 100× the bet); a win (payout ≥ cost); "Won back" (less than the cost, no jingle); no win. `bet` is the
- * fallback for a spin that carries no cost.
+ * big win (payout ≥ cost and total ≥ 100× the bet); a win (payout ≥ cost); "Won back" (something, but less than the
+ * cost: no jingle, however big the total); no win. A buy that pays less than its price is never celebrated.
  */
-export function resultLine(spin, bet) {
+export function resultLine(spin) {
   if (spin.refunded) return { text: S.refunded, kind: 'refund' };
-  if (spin.total >= BIG_WIN) return { text: S.bigWin(coins(spin.payout)), kind: 'big' };
-  if (spin.payout > 0 && spin.payout >= (spin.cost ?? spin.bet ?? bet)) return { text: S.won(coins(spin.payout)), kind: 'win' };
+  const covered = spin.payout > 0 && spin.payout >= (spin.cost ?? spin.bet);
+  if (covered && spin.total >= BIG_WIN) return { text: S.bigWin(coins(spin.payout)), kind: 'big' };
+  if (covered) return { text: S.won(coins(spin.payout)), kind: 'win' };
   if (spin.payout > 0) return { text: S.wonBack(coins(spin.payout)), kind: 'info' };
   return { text: S.lost, kind: 'loss' };
 }

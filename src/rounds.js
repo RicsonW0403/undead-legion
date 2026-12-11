@@ -213,7 +213,7 @@ export function createRounds({
     }
     st.balance = r.balance;
     st.shown = r.balance;
-    const result = resultLine(spin, spin.bet);
+    const result = resultLine(spin);
     st.win = isPaid(result) ? coins(spin.payout) : coins(0);
     line(result, st.note); // Stop pressed during this round: its note stays under the result
     if (isWin(result)) view.jingle();
@@ -253,7 +253,7 @@ export function createRounds({
   function alreadySeen(sp, balance, run) {
     st.balance = balance;
     st.shown = balance;
-    const result = resultLine(sp, sp.bet);
+    const result = resultLine(sp);
     st.win = isPaid(result) ? coins(sp.payout) : coins(0);
     line(result);
     hub?.balanceChanged();
@@ -500,7 +500,7 @@ export function createRounds({
     if (me.last && onWallet(me.last)) return void (await arrive('replay', { spin: me.last, balance: me.balance }, null));
     if (me.last && me.last.status !== 'void') {
       // The idle board with the last result line (and the last round's end, if its events are still held).
-      const result = resultLine(me.last, me.last.bet);
+      const result = resultLine(me.last);
       st.win = isPaid(result) ? coins(me.last.payout) : coins(0);
       line(result);
       try {

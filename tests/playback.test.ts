@@ -8,6 +8,7 @@ import { forced, openingDraw } from './draws.ts'
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) })
 const deepFreeze = <T>(o: T): T => { if (o && typeof o === 'object') { Object.values(o).forEach(deepFreeze); Object.freeze(o) } return o }
 const sold = (id: number, hp = 100): SoldierView => ({ id, type: 0, level: 1, hp, atk: 10, hpMult: 100, atkMult: 100 })
+const BET = 100
 
 describe('resultLine against the cost', () => {
   it('payout 4,000 on a 9,500 cost is "Won back 40" (info, no win); ≥ cost is a win', () => {
@@ -17,6 +18,13 @@ describe('resultLine against the cost', () => {
     expect(resultLine({ ...buy, payout: 0 }).kind).toBe('loss')
     expect(resultLine({ ...buy, payout: 10_000, total: 1_000_000 }).kind).toBe('big')
     expect(resultLine({ ...buy, payout: 9_499 }).kind).toBe('info')
+  })
+  it('a buy that wins 100x the bet but less than its cost is no big win and no win: "Won back", no celebration', () => {
+    const buy = { bet: 100, cost: 51_300, refunded: false }
+    expect(resultLine({ ...buy, payout: 20_000, total: 200 * PAY_UNIT })).toEqual({ text: 'Won back 200', kind: 'info' })
+    expect(resultLine({ ...buy, payout: 51_299, total: 513 * PAY_UNIT - 1 }).kind).toBe('info')
+    expect(resultLine({ ...buy, payout: 51_300, total: 513 * PAY_UNIT }).kind).toBe('big')
+    expect(resultLine({ ...buy, payout: 51_300, total: 99 * PAY_UNIT }).kind).toBe('win')
   })
 })
 
@@ -185,13 +193,13 @@ describe('balance and result line', () => {
     expect(shownBalance(10_000, { payout: 43 }, true)).toBe(10_000)
   })
   it('words the result', () => {
-    expect(resultLine({ payout: 43, total: 4_300, refunded: false }, 100)).toEqual({ text: 'Won back 0.43', kind: 'info' })
-    expect(resultLine({ payout: 143, total: 14_300, refunded: false }, 100)).toEqual({ text: 'You won 1.43!', kind: 'win' })
-    expect(resultLine({ payout: 12_000, total: 1_200_000, refunded: false }, 100)).toEqual({ text: 'BIG WIN 120!', kind: 'big' })
-    expect(resultLine({ payout: 250, total: 25_000, refunded: false }, 100).text).toBe('You won 2.50!')
-    expect(resultLine({ payout: 100_000, total: 1_000_000, refunded: false }, 1000).text).toBe('BIG WIN 1,000!')
-    expect(resultLine({ payout: 0, total: 0, refunded: false }, 100)).toEqual({ text: 'The legion fell. No win.', kind: 'loss' })
-    expect(resultLine({ payout: 100, total: 0, refunded: true, events: [] }, 100))
+    expect(resultLine({ bet: BET, payout: 43, total: 4_300, refunded: false })).toEqual({ text: 'Won back 0.43', kind: 'info' })
+    expect(resultLine({ bet: BET, payout: 143, total: 14_300, refunded: false })).toEqual({ text: 'You won 1.43!', kind: 'win' })
+    expect(resultLine({ bet: BET, payout: 12_000, total: 1_200_000, refunded: false })).toEqual({ text: 'BIG WIN 120!', kind: 'big' })
+    expect(resultLine({ bet: BET, payout: 250, total: 25_000, refunded: false }).text).toBe('You won 2.50!')
+    expect(resultLine({ bet: BET, payout: 100_000, total: 1_000_000, refunded: false }).text).toBe('BIG WIN 1,000!')
+    expect(resultLine({ bet: BET, payout: 0, total: 0, refunded: false })).toEqual({ text: 'The legion fell. No win.', kind: 'loss' })
+    expect(resultLine({ bet: BET, payout: 100, total: 0, refunded: true, events: [] }))
       .toEqual({ text: "This round couldn't be played. Your bet was returned.", kind: 'refund' })
   })
 })
