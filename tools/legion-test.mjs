@@ -450,22 +450,37 @@ const RULES_KEY = 'undead-legion-test-rules-v2';
 const BUY = RULES.buyFeature;
 const PER_TIER = RULES.featureSoldiers.perTier;
 const visible = (page, sel) => page.$eval(sel, (el) => el.getClientRects().length > 0 && !el.closest('[hidden]')).catch(() => false);
+/** BUY's box against the scene: inside the viewport, at least 32px tall, near the reel frame's top-right corner, clear of the cells' inner area and of the HUD row's stage label. */
 const buyBox = (page) => page.$eval('#buy-btn', (el) => {
   const r = el.getBoundingClientRect();
   const main = document.getElementById('main').getBoundingClientRect();
   const L = window.__legion.layout;
-  return { inside: r.left >= 0 && r.top >= main.top && r.right <= innerWidth && r.bottom <= innerHeight,
-    cx: r.left + r.width / 2 - main.left, cy: r.top + r.height / 2 - main.top, corner: [L.reels.x + L.reels.w, L.reels.y] };
+  const unit = L.reels.w / 64;
+  const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  const box = (x, y, w, h) => ({ left: main.left + x, top: main.top + y, right: main.left + x + w, bottom: main.top + y + h });
+  const cells = box(L.reels.x + 4 * unit, L.reels.y + 4 * unit, L.reels.w - 8 * unit, L.reels.h - 8 * unit); // the symbols' area
+  const hud = box(L.lane.x + 8, L.lane.top, L.lane.w - 8, 32); // the HUD row: the stage label starts it
+  const corner = [main.left + L.reels.x + L.reels.w, main.top + L.reels.y];
+  return { height: r.height, inside: r.left >= 0 && r.top >= main.top && r.right <= innerWidth && r.bottom <= innerHeight,
+    nearCorner: Math.abs(r.left + r.width / 2 - corner[0]) <= 40 && Math.abs(r.top + r.height / 2 - corner[1]) <= 20,
+    onCells: hit(r, cells), onHud: hit(r, hud) };
 });
 for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
   const tag = `${size.width}x${size.height}`;
   await group(`Buy Feature ${tag}`, 'speed=4', async ({ page }) => {
     const b = await buyBox(page);
-    check(`${tag}: BUY shows centred on the reel frame's top-right corner, inside the viewport`, await visible(page, '#buy-btn') && b.inside
-      && Math.abs(b.cx - b.corner[0]) <= 1 && Math.abs(b.cy - b.corner[1]) <= 1, JSON.stringify(b));
+    check(`${tag}: BUY shows at the reel frame's top-right corner, inside the viewport, 32px tall`, await visible(page, '#buy-btn') && b.inside && b.nearCorner && b.height >= 32, JSON.stringify(b));
+    check(`${tag}: BUY covers no reel symbol`, !b.onCells, JSON.stringify(b));
+    check(`${tag}: BUY is clear of the HUD's stage label`, !b.onHud, JSON.stringify(b));
     const bad = await layoutProblems(page);
     check(`${tag}: with BUY shown nothing overflows or overlaps`, bad.length === 0, bad.join('; '));
-    if (size === PORTRAIT) await page.screenshot({ path: 'shots/game-buy-btn-390x844.png' });
+    // The same checks on the idle board after a round (the HUD shows "Stage 1" and the last round's end then).
+    await page.click('#spin-btn');
+    await settled(page, 1);
+    await page.waitForTimeout(300);
+    const after = await buyBox(page);
+    check(`${tag}: after a round BUY is still clear of the symbols and the stage label`, after.inside && after.nearCorner && !after.onCells && !after.onHud && await visible(page, '#buy-btn'), JSON.stringify(after));
+    await page.screenshot({ path: `shots/game-buy-btn-${tag}.png` });
   }, size);
 }
 await group('Buy Feature', 'speed=4', async ({ page }) => {
@@ -485,7 +500,7 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   await settled(page, 1);
   const h = await hook(page);
   const soldiers = h.spin.events.filter((e) => e.e === 'summon').length;
-  check('tier 2: a tier-2 Feature Spin with 2 soldiers', h.spin.buy === 2 && h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 2 && soldiers === PER_TIER[1],
+  check('tier 2: a tier-2 Feature Spin with at least 2 soldiers (a chest can bring more)', h.spin.buy === 2 && h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 2 && soldiers >= PER_TIER[1],
     JSON.stringify({ buy: h.spin.buy, opening: h.spin.opening, soldiers }));
   check('it took the cost: 248 coins at bet 1 less the payout', await balanceText(page) === coins(START - BET * BUY.price[1] + h.spin.payout), await balanceText(page));
   check('BUY is back once the round has settled', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));
@@ -516,6 +531,54 @@ await group('Buy Feature: rules without it', '', async ({ page }) => {
   await page.reload({ waitUntil: 'networkidle' });
   await ready(page);
   check('rules with Buy Feature switched off hide BUY', !(await visible(page, '#buy-btn')));
+});
+
+await group('Buy Feature: the rules change while its dialog is open', '', async ({ page, ctx }) => {
+  const other = await ctx.newPage(); // another tab of the same origin: its localStorage writes reach this page as storage events
+  await other.goto(`${base}/?scene=forest`, { waitUntil: 'networkidle' });
+  const saveRules = (rules) => other.evaluate(([k, r]) => localStorage.setItem(k, JSON.stringify(r)), [RULES_KEY, rules]);
+  const noSpin = async () => (await save(page)).spins.length === 0 && await balanceText(page) === coins(START);
+  // Buy Feature switched off while the dialog is open: the press says so and buys nothing
+  await page.click('#buy-btn');
+  await page.waitForSelector('.buy-row');
+  await saveRules({ ...RULES, buyFeature: { ...RULES.buyFeature, enabled: false } });
+  await page.waitForSelector('#buy-btn', { state: 'hidden', timeout: 5000 }).catch(() => {});
+  await page.click('.buy-go[data-tier="1"]');
+  await page.waitForTimeout(300);
+  check('switched off while the dialog was open: the press shows the Buy Feature off line and buys nothing', (await hook(page)).line === S.buyOff && await noSpin(), (await hook(page)).line);
+  // the price changed while the dialog showed the old one
+  await saveRules({ ...RULES, buyFeature: { ...RULES.buyFeature, price: [BUY.price[0] + 5, BUY.price[1], BUY.price[2]] } });
+  await page.waitForSelector('#buy-btn:not([hidden])');
+  await page.click('#buy-btn');
+  await page.waitForSelector('.buy-row');
+  await saveRules({ ...RULES, buyFeature: { ...RULES.buyFeature, price: [BUY.price[0] + 10, BUY.price[1], BUY.price[2]] } });
+  await page.waitForFunction(() => !window.__legion.busy);
+  await page.waitForTimeout(300);
+  await page.click('.buy-go[data-tier="1"]');
+  await page.waitForTimeout(300);
+  check('the price changed while the dialog was open: the press says so and buys nothing', (await hook(page)).line === S.priceChanged && await noSpin(), (await hook(page)).line);
+  await other.close();
+});
+await group('Buy Feature: a buy that got no answer', 'speed=4', async ({ page }) => {
+  await page.evaluate(() => {
+    const b = window.__legion.backend;
+    b.realSpin = b.spin;
+    b.spin = () => Promise.reject(Object.assign(new Error('offline'), { code: 'network' }));
+  });
+  await page.click('#buy-btn');
+  await page.waitForSelector('.buy-row');
+  await page.click('.buy-go[data-tier="2"]');
+  await page.waitForFunction(() => !window.__legion.busy);
+  const note = await page.$eval('#line .line-note', (el) => (el.hidden ? '' : el.textContent.trim()));
+  check('the failure line notes the pending buy', (await hook(page)).line.startsWith(S.spinFailed) && note === S.buyPending(2), `${(await hook(page)).line} / ${note}`);
+  check('BUY is disabled while the buy waits to be resent', await visible(page, '#buy-btn') && await disabled(page, '#buy-btn'));
+  await page.evaluate(() => { const b = window.__legion.backend; b.spin = b.realSpin; });
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => window.__legion.playing);
+  await page.click('#skip-btn');
+  await settled(page, 1);
+  const sp = (await save(page)).spins;
+  check('Spin resends the buy: one tier-2 buy at its price, BUY enabled again', sp.length === 1 && sp[0].buy === 2 && sp[0].cost === BET * BUY.price[1] && !(await disabled(page, '#buy-btn')), JSON.stringify(sp.map((x) => [x.buy, x.cost])));
 });
 
 // ---------- the top-up (local mode, balance below the smallest bet) and its layout ----------

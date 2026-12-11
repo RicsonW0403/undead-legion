@@ -197,16 +197,26 @@ export function placeLine(layout) {
   el.style.top = `${Math.round(cy)}px`;
 }
 
+const BUY_H = 32; // CSS px: BUY's height (src/style.css), a thumb-sized target
+const BUY_GAP = 6; // CSS px kept between BUY and the HUD's stage label
+
 /**
- * Puts BUY centred on the reel frame's top-right corner, from the scene's layout (CSS px). The frame has room around
- * its symbols, so the button sits on the frame's edge and covers no symbol.
+ * Puts BUY at the reel frame's top-right corner, from the scene's layout (CSS px): centred on the corner, then nudged
+ * so it covers no symbol (it stays above the cells' inner area, 4 art px in from the frame) and, in landscape, stops
+ * short of the lane, whose HUD row starts with the stage label right of the reels. Always inside the scene.
  */
 export function placeBuy(layout) {
   const el = $('#buy-btn');
   if (!layout) return;
-  const { reels } = layout;
-  el.style.left = `${Math.round(reels.x + reels.w)}px`;
-  el.style.top = `${Math.round(reels.y)}px`;
+  const { reels, lane, width } = layout;
+  const w = el.offsetWidth || 56;
+  const unit = reels.w / 64; // one art px of the reel frame
+  let cx = reels.x + reels.w;
+  if (layout.landscape) cx = Math.min(cx, lane.x + 8 - BUY_GAP - w / 2);
+  cx = Math.min(cx, width - 4 - w / 2);
+  const cy = Math.max(BUY_H / 2, Math.min(reels.y, reels.y + 4 * unit - BUY_H / 2));
+  el.style.left = `${Math.round(cx)}px`;
+  el.style.top = `${Math.round(cy)}px`;
 }
 
 /**
