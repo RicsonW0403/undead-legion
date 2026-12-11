@@ -7,7 +7,7 @@ import { SPRITES } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
 import { ASSETS } from '../src/assets.js'
 
-type Sprite = { w: number; h: number; palette: string[]; rows: string[] }
+type Sprite = { w: number; h: number; palette: string[]; rows: string[]; res?: number }
 const sprites = Object.entries(SPRITES as Record<string, Sprite>)
 
 function names(x: unknown): string[] {
@@ -56,8 +56,9 @@ describe('sprites', () => {
     expect(ASSETS.symbols.length).toBe(SYMBOLS.length)
   })
 
-  it('fighters are 24×24, symbols and chests 16×16, the platform 32×8', () => {
-    for (const n of [...ASSETS.soldiers, ...ASSETS.beasts, ...ASSETS.demons]) expect([SPRITES[n].w, SPRITES[n].h], n).toEqual([24, 24])
+  it('fighters fill a 24×24 box (soldiers as 48×48 at res 2), symbols and chests are 16×16, the platform 32×8', () => {
+    for (const n of ASSETS.soldiers) expect([SPRITES[n].w, SPRITES[n].h, SPRITES[n].res], n).toEqual([48, 48, 2])
+    for (const n of [...ASSETS.beasts, ...ASSETS.demons]) expect([SPRITES[n].w, SPRITES[n].h, SPRITES[n].res ?? 1], n).toEqual([24, 24, 1])
     for (const n of [...ASSETS.symbols, ...Object.values(ASSETS.chests) as string[]]) expect([SPRITES[n].w, SPRITES[n].h], n).toEqual([16, 16])
     expect([SPRITES[ASSETS.platform].w, SPRITES[ASSETS.platform].h]).toEqual([32, 8])
   })

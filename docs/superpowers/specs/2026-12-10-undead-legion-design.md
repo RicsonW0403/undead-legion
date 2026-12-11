@@ -8,7 +8,7 @@
 
 ## What the game is
 
-A 3×3 reel summons one undead soldier, which then fights an endless line of monsters by itself until it dies, earning a reward for each kill. After pressing Spin the player makes no decisions. Kill chests can heal the soldier, multiply a kill's reward, or open **Feature Spin**: a hell world where boosted soldiers fight stronger monsters for bigger rewards. One spin is one round, and a round pays at most 10,000.00× the bet.
+A 3×3 reel summons one soldier, which then fights an endless line of monsters by itself until it dies, earning a reward for each kill. After pressing Spin the player makes no decisions. Kill chests can heal the soldier, multiply a kill's reward, or open **Feature Spin**: a hell world where boosted soldiers fight stronger monsters for bigger rewards. One spin is one round, and a round pays at most 10,000.00× the bet.
 
 ## Decisions (agreed, Q1–Q16)
 
@@ -20,7 +20,7 @@ A 3×3 reel summons one undead soldier, which then fights an endless line of mon
 6. **Stage 6 and up:** the five monster tiers are equally likely (2000 bp each). HP and reward are both scaled by m_s = 1.30^(s−5) rounded half-up to hundredths, computed with integers (stage 10 is **3.71**, not 3.72 from compounding rounded values). There is no stage limit.
 7. **Reels:** six symbols. Each of the 9 cells is drawn after the result (rule R13), and every non-winning symbol appears at most twice.
 8. **RTP is measured, not tuned.** Implement the tables exactly and build a seeded Monte Carlo simulator. It reports normal, Feature Spin and total RTP with standard errors, trigger rates and cap hits. Parameters are never changed to hit 95%. All tables live in one rules object, so tuning later changes only data.
-9. **Art:** original palette-indexed pixel sprites defined in code, behind an asset manifest so real art can replace them. The soldiers are undead: skeleton **Footman**, **Armoured** skeleton, **Death Knight**. Normal mode is a forest with beasts; Feature Spin is hell with demons. Nothing from the docx's images (the Slotbound screenshots and 12 GIFs) enters the repo, and no layout is matched to them frame by frame. The layout comes from the docx's text: reels on the left, a horizontal battle lane on the right with 5 stone platforms, balance/bet/win on top, Spin and Auto below.
+9. **Art:** original palette-indexed pixel sprites defined in code, behind an asset manifest so real art can replace them. The soldiers are human warriors (changed 2026-12-11 at the product owner's request; they were undead skeletons): the **Footman** is a swordsman with a red cape, the **Armoured** a knight in plate with a kite shield and a sword, and the **Death Knight** a horned knight in dark plate on a brown horse. They are drawn at twice the pixel detail of the monsters (48×48 at res 2). Their reel symbols are crossed swords, a shield and a horse, and the Feature Spin symbol is a purple orb, as in the product owner's reference image. Normal mode is a forest with beasts; Feature Spin is hell with demons. Nothing from the docx's images (the Slotbound screenshots and 12 GIFs) enters the repo, and no layout is matched to them frame by frame. The layout comes from the docx's text: reels on the left, a horizontal battle lane on the right with 5 stone platforms, balance/bet/win on top, Spin and Auto below.
 10. **Two plans:** Plan A covers rules, engine, simulator and server. Plan B covers the page, playback, local mode, the stand-in admin, packaging and hub registration. Plan B plays back the event script Plan A's engine emits (below).
 11. **Server computes the whole round at spin.** Validate, debit the bet, then in one transaction `playRound` and store the round with its event script. Then credit the payout, so money moves once per round (`bet:` and `win:`). There is no mid-round state on the server. A reload replays the stored unseen round.
 12. **Money:** payout cents = `floor(bet × total / 100)`, where `total` is in hundredths of the bet. **Bet steps are whole coins:** 100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500 cents, so every payout is exact and RTP does not depend on the bet. (Q12 was accepted as "scratch-card's bet list", but scratch-card has one fixed price and no list. Plinko's list goes down to 10 cents. At that size, flooring 2-decimal multipliers to the cent would cost the player an estimated 1–1.5 points of RTP. Whole-coin steps were put to the user at plan handoff.)
@@ -145,11 +145,11 @@ Their HP multiplier and attack multiplier are drawn independently from ×2 6000,
   - Every kill pays ≥ 1 hundredth (rule check), so a round has at most `maxWin` kills.
   - Every exchange without a kill costs the soldier ≥ 1 HP, so every fight ends.
 - **R13 Reels.**
-  - Symbols: 0 Footman, 1 Armoured, 2 Death Knight, 3 Portal (Feature Spin), 4 Skull, 5 Tombstone.
+  - Symbols: 0 Footman (crossed swords), 1 Armoured (shield), 2 Death Knight (horse), 3 Orb (Feature Spin), 4 Skull, 5 Tombstone.
   - A soldier of level L shows its symbol a uniform count from L1 {3, 4, 5}, L2 {6, 7, 8}, L3 {9}.
-  - Feature Spin tier T shows T + 2 portals. A blank shows nothing three times.
+  - Feature Spin tier T shows T + 2 orbs. A blank shows nothing three times.
   - Each remaining cell is drawn uniformly from the symbols other than the result's symbol that appear fewer than 2 times. Then a Fisher–Yates shuffle.
-  - Feature Spin soldiers each get their own reel showing their type and level. Portals there are filler only.
+  - Feature Spin soldiers each get their own reel showing their type and level. Orbs there are filler only.
 
 ## Event script (Plan A produces, Plan B plays)
 

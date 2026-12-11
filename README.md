@@ -67,7 +67,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   Feature Spin). From stage 6 monster HP and rewards grow 1.30× per stage, without limit.
 - **Chests**, rolled on every kill in this order: green (heal, 20.00%: +50 to +350 HP, no cap), gold (20.00%: the
   kill's reward ×2, ×3, ×5, ×10 or ×20) and purple (Feature Spin, 0.29%).
-- **Feature Spin** is a hell world with demons. It summons one soldier, whatever the tier (3, 4 or 5 portals; the count
+- **Feature Spin** is a hell world with demons. It summons one soldier, whatever the tier (3, 4 or 5 orbs; the count
   is `featureSoldiers.perTier`, `[1, 1, 1]`), with boosted HP and attack and its own reels. A purple chest inside
   Feature Spin adds one more soldier to a queue; when one dies the next takes over the same monster. When the last one falls, the normal world resumes with a fresh monster if the Feature Spin
   came from a purple chest; a round that opened on Feature Spin ends there.

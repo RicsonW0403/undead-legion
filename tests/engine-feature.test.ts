@@ -155,7 +155,7 @@ describe('playRound, Feature Spin', () => {
     expect(of(ev, 'takeover')).toEqual([{ e: 'takeover', soldier: 2 }, { e: 'takeover', soldier: 3 }])
   })
 
-  it('the shipped rules (perTier [1,1,1]) make a direct tier 3 summon one soldier, with the opening still showing 5 portals', () => {
+  it('the shipped rules (perTier [1,1,1]) make a direct tier 3 summon one soldier, with the opening still showing 5 orbs', () => {
     expect(QUIET.featureSoldiers.perTier).toEqual([1, 1, 1])
     const { res, ev } = play(QUIET, { opening: [TIER[2]], soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] })
     expect(res.opening).toEqual({ kind: 'feature', tier: 3 })

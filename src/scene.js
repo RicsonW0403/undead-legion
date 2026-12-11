@@ -47,7 +47,8 @@ function hash(n) {
 // The first row of each sprite with a visible pixel, so labels sit just above the art rather than the 24 px box.
 const tops = new Map();
 function spriteTop(name) {
-  if (!tops.has(name)) tops.set(name, Math.max(0, SPRITES[name].rows.findIndex(r => /[^.]/.test(r))));
+  // in scene units: a res-2 sprite's art rows count half
+  if (!tops.has(name)) tops.set(name, Math.floor(Math.max(0, SPRITES[name].rows.findIndex(r => /[^.]/.test(r))) / (SPRITES[name].res ?? 1)));
   return tops.get(name);
 }
 

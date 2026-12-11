@@ -1,7 +1,7 @@
 # Measured RTP, V5.9-R2 rules with one soldier per Feature Spin (2026-12-11)
 
 The product owner chose one soldier per Feature Spin (2026-12-11), so `featureSoldiers.perTier` is now `[1, 1, 1]`.
-The tier (3, 4 or 5 portals) still shows on the reels but no longer changes the soldier count. The sheet gives all three
+The tier (3, 4 or 5 orbs) still shows on the reels but no longer changes the soldier count. The sheet gives all three
 tiers the same soldier tables and states no count per tier, and its reference animation reveals one soldier on three
 reels (type, level, boost). This replaces `2026-12-10-v5.9-r2.md` (`[1, 2, 3]`, 107.39%). No other rule value changed;
 crit still applies in both worlds (design decision 3).
