@@ -15,6 +15,7 @@
 //   6. a slow seen (this test's server holds one POST …/seen for 4 s): Spin stays disabled and the hub hears nothing
 //      until it settles, the line says "Waiting for the wallet…" past 2 s, then exactly one hub:balance; and none
 //      arrives during the next round's playback;
+//   7. a Buy Feature of tier 1 at bet 1: the platform records one debit of the tier's price;
 //   plus: the local test hooks (?force, ?beat, ?speed, window.__legion) do nothing in server mode; opened without a
 //   session the page asks to open the game from the games site (a link only when not framed).
 //   npm run build && source tools/env.sh && node tools/e2e-test.mjs
@@ -311,6 +312,23 @@ try {
     await page.waitForFunction((n) => window.__msgs.length > n + 1, n, { timeout: 5000 }).catch(() => {});
     await sleep(300);
     check('6. that round: one more hub:balance once it has played', (await msgs()).length === n + 2, JSON.stringify(await msgs()));
+  }
+
+  // 7. Buy Feature: the BUY button's tier 1 at bet 1 is one debit of the tier's price, a Feature Spin settled and seen.
+  {
+    draw = forced(WIN);
+    const cost = BET * RULES.buyFeature.price[0];
+    const movesBefore = platform.moves.length;
+    await frame.click('#buy-btn');
+    await frame.click('.buy-go[data-tier="1"]');
+    await waitPlaying(frame);
+    await waitEnded(frame);
+    await sleep(500);
+    const moved = platform.moves.slice(movesBefore);
+    const [row] = (await spinsRows()).slice(-1);
+    check('7. a server-mode buy of tier 1 at bet 1 makes the platform record one debit of the price', moved.filter((m) => m.kind === 'debit').length === 1
+      && moved.find((m) => m.kind === 'debit').amount === cost, JSON.stringify(moved));
+    check('7. the buy is a settled spin, marked seen', row.status === 'settled' && row.seen_at !== null, JSON.stringify(row));
   }
 
   // 3. ⌂ asks the hub to close the game; the iframe stays where it is.

@@ -16,7 +16,7 @@ const stat = (id, name) => { $(`#${id} .stat-label`).textContent = name; };
 
 /**
  * Fills in the words and wires the controls. `on`: betDown(), betUp(), spin(), auto() (Auto or Stop pressed),
- * autoPick(n), speed(), skip(), topUp(), paytable(), history(), mute(), home(event), tap() (any press: unlocks sound),
+ * autoPick(n), speed(), skip(), topUp(), paytable(), history(), buy(), mute(), home(event), tap() (any press: unlocks sound),
  * and in local mode only featureTest(kind): the Auto menu then also offers the test triggers (FEATURE_TESTS).
  */
 export function createUI(on) {
@@ -35,6 +35,8 @@ export function createUI(on) {
   label($('#home-btn'), S.allGames);
   label($('#pay-btn'), S.paytable);
   label($('#hist-btn'), S.history);
+  $('#buy-btn').textContent = S.buy;
+  label($('#buy-btn'), S.buyTitle);
   label($('#mute-btn'), S.mute); // a toggle: "Mute", pressed while muted
   const close = $('#modal .close');
   close.textContent = S.closeMark;
@@ -56,6 +58,7 @@ export function createUI(on) {
   wire('#topup-btn', () => on.topUp());
   wire('#pay-btn', () => on.paytable());
   wire('#hist-btn', () => on.history());
+  wire('#buy-btn', () => on.buy());
   wire('#mute-btn', () => on.mute());
   menu.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-n], button[data-test]');
@@ -82,7 +85,7 @@ export function createUI(on) {
 /**
  * Draws the controls from a view: { balance (cents or null), local, bet, win (text), canSpin, betDown, betUp (each
  * enabled), auto (left, or null while Auto is off), canAuto, playing (Skip shown), speedText, showTopUp, topUpBusy,
- * muted, home (show ⌂), homeHref }.
+ * muted, home (show ⌂), homeHref, buy: { shown, enabled } (the BUY button over the reels' corner) }.
  */
 export function render(v) {
   const bal = $('#balance');
@@ -93,6 +96,8 @@ export function render(v) {
   $('#bet-down').disabled = !v.betDown;
   $('#bet-up').disabled = !v.betUp;
   $('#spin-btn').disabled = !v.canSpin;
+  $('#buy-btn').hidden = !v.buy?.shown;
+  $('#buy-btn').disabled = !v.buy?.enabled;
   const auto = $('#auto-btn');
   auto.textContent = v.auto ? S.autoStop(v.auto.left) : S.auto;
   auto.disabled = v.auto ? false : !v.canAuto;
@@ -190,6 +195,38 @@ export function placeLine(layout) {
   }
   el.style.left = `${Math.round(cx)}px`;
   el.style.top = `${Math.round(cy)}px`;
+}
+
+/**
+ * Puts BUY centred on the reel frame's top-right corner, from the scene's layout (CSS px). The frame has room around
+ * its symbols, so the button sits on the frame's edge and covers no symbol.
+ */
+export function placeBuy(layout) {
+  const el = $('#buy-btn');
+  if (!layout) return;
+  const { reels } = layout;
+  el.style.left = `${Math.round(reels.x + reels.w)}px`;
+  el.style.top = `${Math.round(reels.y)}px`;
+}
+
+/**
+ * The Buy Feature dialog: a row per tier (soldiers, price in bets, cost in coins) with a Buy button, disabled when the
+ * balance can't cover it, then the note. `buy` = { prices, bet, balance, perTier } in cents; onBuy(tier) runs after the
+ * dialog has closed.
+ */
+export function openBuy({ prices, bet, balance, perTier }, onBuy) {
+  const rows = prices.map((price, k) => {
+    const cost = bet * price;
+    return `<li class="buy-row"><span class="buy-tier">${esc(S.buyTier(k + 1, perTier[k]))}</span><span class="buy-price">${esc(S.buyPrice(price))}</span>`
+      + `<span class="buy-cost">${esc(S.buyCost(coins(cost)))}</span><button class="buy-go" data-tier="${k + 1}"${balance == null || balance < cost ? ' disabled' : ''}>${esc(S.buy)}</button></li>`;
+  }).join('');
+  const body = openModal(S.buyTitle, `<ul class="buy-list">${rows}</ul><p class="rules-text">${esc(S.buyNote)}</p>`);
+  body.querySelector('.buy-list').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tier]');
+    if (!b || b.disabled) return;
+    closeModal();
+    onBuy(Number(b.dataset.tier));
+  });
 }
 
 export function openModal(title, html) {

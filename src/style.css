@@ -59,6 +59,20 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .line.bad { border-color: rgba(255, 120, 120, .5); }
 .line.bad .line-text { color: #ff9b9b; }
 
+/* BUY: centred on the reel frame's top-right corner (left/top set by placeBuy) */
+.buy-btn { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); z-index: 3; height: 22px; padding: 0 8px; border-radius: 999px;
+  border: 1px solid rgba(255, 208, 74, .7); background: #2a1a05; color: var(--gold); font-size: 11px; font-weight: 900; letter-spacing: .05em; }
+.buy-btn:disabled { opacity: .45; }
+.buy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.buy-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 8px;
+  background: var(--chip); border-left: 3px solid var(--gold); font-size: 13px; font-variant-numeric: tabular-nums; }
+.buy-tier { font-weight: 800; }
+.buy-price { color: var(--muted); grid-row: 2; font-size: 12px; }
+.buy-cost { grid-row: 2; font-size: 12px; color: var(--gold); text-align: right; }
+.buy-go { grid-column: 2; grid-row: 1; height: 30px; padding: 0 14px; border-radius: 8px; border: 0; font-weight: 800; color: #1a0e04;
+  background: linear-gradient(180deg, #ffb35a, #e8621a); }
+.buy-go:disabled { opacity: .35; }
+
 /* ---------- the page blocked (server mode): the session ended, or the game can't load ---------- */
 .blocked { position: fixed; inset: 0; z-index: 50; display: grid; align-content: center; justify-items: center; gap: 16px;
   padding: 24px; text-align: center; background: linear-gradient(180deg, var(--bg2), var(--bg1)); }

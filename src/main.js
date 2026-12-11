@@ -44,7 +44,7 @@ import { createScene } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
 import { S } from './strings.js';
-import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
+import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBuy, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
 
 const LINE_ROOM = 40; // CSS px kept free between the reels and the lane in portrait, for the line (two rows)
 const q = new URLSearchParams(location.search);
@@ -188,7 +188,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     view: {
       draw,
-      line(main, note) { showLine(main, note); placeLine(scene.layout()); },
+      line(main, note) { showLine(main, note); placeLine(scene.layout()); placeBuy(scene.layout()); },
       show,
       reels: () => frame[0]?.reels ?? null,
       // A clicked Spin keeps focus as it goes disabled; let the keys (S, Esc, 1/2/4) reach the page.
@@ -216,6 +216,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       speedText: S.speeds[SPEEDS.indexOf(st.speed)] ?? S.speeds[0],
       showTopUp: local && !!backend.topUp && !!st.rules && st.shown != null && st.shown < Math.min(...all) && game.idle(),
       topUpBusy: st.topUpBusy,
+      // BUY: while the rules offer it and no round plays or is watched; pressable when a spin could start
+      buy: { shown: st.rules?.buyFeature?.enabled === true && game.idle() && st.round?.kind !== 'watch', enabled: spinOk },
       muted: sfx.isMuted(),
       // ⌂: server mode only; in the hub's iframe it asks the hub to close the game, else it links to the games site
       home: !local && !!hubUrl,
@@ -291,6 +293,11 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     topUp: () => void game.topUp(),
     paytable: () => { if (st.rules) openPaytable(st.rules); },
     history,
+    buy() {
+      const r = st.rules;
+      if (!r?.buyFeature?.enabled || !spinAllowed() || st.auto) return;
+      openBuy({ prices: r.buyFeature.price, bet: st.bet, balance: st.shown, perTier: r.featureSoldiers.perTier }, (t) => { sfx.click(); void game.buy(t); });
+    },
     mute: () => { if (sfx.toggleMute()) sfx.hush(); draw(); },
     // ⌂ in the hub's iframe asks the hub to close the game; opened directly it is a plain link to the games site
     home: (e) => { if (hub.close()) e.preventDefault(); },
@@ -318,6 +325,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     scene.resize();
     scene.render(...frame);
     placeLine(scene.layout());
+    placeBuy(scene.layout());
   }).observe(canvas);
 
   draw();

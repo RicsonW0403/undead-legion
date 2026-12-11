@@ -367,7 +367,7 @@ const layoutProblems = (page) => page.evaluate(() => {
   if (doc.scrollWidth > vw || doc.scrollHeight > vh || document.body.scrollHeight > vh) bad.push(`document scrolls ${doc.scrollWidth}x${doc.scrollHeight}`);
   const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]');
   const name = (el) => el.id || el.className || el.tagName;
-  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span')].filter(shown);
+  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span, #buy-btn')].filter(shown);
   for (const el of els) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
@@ -386,6 +386,13 @@ const layoutProblems = (page) => page.evaluate(() => {
     }
   }
   const main = document.getElementById('main').getBoundingClientRect();
+  // BUY sits on the reel frame's corner by design, so it may touch the frame; it may not cover the result line.
+  const buy = document.getElementById('buy-btn');
+  if (shown(buy) && shown(document.getElementById('line'))) {
+    const a = buy.getBoundingClientRect();
+    const b = document.getElementById('line').getBoundingClientRect();
+    if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) bad.push('BUY covers the line');
+  }
   if (main.height < 150) bad.push(`scene only ${main.height}px tall`);
   const line = document.getElementById('line');
   if (shown(line)) {
@@ -437,6 +444,79 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     await page.screenshot({ path: `shots/game-line-${tag}.png` });
   }, size);
 }
+
+// ---------- Buy Feature: BUY over the reel frame's corner, its dialog, buying, and the rules switching it off ----------
+const RULES_KEY = 'undead-legion-test-rules-v2';
+const BUY = RULES.buyFeature;
+const PER_TIER = RULES.featureSoldiers.perTier;
+const visible = (page, sel) => page.$eval(sel, (el) => el.getClientRects().length > 0 && !el.closest('[hidden]')).catch(() => false);
+const buyBox = (page) => page.$eval('#buy-btn', (el) => {
+  const r = el.getBoundingClientRect();
+  const main = document.getElementById('main').getBoundingClientRect();
+  const L = window.__legion.layout;
+  return { inside: r.left >= 0 && r.top >= main.top && r.right <= innerWidth && r.bottom <= innerHeight,
+    cx: r.left + r.width / 2 - main.left, cy: r.top + r.height / 2 - main.top, corner: [L.reels.x + L.reels.w, L.reels.y] };
+});
+for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
+  const tag = `${size.width}x${size.height}`;
+  await group(`Buy Feature ${tag}`, 'speed=4', async ({ page }) => {
+    const b = await buyBox(page);
+    check(`${tag}: BUY shows centred on the reel frame's top-right corner, inside the viewport`, await visible(page, '#buy-btn') && b.inside
+      && Math.abs(b.cx - b.corner[0]) <= 1 && Math.abs(b.cy - b.corner[1]) <= 1, JSON.stringify(b));
+    const bad = await layoutProblems(page);
+    check(`${tag}: with BUY shown nothing overflows or overlaps`, bad.length === 0, bad.join('; '));
+    if (size === PORTRAIT) await page.screenshot({ path: 'shots/game-buy-btn-390x844.png' });
+  }, size);
+}
+await group('Buy Feature', 'speed=4', async ({ page }) => {
+  check('BUY shows and is enabled when idle', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));
+  await page.click('#buy-btn');
+  await page.waitForSelector('#modal:not([hidden]) .buy-row');
+  const rows = await page.$$eval('.buy-row', (rs) => rs.map((r) => [r.querySelector('.buy-tier').textContent, r.querySelector('.buy-price').textContent, r.querySelector('.buy-cost').textContent]));
+  check('the dialog lists the three tiers at their price and cost at bet 1', JSON.stringify(rows)
+    === JSON.stringify(BUY.price.map((p, k) => [S.buyTier(k + 1, PER_TIER[k]), S.buyPrice(p), S.buyCost(coins(BET * p))])), JSON.stringify(rows));
+  check('the dialog shows the title and the note', await text(page, '#modal-title') === S.buyTitle && (await text(page, '#modal .modal-body')).includes(S.buyNote));
+  await page.screenshot({ path: 'shots/game-buy-390x844.png' });
+  await page.click('.buy-go[data-tier="2"]');
+  check('Buy closes the dialog', !(await visible(page, '#modal')));
+  await page.waitForFunction(() => window.__legion.playing);
+  check('BUY hides while the round plays', !(await visible(page, '#buy-btn')));
+  await page.click('#skip-btn');
+  await settled(page, 1);
+  const h = await hook(page);
+  const soldiers = h.spin.events.filter((e) => e.e === 'summon').length;
+  check('tier 2: a tier-2 Feature Spin with 2 soldiers', h.spin.buy === 2 && h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 2 && soldiers === PER_TIER[1],
+    JSON.stringify({ buy: h.spin.buy, opening: h.spin.opening, soldiers }));
+  check('it took the cost: 248 coins at bet 1 less the payout', await balanceText(page) === coins(START - BET * BUY.price[1] + h.spin.payout), await balanceText(page));
+  check('BUY is back once the round has settled', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));
+  // History: a watched round hides BUY.
+  await page.click('#hist-btn');
+  await page.waitForSelector('.history tr.tap');
+  await page.click('.history tr.tap');
+  await page.waitForFunction(() => window.__legion.playing);
+  check('BUY hides while a history round is watched', !(await visible(page, '#buy-btn')));
+  await page.click('#skip-btn');
+  await page.waitForFunction(() => !window.__legion.playing);
+  await page.waitForTimeout(200);
+  check('BUY returns after watching', await visible(page, '#buy-btn'));
+});
+await group('Buy Feature: a balance of 200 coins', '', async ({ page }) => {
+  const low = 200 * 100;
+  await page.evaluate(([k, bal]) => localStorage.setItem(k, JSON.stringify({ v: 1, balance: bal, nextId: 1, spins: [] })), [SAVE_KEY, low]);
+  await page.reload({ waitUntil: 'networkidle' });
+  await ready(page);
+  await page.click('#buy-btn');
+  await page.waitForSelector('.buy-row');
+  const off = await page.$$eval('.buy-go', (bs) => bs.map((b) => b.disabled));
+  check('tier 1 can be bought; tier 2 and 3 are disabled', JSON.stringify(off) === JSON.stringify(BUY.price.map((p) => BET * p > low)) && !off[0] && off[1] && off[2], JSON.stringify(off));
+});
+await group('Buy Feature: rules without it', '', async ({ page }) => {
+  check('with the default rules BUY shows', await visible(page, '#buy-btn'));
+  await page.evaluate(([k, rules]) => localStorage.setItem(k, JSON.stringify({ ...rules, buyFeature: { ...rules.buyFeature, enabled: false } })), [RULES_KEY, RULES]);
+  await page.reload({ waitUntil: 'networkidle' });
+  await ready(page);
+  check('rules with Buy Feature switched off hide BUY', !(await visible(page, '#buy-btn')));
+});
 
 // ---------- the top-up (local mode, balance below the smallest bet) and its layout ----------
 await group('top-up', '', async ({ page }) => {
