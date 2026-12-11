@@ -128,7 +128,7 @@ describe('rules', () => {
     const session = await client(server.base).post('/api/session', { launch: fake.launch(playerId) })
     const spin = await client(server.base, session.json.token).post('/api/legion/spins', { key: 'admin-test-spin', bet: 100 })
     expect(spin.status).toBe(200)
-    const [{ rules }] = await sql<{ rules: Rules }[]>`select rules from legion_spins where id = ${spin.json.spin.id}`
+    const [{ rules }] = await sql<{ rules: Rules }[]>`select rules from legion_spins_v2 where id = ${spin.json.spin.id}`
     expect(rules.critPpm).toBe(60_000)
 
     const stale = await admin.put('/api/admin/rules', { rules: withCrit(700), version: 0 })

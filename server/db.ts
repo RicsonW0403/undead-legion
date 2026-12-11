@@ -56,16 +56,24 @@ export async function migrate(sql: Sql) {
         expires_at timestamptz not null
       )`
     await tx`create index if not exists legion_logins_player on legion_logins (player_id)`
+    // The V6.1 tables are new (…_v2): the V5.9 legion_spins and legion_rules_revisions are left as they are, never read
+    // and never dropped, because V5.9 snapshots and revisions are not V6.1 rules. Every index name is new too (index
+    // names are schema-global, so one shared with an old table would be skipped by `if not exists`).
     // A spin: debiting → paying → settled, debiting → settled (payout 0), or debiting → void. `rules` is the
     // snapshot of what the spin was played with: the Rules plus revisionId. The round is played after the debit.
     // The spin's wallet tx ids are bet:<tx_ref> and win:<tx_ref>: random, so a reset or restored database can't reuse one.
+    // `buy` is the Buy Feature tier (null for a spin); `cost` is what the debit takes, in cents, fixed at insert
+    // (bet for a spin, bet × the tier's price for a buy), and what a refund pays back.
+    // A round the engine could not play (or an old snapshot) is refunded: events [], payout = cost, refunded true.
     await tx`
-      create table if not exists legion_spins (
+      create table if not exists legion_spins_v2 (
         id bigserial primary key,
         player_id uuid not null references legion_players(id),
         key text not null,
         tx_ref text not null default replace(gen_random_uuid()::text, '-', ''),
         bet integer not null,
+        buy smallint check (buy is null or buy between 1 and 3),
+        cost bigint not null,
         rules jsonb not null,
         opening jsonb,
         total integer not null default 0,
@@ -76,19 +84,16 @@ export async function migrate(sql: Sql) {
         payout bigint not null default 0,
         events jsonb,
         status text not null default 'debiting' check (status in ('debiting', 'paying', 'settled', 'void')),
+        refunded boolean not null default false,
         seen_at timestamptz,
         created_at timestamptz not null default now(),
         unique (player_id, key)
       )`
-    // every query orders by id; the (player_id, created_at) index of the first version is unused
-    await tx`drop index if exists legion_spins_player`
-    // a round the engine could not play is refunded: events [], payout = bet, refunded true
-    await tx`alter table legion_spins add column if not exists refunded boolean not null default false`
-    await tx`create index if not exists legion_spins_player_id on legion_spins (player_id, id desc)`
+    await tx`create index if not exists legion_spins_v2_player_id on legion_spins_v2 (player_id, id desc)`
     // the sweep looks only at spins still waiting on the wallet
-    await tx`create index if not exists legion_spins_open on legion_spins (status) where status in ('debiting', 'paying')`
+    await tx`create index if not exists legion_spins_v2_open on legion_spins_v2 (status) where status in ('debiting', 'paying')`
     await tx`
-      create table if not exists legion_rules_revisions (
+      create table if not exists legion_rules_revisions_v2 (
         id bigserial primary key,
         version integer not null unique,
         rules jsonb not null,

@@ -22,16 +22,18 @@ describe('database', () => {
       const rows = await sql<{ table_name: string }[]>`
         select table_name from information_schema.tables where table_name like 'legion_%' order by table_name`
       // no admin table: admins come from the hub's role headers (Contract 3)
-      expect(rows.map((r) => r.table_name)).toEqual(['legion_logins', 'legion_players', 'legion_rules_revisions', 'legion_spins'])
-      const idx = await sql<{ indexname: string }[]>`select indexname from pg_indexes where indexname = 'legion_spins_player_id'`
+      expect(rows.map((r) => r.table_name)).toEqual(['legion_logins', 'legion_players', 'legion_rules_revisions_v2', 'legion_spins_v2'])
+      const idx = await sql<{ indexname: string }[]>`select indexname from pg_indexes where indexname = 'legion_spins_v2_player_id'`
       expect(idx).toHaveLength(1)
       const [player] = await sql<{ id: string }[]>`insert into legion_players (id, name) values (gen_random_uuid(), 'T') returning id`
       const [spin] = await sql<{ tx_ref: string; status: string; payout: number }[]>`
-        insert into legion_spins (player_id, key, bet, rules) values (${player.id}, 'k', 400, '{}') returning tx_ref, status, payout`
+        insert into legion_spins_v2 (player_id, key, bet, cost, rules) values (${player.id}, 'k', 400, 400, '{}') returning tx_ref, status, payout`
       expect(spin.tx_ref).toMatch(/^[0-9a-f]{32}$/)
       expect([spin.status, spin.payout]).toEqual(['debiting', 0])
-      await expect(sql`insert into legion_spins (player_id, key, bet, rules) values (${player.id}, 'k', 400, '{}')`).rejects.toThrow()
-      await expect(sql`insert into legion_spins (player_id, key, bet, rules, status) values (${player.id}, 'k2', 400, '{}', 'unrevealed')`).rejects.toThrow()
+      await expect(sql`insert into legion_spins_v2 (player_id, key, bet, cost, rules) values (${player.id}, 'k', 400, 400, '{}')`).rejects.toThrow()
+      await expect(sql`insert into legion_spins_v2 (player_id, key, bet, cost, rules, status) values (${player.id}, 'k2', 400, 400, '{}', 'unrevealed')`).rejects.toThrow()
+      await expect(sql`insert into legion_spins_v2 (player_id, key, bet, cost, rules, buy) values (${player.id}, 'k3', 400, 400, '{}', 4)`).rejects.toThrow()
+      await expect(sql`insert into legion_spins_v2 (player_id, key, bet, rules) values (${player.id}, 'k4', 400, '{}')`).rejects.toThrow()
     } finally {
       await sql.end()
     }

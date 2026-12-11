@@ -1,5 +1,7 @@
-// The live rules and their history. Every save is a new row in legion_rules_revisions with the next
-// version number; the newest row is live. With none saved, the defaults (RULES) are live as version 0.
+// The live rules and their history. Every save is a new row in legion_rules_revisions_v2 with the next
+// version number; the newest row is live. With none saved, the defaults (RULES) are live as version 0. When the
+// newest row's rules fail checkRules (a revision from before the rules changed shape), the defaults are live too,
+// at that row's version (so a save based on it is not stale) and with no revisionId.
 // New spins use the live rules; a spin keeps the snapshot it was played with.
 
 import type { Sql } from './db.ts'
@@ -33,12 +35,15 @@ export type RulesStore = ReturnType<typeof createRulesStore>
 
 export function createRulesStore(sql: Sql) {
   type Row = { id: number; version: number; rules: Rules; note: string | null; saved_by: string; created_at: Date }
-  const live = (row: Row | undefined): LiveRules =>
-    row ? { rules: row.rules, version: row.version, updatedAt: row.created_at.getTime(), revisionId: row.id } : { rules: structuredClone(RULES), version: 0, updatedAt: null, revisionId: null }
+  const live = (row: Row | undefined): LiveRules => {
+    if (!row) return { rules: structuredClone(RULES), version: 0, updatedAt: null, revisionId: null }
+    if (checkRules(row.rules).length) return { rules: structuredClone(RULES), version: row.version, updatedAt: row.created_at.getTime(), revisionId: null }
+    return { rules: row.rules, version: row.version, updatedAt: row.created_at.getTime(), revisionId: row.id }
+  }
 
   const store = {
     async live(): Promise<LiveRules> {
-      const [row] = await sql<Row[]>`select * from legion_rules_revisions order by version desc limit 1`
+      const [row] = await sql<Row[]>`select * from legion_rules_revisions_v2 order by version desc limit 1`
       return live(row)
     },
 
@@ -51,12 +56,12 @@ export function createRulesStore(sql: Sql) {
       return sql.begin(async (tx) => {
         // one save at a time; the unique version is a second guard
         await tx`select pg_advisory_xact_lock(hashtext('legion_rules'))`
-        const [latest] = await tx<{ version: number }[]>`select version from legion_rules_revisions order by version desc limit 1`
+        const [latest] = await tx<{ version: number }[]>`select version from legion_rules_revisions_v2 order by version desc limit 1`
         if ((latest?.version ?? 0) !== version) {
           throw new HttpError(409, 'The rules were changed by someone else. Reload and try again.', 'stale_version')
         }
         const [row] = await tx<Row[]>`
-          insert into legion_rules_revisions (version, rules, note, saved_by)
+          insert into legion_rules_revisions_v2 (version, rules, note, saved_by)
           values (${version + 1}, ${tx.json(saved as never)}, ${note?.trim().slice(0, 200) || null}, ${by})
           returning *`
         return live(row)
@@ -64,13 +69,13 @@ export function createRulesStore(sql: Sql) {
     },
 
     async history(limit = 100): Promise<RulesRevision[]> {
-      const rows = await sql<Row[]>`select * from legion_rules_revisions order by version desc limit ${limit}`
+      const rows = await sql<Row[]>`select * from legion_rules_revisions_v2 order by version desc limit ${limit}`
       return rows.map((r) => ({ id: r.id, version: r.version, note: r.note, savedBy: r.saved_by, createdAt: r.created_at.getTime(), rules: r.rules }))
     },
 
     /** Make an earlier revision's rules live again, as a new version. 404 when there's no such revision. */
     async restore(id: number, version: number, by: string): Promise<LiveRules> {
-      const [row] = await sql<Row[]>`select * from legion_rules_revisions where id = ${id}`
+      const [row] = await sql<Row[]>`select * from legion_rules_revisions_v2 where id = ${id}`
       if (!row) throw new HttpError(404, 'No such version', 'no_version')
       return store.save(row.rules, version, by, `Restored version ${row.version}`)
     },

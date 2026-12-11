@@ -57,7 +57,7 @@ async function setup(opts: { balance?: number; sweepMs?: number; shipped?: boole
     },
     seen: (id: number) => c.post(`/api/legion/spins/${id}/seen`, {}),
     rules: createRulesStore(sql),
-    status: async (id: number) => (await sql<{ status: string }[]>`select status from legion_spins where id = ${id}`)[0].status,
+    status: async (id: number) => (await sql<{ status: string }[]>`select status from legion_spins_v2 where id = ${id}`)[0].status,
     calls: (kind: 'debit' | 'credit') => fake.requests.filter((q) => q.path === `/api/wallet/${kind}`).length,
     async restart(sweepMs: number) {
       await server.close()
@@ -67,7 +67,7 @@ async function setup(opts: { balance?: number; sweepMs?: number; shipped?: boole
   }
 }
 
-const refOf = async (sql: Sql, id: number) => (await sql<{ tx_ref: string }[]>`select tx_ref from legion_spins where id = ${id}`)[0].tx_ref
+const refOf = async (sql: Sql, id: number) => (await sql<{ tx_ref: string }[]>`select tx_ref from legion_spins_v2 where id = ${id}`)[0].tx_ref
 const saveRules = async (t: Awaited<ReturnType<typeof setup>>, edit: (r: Rules) => void, base: Rules = V59) => {
   const rules = structuredClone(base)
   edit(rules)
@@ -77,7 +77,7 @@ const saveRules = async (t: Awaited<ReturnType<typeof setup>>, edit: (r: Rules) 
   await t.rules.save(rules, live.version, 'test')
 }
 
-const SPIN_KEYS = ['bet', 'capped', 'createdAt', 'events', 'feature', 'id', 'kills', 'normal', 'opening', 'payout', 'refunded', 'seenAt', 'status', 'total']
+const SPIN_KEYS = ['bet', 'buy', 'capped', 'cost', 'createdAt', 'events', 'feature', 'id', 'kills', 'normal', 'opening', 'payout', 'refunded', 'seenAt', 'status', 'total']
 
 describe('a spin', () => {
   it('a blank spin: one debit, no credit, settled with payout 0 and events [reels, end]', async () => {
@@ -85,7 +85,7 @@ describe('a spin', () => {
     const r = await t.spin(BLANK)
     expect(r.status).toBe(200)
     expect(Object.keys(r.json.spin).sort()).toEqual(SPIN_KEYS)
-    expect(r.json.spin).toMatchObject({ bet: 100, status: 'settled', payout: 0, total: 0, kills: 0, capped: false, seenAt: null, refunded: false })
+    expect(r.json.spin).toMatchObject({ bet: 100, status: 'settled', payout: 0, total: 0, kills: 0, capped: false, seenAt: null, refunded: false, buy: null, cost: 100 })
     expect(r.json.spin.opening).toEqual({ kind: 'blank' })
     expect(r.json.spin.events.map((e: { e: string }) => e.e)).toEqual(['reels', 'end'])
     const ref = await refOf(t.sql, r.json.spin.id)
@@ -155,7 +155,7 @@ describe('retries and the same key', () => {
     const [a, b] = await Promise.all([t.c.post('/api/legion/spins', body), t.c.post('/api/legion/spins', body)])
     expect([a.status, b.status]).toEqual([200, 200])
     expect(a.json.spin.id).toBe(b.json.spin.id)
-    const [{ n }] = await t.sql<{ n: number }[]>`select count(*) as n from legion_spins`
+    const [{ n }] = await t.sql<{ n: number }[]>`select count(*) as n from legion_spins_v2`
     expect(n).toBe(1)
     await t.server.api.settlePending()
     expect(t.fake.moves.filter((m) => m.kind === 'debit')).toHaveLength(1)
@@ -315,7 +315,7 @@ describe('rules changed by an admin', () => {
   it('a bet no longer offered is 400 bad_spin; a spin made before keeps its snapshot, events and payout', async () => {
     const t = await setup({ balance: 10_000 })
     const before = await t.spin(WIN43)
-    const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins where id = ${before.json.spin.id}`
+    const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins_v2 where id = ${before.json.spin.id}`
     expect(rules).toEqual({ ...V59, revisionId: (await t.rules.live()).revisionId })
     await saveRules(t, (r) => { r.betSteps = [200, 300]; r.maxWin = 500 })
     const stale = await t.spin(WIN43, { bet: 100 })
@@ -325,7 +325,7 @@ describe('rules changed by an admin', () => {
     const live = await t.rules.live()
     const ok = await t.spin(WIN43, { bet: 200 })
     expect(ok.json.spin).toMatchObject({ bet: 200, payout: 86 })
-    const [{ rules: snap }] = await t.sql<{ rules: Rules & { revisionId: number } }[]>`select rules from legion_spins where id = ${ok.json.spin.id}`
+    const [{ rules: snap }] = await t.sql<{ rules: Rules & { revisionId: number } }[]>`select rules from legion_spins_v2 where id = ${ok.json.spin.id}`
     expect(snap.revisionId).toBe(live.revisionId)
     expect(snap.maxWin).toBe(500)
     expect((await t.c.get('/api/legion/me')).json.rules).toEqual(live.rules)
@@ -338,7 +338,7 @@ describe('rules saved with a perTier', () => {
     const t = await setup({ balance: 10_000 })
     await saveRules(t, (r) => { r.featureSoldiers.perTier = [2, 2, 4] })
     expect((await t.rules.live()).rules.featureSoldiers.perTier).toEqual([2, 2, 4])
-    const [row] = await t.sql<{ rules: Rules }[]>`select rules from legion_rules_revisions order by version desc limit 1`
+    const [row] = await t.sql<{ rules: Rules }[]>`select rules from legion_rules_revisions_v2 order by version desc limit 1`
     expect(row.rules.featureSoldiers.perTier).toEqual([2, 2, 4])
   })
 })
@@ -369,7 +369,7 @@ describe('a spin held on the wallet keeps its snapshot (Review Focus 4)', () => 
         { kind: 'credit', txId: `win:${ref}`, amount: 43 },
       ])
       expect(t.fake.balance(t.playerId)).toBe(9_943)
-      const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins where id = ${id}`
+      const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins_v2 where id = ${id}`
       expect(rules.revisionId).toBe(v59Revision)
       expect(rules.maxWin).toBe(RULES.maxWin)
       expect(rules.betSteps).toEqual(RULES.betSteps)
@@ -493,5 +493,157 @@ describe('a round that cannot be played is refunded', () => {
     expect(r.json.spin).toMatchObject({ status: 'debiting', refunded: false, events: null })
     expect(t.calls('credit')).toBe(0)
     expect(t.logs.some((l) => String(l[0]).includes('unexpected error'))).toBe(true)
+  })
+})
+
+describe('Buy Feature', () => {
+  /** Saves rules with Buy Feature on or off, and the given prices. */
+  const buyRules = (t: Awaited<ReturnType<typeof setup>>, enabled: boolean, price?: number[]) =>
+    saveRules(t, (r) => { r.buyFeature = { enabled, price: price ?? r.buyFeature.price } }, RULES)
+  const priceOf = (tier: number, bet = 100) => bet * RULES.buyFeature.price[tier - 1]
+
+  it('a buy of tier 2 at bet 100 debits its cost once and plays a tier-2 Feature Spin with 2 soldiers', async () => {
+    const t = await setup({ balance: 100_000, shipped: true })
+    const cost = priceOf(2)
+    expect(cost).toBe(24_800)
+    const r = await t.spin({}, { buy: 2 })
+    expect(r.status).toBe(200)
+    expect(r.json.spin).toMatchObject({ bet: 100, buy: 2, cost, opening: { kind: 'feature', tier: 2 }, refunded: false })
+    expect(r.json.spin.events.filter((e: { e: string }) => e.e === 'summon')).toHaveLength(RULES.featureSoldiers.perTier[1])
+    expect(r.json.spin.events.find((e: { e: string }) => e.e === 'end').spent).toBe(RULES.buyFeature.price[1] * PAY_UNIT)
+    const ref = await refOf(t.sql, r.json.spin.id)
+    expect(t.fake.moves[0]).toEqual({ kind: 'debit', txId: `bet:${ref}`, amount: cost })
+    expect(t.fake.moves.filter((m) => m.kind === 'debit')).toHaveLength(1)
+    expect(t.fake.balance(t.playerId)).toBe(100_000 - cost + r.json.spin.payout)
+    const [row] = await t.sql<{ buy: number; cost: number }[]>`select buy, cost from legion_spins_v2 where id = ${r.json.spin.id}`
+    expect(row).toEqual({ buy: 2, cost })
+    expect((await t.c.get(`/api/legion/spins/${r.json.spin.id}`)).json.spin).toEqual(r.json.spin)
+    expect((await t.c.get('/api/legion/spins')).json.spins[0]).toMatchObject({ buy: 2, cost })
+  })
+
+  it('a null buy is a spin; a buy that is not 1, 2 or 3 is bad_spin and nothing is debited', async () => {
+    const t = await setup({ balance: 100_000, shipped: true })
+    const ok = await t.spin(BLANK, { buy: null })
+    expect(ok.json.spin).toMatchObject({ buy: null, cost: 100 })
+    for (const buy of [0, 4, 1.5, '2', true, [2]]) {
+      const r = await t.spin(undefined, { buy })
+      expect([r.status, r.json.code, r.json.error]).toEqual([400, 'bad_spin', 'buy must be 1, 2 or 3'])
+    }
+    expect(t.calls('debit')).toBe(1)
+  })
+
+  it('a buy with Buy Feature off is refused 400 buy_off and nothing is debited', async () => {
+    const t = await setup({ balance: 100_000 })
+    await buyRules(t, false)
+    const r = await t.spin(undefined, { buy: 1 })
+    expect([r.status, r.json.code, r.json.error]).toEqual([400, 'buy_off', "Buy Feature isn't available"])
+    expect(t.calls('debit')).toBe(0)
+    const [{ n }] = await t.sql<{ n: number }[]>`select count(*) as n from legion_spins_v2`
+    expect(n).toBe(0)
+    // a plain spin still works with it off
+    expect((await t.spin(BLANK)).json.spin).toMatchObject({ buy: null, status: 'settled' })
+  })
+
+  it('a buy the balance cannot cover is void (insufficient_balance) and charges nothing', async () => {
+    const t = await setup({ balance: priceOf(1) - 1, shipped: true })
+    const r = await t.spin(undefined, { buy: 1 })
+    expect(r.status).toBe(200)
+    expect(r.json.spin).toMatchObject({ status: 'void', buy: 1, cost: priceOf(1), payout: 0, events: null })
+    expect(t.calls('debit')).toBe(1)
+    expect(t.calls('credit')).toBe(0)
+    expect(t.fake.balance(t.playerId)).toBe(priceOf(1) - 1)
+    expect(r.json.balance).toBe(priceOf(1) - 1)
+  })
+
+  it('a resent buy key after the prices changed returns the original spin, charged its stored cost once', async () => {
+    const t = await setup({ balance: 100_000, shipped: true })
+    const body = { key: newKey(), bet: 100, buy: 1 }
+    const a = await t.c.post('/api/legion/spins', body)
+    const cost = priceOf(1)
+    expect(a.json.spin.cost).toBe(cost)
+    await saveRules(t, (r) => { r.buyFeature = { enabled: false, price: [1, 2, 3] } }, RULES)
+    const b = await t.c.post('/api/legion/spins', body)
+    expect([b.status, b.json.spin]).toEqual([200, a.json.spin])
+    await saveRules(t, (r) => { r.buyFeature = { enabled: true, price: [1, 2, 3] } }, RULES)
+    const c = await t.c.post('/api/legion/spins', { ...body, buy: 3 })
+    expect(c.json.spin).toEqual(a.json.spin)
+    expect(t.fake.moves.filter((m) => m.kind === 'debit')).toEqual([{ kind: 'debit', txId: `bet:${await refOf(t.sql, a.json.spin.id)}`, amount: cost }])
+    // a new key now costs the new price
+    const d = await t.spin(undefined, { buy: 2 })
+    expect(d.json.spin.cost).toBe(200)
+  })
+
+  it('a held debit is retried with the stored cost after the prices change', async () => {
+    const t = await setup({ balance: 100_000, shipped: true })
+    t.fake.down('debit', true)
+    const held = await t.spin(undefined, { buy: 3 })
+    expect(held.json.spin).toMatchObject({ status: 'debiting', cost: priceOf(3) })
+    await saveRules(t, (r) => { r.buyFeature.price = [1, 2, 3] }, RULES)
+    t.fake.down('debit', false)
+    await t.server.api.settlePending()
+    expect(t.fake.moves[0]).toMatchObject({ kind: 'debit', amount: priceOf(3) })
+  })
+
+  /** Valid rules whose round never ends (the same degenerate rules as the refund tests below). */
+  const endless = (r: Rules) => {
+    r.opening.soldier = [[PPM, 0, 0], [0, 0, 0], [0, 0, 0]]
+    r.opening.feature = [0, 0, 0]
+    r.opening.blank = 0
+    r.soldiers[0] = { hp: 100_000, atk: [1, 1, 1] }
+    r.featureSoldiers.type = [PPM, 0, 0]
+    r.featureSoldiers.level = [PPM, 0, 0]
+    r.critPpm = 0
+    r.growth = 100
+    for (const m of [...r.monsters.normal, ...r.monsters.feature]) { m.hp = 141; m.pay = 100 }
+    r.chests.healPpm = PPM
+    for (const h of r.chests.heal) h.value = 10_000
+    r.chests.goldPpm = 0
+    r.chests.featurePpm = { normal: 0, feature: 0 }
+    r.maxWin = 10_000_000
+  }
+
+  it('a refunded buy pays back its cost', async () => {
+    const t = await setup({ balance: 100_000, shipped: true })
+    await saveRules(t, endless, RULES)
+    expect(checkRules((await t.rules.live()).rules)).toEqual([])
+    const r = await t.spin(undefined, { buy: 1 })
+    const cost = priceOf(1)
+    expect(r.json.spin).toMatchObject({ status: 'settled', refunded: true, events: [], payout: cost, cost, buy: 1, total: 0 })
+    const ref = await refOf(t.sql, r.json.spin.id)
+    expect(t.fake.moves).toEqual([
+      { kind: 'debit', txId: `bet:${ref}`, amount: cost },
+      { kind: 'credit', txId: `win:${ref}`, amount: cost },
+    ])
+    expect(t.fake.balance(t.playerId)).toBe(100_000)
+  })
+
+  it('a debiting spin whose snapshot fails checkRules is refunded its cost', async () => {
+    const t = await setup({ balance: 100_000, shipped: true })
+    t.fake.down('debit', true)
+    const held = await t.spin(undefined, { buy: 2 })
+    const id = held.json.spin.id
+    expect(held.json.spin.status).toBe('debiting')
+    // an old (V5.9-style) snapshot, without schema 2
+    const { schema: _schema, ...old } = (await t.sql<{ rules: Rules }[]>`select rules from legion_spins_v2 where id = ${id}`)[0].rules
+    await t.sql`update legion_spins_v2 set rules = ${t.sql.json(old as never)} where id = ${id}`
+    t.fake.down('debit', false)
+    await t.server.api.settlePending()
+    const spin = (await t.c.get(`/api/legion/spins/${id}`)).json.spin
+    const cost = priceOf(2)
+    expect(spin).toMatchObject({ status: 'settled', refunded: true, events: [], payout: cost, cost, buy: 2 })
+    expect(t.fake.moves.map((m) => [m.kind, m.amount])).toEqual([['debit', cost], ['credit', cost]])
+    expect(t.fake.balance(t.playerId)).toBe(100_000)
+  })
+
+  it('live rules fall back to the defaults when the newest revision fails checkRules', async () => {
+    const t = await setup({ balance: 100_000, shipped: true })
+    const { schema: _schema, ...old } = structuredClone(RULES)
+    await t.sql`insert into legion_rules_revisions_v2 (version, rules, saved_by) values (1, ${t.sql.json(old as never)}, 'old')`
+    const live = await t.rules.live()
+    expect(live).toMatchObject({ rules: RULES, version: 1, revisionId: null })
+    // a save based on it is not stale
+    const saved = await t.rules.save(structuredClone(RULES), live.version, 'test')
+    expect(saved.version).toBe(2)
+    expect((await t.rules.live()).revisionId).toBe(saved.revisionId)
   })
 })

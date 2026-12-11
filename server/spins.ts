@@ -1,15 +1,21 @@
-// Spins, through the platform wallet. POST /api/legion/spins { key, bet }:
+// Spins and Buy Feature buys, through the platform wallet. POST /api/legion/spins { key, bet, buy? }:
 //
 //   1. Insert the spin as `debiting`, with a snapshot of the rules it is played under (the full Rules plus
 //      revisionId).
-//   2. Debit the bet, tx_id "bet:<tx_ref>". Refused for balance (insufficient_balance) → `void`.
+//      A spin's `cost` (what the debit takes) is its bet; a buy (buy 1, 2 or 3: a Feature Spin of that tier, no opening
+//      draw) costs bet × the tier's buyFeature price, from that snapshot. The cost is stored on the row at insert, so
+//      every retry and a refund use the same amount whatever the prices become. A buy while buyFeature.enabled is
+//      false is refused 400 buy_off (nothing inserted); a buy other than 1, 2, 3 or null is bad_spin.
+//   2. Debit the cost, tx_id "bet:<tx_ref>". Refused for balance (insufficient_balance) → `void`.
 //      Anything else (unreachable, a lost reply, any other refusal) → stays `debiting`, logged, retried.
 //   3. Only after a confirmed debit, in one transaction with the spin row locked and still `debiting`: play the
 //      whole round from the snapshot (recording its events), store the reels, totals, kills, payout and events,
 //      and set `paying` (payout > 0) or `settled` (payout 0).
-//      A round the engine cannot finish (it throws 'round too long': rules that passed checkRules but never end, or
-//      only after too many exchanges) is not played: the spin stores events [] and payout = bet with `refunded`
-//      true, and goes to `paying` so step 4 gives the bet back. Any other error is logged and retried.
+//      A round that cannot be played is refunded, not played: the spin stores events [] and payout = cost with
+//      `refunded` true, and goes to `paying` so step 4 gives the cost back. That is a snapshot that fails checkRules
+//      (a spin held on the wallet across an update of the rules' shape), or the engine throwing 'round too long'
+//      (rules that passed checkRules but never end, or only after too many exchanges). Any other error is logged and retried.
+//      The spins and rules live in the V6.1 tables legion_spins_v2 and legion_rules_revisions_v2 (the V5.9 ones are not read).
 //   4. Credit the payout, tx_id "win:<tx_ref>" → `settled`. Any failure → stays `paying`, logged, retried.
 //
 // Status moves: debiting → paying → settled, debiting → settled (payout 0), debiting → void. One accepted
@@ -31,7 +37,7 @@
 import { payoutCents, playRound, type RoundEvent } from './engine.ts'
 import type { Sql } from './db.ts'
 import { HttpError } from './http.ts'
-import type { Draw, Rules } from './legion-rules.ts'
+import { checkRules, type Draw, type Rules } from './legion-rules.ts'
 import { PlatformError, type Platform } from './platform-client.ts'
 import type { ReelResult } from './reels.ts'
 import type { RulesStore } from './rules-store.ts'
@@ -46,6 +52,10 @@ export interface SpinView {
   id: number
   /** Cents. */
   bet: number
+  /** The Buy Feature tier bought, or null for a spin. */
+  buy: 1 | 2 | 3 | null
+  /** Cents debited for it, fixed when the spin was made: the bet for a spin, bet × the tier's price for a buy. */
+  cost: number
   /** The reels of the opening; null until played (debiting, void). */
   opening: ReelResult | null
   /** Hundredths of the bet. */
@@ -57,7 +67,7 @@ export interface SpinView {
   /** Cents; 0 for a blank spin and until played. */
   payout: number
   status: SpinStatus
-  /** True when the round could not be played and the bet is returned: events is [], total 0, payout = bet. */
+  /** True when the round could not be played and the cost is returned: events is [], total 0, payout = cost. */
   refunded: boolean
   /** Epoch ms: when the player's page confirmed it had shown the spin; null until then. */
   seenAt: number | null
@@ -80,6 +90,8 @@ interface SpinRow {
   key: string
   tx_ref: string
   bet: number
+  buy: 1 | 2 | 3 | null
+  cost: number
   rules: Snapshot
   opening: ReelResult | null
   total: number
@@ -96,7 +108,7 @@ interface SpinRow {
 }
 
 const view = (s: SpinRow, withEvents: boolean): SpinView => ({
-  id: s.id, bet: s.bet, opening: s.opening, total: s.total, normal: s.normal, feature: s.feature, capped: s.capped,
+  id: s.id, bet: s.bet, buy: s.buy, cost: s.cost, opening: s.opening, total: s.total, normal: s.normal, feature: s.feature, capped: s.capped,
   kills: s.kills, payout: s.payout, status: s.status, refunded: s.refunded, seenAt: s.seen_at ? s.seen_at.getTime() : null,
   createdAt: s.created_at.getTime(), ...(withEvents ? { events: s.events } : {}),
 })
@@ -116,7 +128,7 @@ export function createSpins(o: {
   /** One wallet step in flight per spin. */
   const inflight = new Map<number, Promise<number | null>>()
 
-  const row = async (id: number) => (await sql<SpinRow[]>`select * from legion_spins where id = ${id}`)[0]
+  const row = async (id: number) => (await sql<SpinRow[]>`select * from legion_spins_v2 where id = ${id}`)[0]
 
   function failed(what: string, s: SpinRow, err: unknown) {
     const why = err instanceof PlatformError ? `${err.code} (HTTP ${err.status || 'none'}): ${err.message}` : err
@@ -126,26 +138,33 @@ export function createSpins(o: {
   /** Step 3: play a debited spin, once. Returns the row as it now is. */
   async function play(id: number): Promise<SpinRow> {
     return sql.begin(async (tx) => {
-      const [s] = await tx<SpinRow[]>`select * from legion_spins where id = ${id} for update`
+      const [s] = await tx<SpinRow[]>`select * from legion_spins_v2 where id = ${id} for update`
       // `void` too: a debit confirmed after another process gave up on it for balance (a deploy overlap) still
       // gets its round, so a charged spin is never left unplayed
       if (s.events !== null || (s.status !== 'debiting' && s.status !== 'void')) return s
       const { revisionId: _revisionId, ...rules } = s.rules
-      let r: ReturnType<typeof playRound>
-      try {
-        r = playRound(rules, o.draw, { record: true, reelDraw: o.reelDraw })
-      } catch (err) {
-        if (!(err instanceof Error && err.message === 'round too long')) throw err
-        log(`[spins] spin ${s.id} (player ${s.player_id}): round too long, refunding the bet`)
+      // The cost goes back whole when the round can't be played: a snapshot that is no longer valid rules (one from
+      // before the rules changed shape), or a round that never ends
+      const refund = async (why: string) => {
+        log(`[spins] spin ${s.id} (player ${s.player_id}): ${why}, refunding ${s.cost}`)
         const [refunded] = await tx<SpinRow[]>`
-          update legion_spins set total = 0, normal = 0, feature = 0, kills = 0, capped = false, payout = ${s.bet},
+          update legion_spins_v2 set total = 0, normal = 0, feature = 0, kills = 0, capped = false, payout = ${s.cost},
             events = ${tx.json([] as never)}, refunded = true, status = 'paying'
           where id = ${id} returning *`
         return refunded
       }
+      const problems = checkRules(rules)
+      if (problems.length) return refund(`its rules are no longer valid (${problems[0]})`)
+      let r: ReturnType<typeof playRound>
+      try {
+        r = playRound(rules, o.draw, { record: true, reelDraw: o.reelDraw, buy: s.buy ?? undefined })
+      } catch (err) {
+        if (!(err instanceof Error && err.message === 'round too long')) throw err
+        return refund('round too long')
+      }
       const payout = payoutCents(s.bet, r.total)
       const [next] = await tx<SpinRow[]>`
-        update legion_spins set opening = ${tx.json(r.opening as never)}, total = ${r.total}, normal = ${r.normal},
+        update legion_spins_v2 set opening = ${tx.json(r.opening as never)}, total = ${r.total}, normal = ${r.normal},
           feature = ${r.feature}, capped = ${r.capped}, kills = ${r.kills}, payout = ${payout},
           events = ${tx.json(r.events as never)}, status = ${payout > 0 ? 'paying' : 'settled'}
         where id = ${id} returning *`
@@ -161,11 +180,11 @@ export function createSpins(o: {
     const move = { playerId: s.player_id, ref: `undead legion spin ${s.id}` }
     if (s.status === 'debiting') {
       try {
-        const r = await platform.debit({ ...move, txId: `bet:${s.tx_ref}`, amount: s.bet })
+        const r = await platform.debit({ ...move, txId: `bet:${s.tx_ref}`, amount: s.cost })
         if (!r.duplicate) known.set(s.player_id, (fresh = r.balance_after))
       } catch (err) {
         if (err instanceof PlatformError && err.code === 'insufficient_balance') {
-          await sql`update legion_spins set status = 'void' where id = ${s.id} and status = 'debiting'`
+          await sql`update legion_spins_v2 set status = 'void' where id = ${s.id} and status = 'debiting'`
         } else failed('debit', s, err)
         return fresh
       }
@@ -179,7 +198,7 @@ export function createSpins(o: {
         failed('credit', s, err)
         return fresh
       }
-      await sql`update legion_spins set status = 'settled' where id = ${s.id} and status = 'paying'`
+      await sql`update legion_spins_v2 set status = 'settled' where id = ${s.id} and status = 'paying'`
     }
     return fresh
   }
@@ -226,24 +245,29 @@ export function createSpins(o: {
       const key = input.key
       if (typeof key !== 'string' || !KEY.test(key)) throw badSpin('key must be 8 to 64 letters, digits, "_" or "-"')
       // a repeated key is the original spin, whatever the rules say now
-      const [seen] = await sql<SpinRow[]>`select * from legion_spins where player_id = ${playerId} and key = ${key}`
+      const [seen] = await sql<SpinRow[]>`select * from legion_spins_v2 where player_id = ${playerId} and key = ${key}`
       if (seen) return reply(playerId, seen)
 
       const bet = input.bet
       if (typeof bet !== 'number' || !Number.isInteger(bet)) throw badSpin('bet must be one of the bets shown, in cents')
+      const buy = input.buy ?? null
+      if (buy !== null && buy !== 1 && buy !== 2 && buy !== 3) throw badSpin('buy must be 1, 2 or 3')
       const live = await o.rules.live()
       if (!live.rules.betSteps.includes(bet)) throw badSpin("That bet isn't offered any more")
+      if (buy !== null && !live.rules.buyFeature.enabled) throw new HttpError(400, "Buy Feature isn't available", 'buy_off')
+      // what the debit takes, fixed here from the rules the spin is made under (and kept for every retry and a refund)
+      const cost = buy === null ? bet : bet * live.rules.buyFeature.price[buy - 1]
       const snapshot: Snapshot = { ...structuredClone(live.rules), revisionId: live.revisionId }
       const made = await sql.begin(async (tx) => {
         await tx`select pg_advisory_xact_lock(hashtext(${`legion_player:${playerId}`}))`
-        const [again] = await tx<SpinRow[]>`select * from legion_spins where player_id = ${playerId} and key = ${key}`
+        const [again] = await tx<SpinRow[]>`select * from legion_spins_v2 where player_id = ${playerId} and key = ${key}`
         if (again) return { row: again, isNew: false }
         const [{ n }] = await tx<{ n: number }[]>`
-          select count(*) as n from legion_spins where player_id = ${playerId} and status in ('debiting', 'paying')`
+          select count(*) as n from legion_spins_v2 where player_id = ${playerId} and status in ('debiting', 'paying')`
         if (n >= MAX_OPEN) throw new HttpError(429, `${MAX_OPEN} spins are still waiting on the wallet. Try again shortly.`, 'too_many_open')
         const [inserted] = await tx<SpinRow[]>`
-          insert into legion_spins (player_id, key, bet, rules)
-          values (${playerId}, ${key}, ${bet}, ${tx.json(snapshot as never)})
+          insert into legion_spins_v2 (player_id, key, bet, buy, cost, rules)
+          values (${playerId}, ${key}, ${bet}, ${buy}, ${cost}, ${tx.json(snapshot as never)})
           returning *`
         return { row: inserted, isNew: true }
       })
@@ -253,7 +277,7 @@ export function createSpins(o: {
     },
 
     async get(playerId: string, id: number): Promise<SpinReply> {
-      const [s] = await sql<SpinRow[]>`select * from legion_spins where id = ${id} and player_id = ${playerId}`
+      const [s] = await sql<SpinRow[]>`select * from legion_spins_v2 where id = ${id} and player_id = ${playerId}`
       if (!s) throw noSpin()
       return reply(playerId, s)
     },
@@ -261,7 +285,7 @@ export function createSpins(o: {
     /** Marks the spin as shown to the player, once: a repeat leaves seenAt as it was. */
     async seen(playerId: string, id: number): Promise<{ spin: SpinView }> {
       const [s] = await sql<SpinRow[]>`
-        update legion_spins set seen_at = coalesce(seen_at, now()) where id = ${id} and player_id = ${playerId} returning *`
+        update legion_spins_v2 set seen_at = coalesce(seen_at, now()) where id = ${id} and player_id = ${playerId} returning *`
       if (!s) throw noSpin()
       return { spin: view(s, true) }
     },
@@ -269,9 +293,9 @@ export function createSpins(o: {
     /** The player's spins, newest first, PAGE at a time, without events; `next` is the `before` for the next page. */
     async list(playerId: string, before?: number): Promise<{ spins: SpinView[]; next: number | null }> {
       const rows = await sql<SpinRow[]>`
-        select id, player_id, key, tx_ref, bet, rules, opening, total, normal, feature, capped, kills, payout,
+        select id, player_id, key, tx_ref, bet, buy, cost, rules, opening, total, normal, feature, capped, kills, payout,
           null::jsonb as events, status, refunded, seen_at, created_at
-        from legion_spins where player_id = ${playerId} ${before === undefined ? sql`` : sql`and id < ${before}`}
+        from legion_spins_v2 where player_id = ${playerId} ${before === undefined ? sql`` : sql`and id < ${before}`}
         order by id desc limit ${PAGE + 1}`
       const page = rows.slice(0, PAGE)
       return { spins: page.map((s) => view(s, false)), next: rows.length > PAGE ? page[page.length - 1].id : null }
@@ -280,10 +304,10 @@ export function createSpins(o: {
     /** Spins not settled yet (debiting, paying; oldest first), the newest spin of any status, and the newest played spin not yet seen, for /me. */
     async openLastUnseen(playerId: string): Promise<{ open: SpinView[]; last: SpinView | null; unseen: SpinView | null }> {
       const open = await sql<SpinRow[]>`
-        select * from legion_spins where player_id = ${playerId} and status in ('debiting', 'paying') order by id`
-      const [last] = await sql<SpinRow[]>`select * from legion_spins where player_id = ${playerId} order by id desc limit 1`
+        select * from legion_spins_v2 where player_id = ${playerId} and status in ('debiting', 'paying') order by id`
+      const [last] = await sql<SpinRow[]>`select * from legion_spins_v2 where player_id = ${playerId} order by id desc limit 1`
       const [unseen] = await sql<SpinRow[]>`
-        select * from legion_spins
+        select * from legion_spins_v2
         where player_id = ${playerId} and status in ('paying', 'settled') and seen_at is null and events is not null
         order by id desc limit 1`
       return { open: open.map((s) => view(s, false)), last: last ? view(last, false) : null, unseen: unseen ? view(unseen, true) : null }
@@ -292,7 +316,7 @@ export function createSpins(o: {
     /** Retries every spin waiting on the wallet: one player's (concurrently), or everyone's (10 at a time). */
     async settlePending(playerId?: string): Promise<void> {
       const waiting = await sql<{ id: number }[]>`
-        select id from legion_spins where status in ('debiting', 'paying') ${playerId ? sql`and player_id = ${playerId}` : sql``}
+        select id from legion_spins_v2 where status in ('debiting', 'paying') ${playerId ? sql`and player_id = ${playerId}` : sql``}
         order by id limit 1000`
       const ids = waiting.map((r) => r.id)
       const batch = playerId ? ids.length || 1 : 10

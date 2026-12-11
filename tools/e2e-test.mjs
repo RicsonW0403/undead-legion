@@ -179,7 +179,7 @@ try {
   const playingNow = (frame) => frame.$eval('#skip-btn', (el) => !el.classList.contains('off') && !el.disabled);
   const waitPlaying = (frame) => frame.waitForFunction(() => { const s = document.querySelector('#skip-btn'); return !s.classList.contains('off') && !s.disabled; });
   const waitEnded = (frame) => frame.waitForFunction(() => document.querySelector('#skip-btn').classList.contains('off'), null, { timeout: 30_000 });
-  const spinsRows = () => sql`select id, status, payout, refunded, seen_at from legion_spins order by id`;
+  const spinsRows = () => sql`select id, status, payout, refunded, seen_at from legion_spins_v2 order by id`;
   const movesOf = () => platform.moves.map((m) => [m.kind, m.amount]);
 
   let frame = await openGame();
@@ -231,7 +231,7 @@ try {
     await waitPlaying(frame);
     const replayLine = await lineText(frame);
     const replayBalance = await balanceText(frame);
-    const [row] = await sql`select seen_at from legion_spins where id = ${id}`;
+    const [row] = await sql`select seen_at from legion_spins_v2 where id = ${id}`;
     const newSpins = (await spinsRows()).length;
     check('2. after reloading the iframe the round replays ("Replaying your last round")', replayLine === S.replaying, replayLine);
     check('2. during the replay: start − 2 bets + the first win (this win held back), not seen yet',
@@ -243,7 +243,7 @@ try {
     await waitEnded(frame);
     await page.waitForFunction(() => window.__msgs.length >= 2, null, { timeout: 5000 }).catch(() => {});
     await sleep(500);
-    const [seen] = await sql`select seen_at from legion_spins where id = ${id}`;
+    const [seen] = await sql`select seen_at from legion_spins_v2 where id = ${id}`;
     const after = start - 2 * BET + 2 * PAY;
     check('2. after the replay: seen is set, and the balance matches the platform', seen.seen_at !== null
       && (await balanceText(frame)) === coins(after) && platform.balance(player) === after, `${seen.seen_at} ${await balanceText(frame)} ${platform.balance(player)}`);
@@ -287,7 +287,7 @@ try {
       if (i === 1) await frame.evaluate(() => { document.getElementById('spin-btn').click(); dispatchEvent(new KeyboardEvent('keydown', { key: ' ' })); });
       await sleep(400);
     }
-    const [row] = await sql`select seen_at from legion_spins order by id desc limit 1`;
+    const [row] = await sql`select seen_at from legion_spins_v2 order by id desc limit 1`;
     check('6. while the slow seen is pending: Spin is disabled and no hub:balance has arrived', row.seen_at === null
       && pending.every((p) => !p.spin && p.msgs === n), `seen ${row.seen_at} ${JSON.stringify(pending)}`);
     check('6. Spin or Space pressed while it is pending starts no round', (await spinsRows()).length === spinsBefore && !(await playingNow(frame)),

@@ -8,10 +8,13 @@
 //                                    last: the newest spin, whatever its status (null if none)
 //                                    unseen: the newest played spin (paying | settled) the page hasn't marked seen,
 //                                    with its events, so a reload can replay it (null if none)
-//   POST /api/legion/spins           { key, bet } → { spin: SpinView, balance, stale? }   the spin is played at once and
-//                                    comes back with its events. bet: one of the live betSteps, else 400 bad_spin
-//                                    "That bet isn't offered any more". 400 bad_spin (with the reason), 429
-//                                    too_many_open; a repeated key → the original spin.
+//   POST /api/legion/spins           { key, bet, buy? } → { spin: SpinView, balance, stale? }   the spin is played at once
+//                                    and comes back with its events. bet: one of the live betSteps, else 400 bad_spin
+//                                    "That bet isn't offered any more". buy: absent or null for a spin, or 1, 2, 3 to buy
+//                                    a Feature Spin of that tier for bet × buyFeature.price[buy - 1] (the spin's cost,
+//                                    fixed when it is made); any other buy is 400 bad_spin, and 400 buy_off when the
+//                                    live rules have buyFeature.enabled false. 400 bad_spin (with the reason), 429
+//                                    too_many_open; a repeated key → the original spin, whatever buy and the prices say now.
 //                                    status debiting: the wallet is down, poll GET /api/legion/spins/:id;
 //                                    void: refused for balance; paying: the credit is retried, poll the spin.
 //   GET  /api/legion/spins/:id       { spin: SpinView, balance, stale? }   404 no_spin
@@ -20,9 +23,10 @@
 //
 // balance: the platform's, in cents; when it can't be read, the last one known with stale: true
 // (null if none is known since the server started).
-// SpinView: { id, bet, opening, total, normal, feature, capped, kills, payout, status, refunded, seenAt, createdAt,
-// events? }
-// (bet and payout in cents, total/normal/feature in hundredths of the bet, epoch ms); see spins.ts.
+// SpinView: { id, bet, buy, cost, opening, total, normal, feature, capped, kills, payout, status, refunded, seenAt,
+// createdAt, events? }
+// (bet, cost and payout in cents; buy 1 | 2 | 3 | null; total/normal/feature in pay units, PAY_UNIT per bet; epoch ms);
+// see spins.ts.
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { HttpError, match, readJson, send } from './http.ts'
