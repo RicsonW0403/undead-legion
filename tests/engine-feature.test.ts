@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { checkRules, PAY_UNIT, PPM, RULES, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
+import { checkRules, PAY_UNIT, PPM, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type RoundResult } from '../server/engine.ts'
 import { readReels } from '../server/reels.ts'
-import { forced, openingDraw, QUIET } from './draws.ts'
+import { forced, openingDraw, QUIET, V59 } from './draws.ts'
 
 type Plan = Partial<Record<Label, number[]>>
 
@@ -26,7 +26,7 @@ const withRules = (base: Rules, edit: (r: Rules) => void) => {
 }
 
 /** The opening bands in R1 order, and where each Feature Spin tier's band and the blank band start. */
-const BANDS = [...RULES.opening.soldier.flat(), ...RULES.opening.feature, RULES.opening.blank]
+const BANDS = [...V59.opening.soldier.flat(), ...V59.opening.feature, V59.opening.blank]
 const startOf = (i: number) => BANDS.slice(0, i).reduce((a, b) => a + b, 0)
 const TIER = [startOf(9), startOf(10), startOf(11)]
 const BLANK = startOf(12)
@@ -35,7 +35,7 @@ const BLANK = startOf(12)
 const MANY = withRules(QUIET, (r) => { r.featureSoldiers.perTier = [1, 2, 3] })
 
 /** QUIET with the table's Feature Spin chest odds back on: heal and gold stay off. */
-const FEAT = withRules(QUIET, (r) => { r.chests.featurePpm = { ...RULES.chests.featurePpm } })
+const FEAT = withRules(QUIET, (r) => { r.chests.featurePpm = { ...V59.chests.featurePpm } })
 
 /** A Footman L1 drawn with HP x2 and attack x2: HP 200, attack 100. */
 const FOOTMAN_L1_X2 = { soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] }
@@ -115,10 +115,10 @@ function checkRound(rules: Rules, res: RoundResult) {
 describe('playRound, Feature Spin', () => {
   it('the opening bands run soldiers, Feature Spin tiers 1-3, blank, in R1 order (R1, R4)', () => {
     expect([...TIER, BLANK]).toEqual([300_000, 301_500, 302_500, 302_900])
-    expect([1, 2, 3].map((tier) => openingDraw(RULES, { kind: 'feature', tier: tier as 1 | 2 | 3 }))).toEqual(TIER)
-    expect(openingDraw(RULES, { kind: 'blank' })).toBe(BLANK)
-    expect(openingDraw(RULES, { kind: 'soldier', type: 0, level: 1 })).toBe(0)
-    expect(openingDraw(RULES, { kind: 'soldier', type: 1, level: 2 })).toBe(startOf(4))
+    expect([1, 2, 3].map((tier) => openingDraw(V59, { kind: 'feature', tier: tier as 1 | 2 | 3 }))).toEqual(TIER)
+    expect(openingDraw(V59, { kind: 'blank' })).toBe(BLANK)
+    expect(openingDraw(V59, { kind: 'soldier', type: 0, level: 1 })).toBe(0)
+    expect(openingDraw(V59, { kind: 'soldier', type: 1, level: 2 })).toBe(startOf(4))
     for (const t of [1, 2, 3] as const) {
       const ends = [TIER[t - 1], (t < 3 ? TIER[t] : BLANK) - 1]
       for (const opening of ends) {
@@ -275,8 +275,8 @@ describe('playRound, Feature Spin', () => {
   })
 
   it('heal and gold chests roll in Feature Spin as in normal, and gold pays to the Feature Spin subtotal (c)', () => {
-    // RULES: heal and gold on. The first Feature Spin kill (75 HP, pay 64) heals 350 and pays gold x20.
-    const { res, ev, log } = play(RULES, { opening: [TIER[0]], ...FOOTMAN_L1_X2, heal: [0], healAmount: [PPM - 1], gold: [0], goldMult: [PPM - 1] })
+    // V59: heal and gold on. The first Feature Spin kill (75 HP, pay 64) heals 350 and pays gold x20.
+    const { res, ev, log } = play(V59, { opening: [TIER[0]], ...FOOTMAN_L1_X2, heal: [0], healAmount: [PPM - 1], gold: [0], goldMult: [PPM - 1] })
     const k = ev.findIndex((x) => x.e === 'kill')
     expect(ev.slice(k, k + 3)).toEqual([
       { e: 'kill', pay: 6_400, total: 6_400, streak: 1, mult: 100 },
@@ -412,8 +412,8 @@ describe('V6.1 mechanics: streak, tier boosts, purple chest by world, bought rou
   })
 })
 
-/** RULES with Feature Spin much likelier: 100,000 ppm per opening tier and a 50,000 ppm chest. */
-const HEAVY = withRules(RULES, (r) => {
+/** V59 with Feature Spin much likelier: 100,000 ppm per opening tier and a 50,000 ppm chest. */
+const HEAVY = withRules(V59, (r) => {
   r.opening.feature = [100_000, 100_000, 100_000]
   r.opening.blank = PPM - r.opening.soldier.flat().reduce((a, b) => a + b, 0) - 300_000
   r.chests.featurePpm = { normal: 50_000, feature: 50_000 }
@@ -426,7 +426,7 @@ describe('playRound, seeded rounds', () => {
     expect(checkRules(HEAVY)).toEqual([])
   })
 
-  for (const [name, rules] of [['RULES', RULES], ['HEAVY', HEAVY]] as const) {
+  for (const [name, rules] of [['V59', V59], ['HEAVY', HEAVY]] as const) {
     it(`record does not change the round (${name}, seeds 1-500)`, () => {
       for (let s = 1; s <= 500; s++) {
         const plain = playRound(rules, seededDraw(s))

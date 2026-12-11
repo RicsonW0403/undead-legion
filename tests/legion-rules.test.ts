@@ -4,6 +4,7 @@ import {
   PAY_UNIT, PPM, RULES, checkRules, pickWeighted, scaledMonster, seeded, seededDraw, stageMult, stageOf, tierWeights,
   type Rules,
 } from '../server/legion-rules.ts'
+import { V59 } from './draws.ts'
 
 const spec = JSON.parse(readFileSync(new URL('../spec/undead-legion-settings.json', import.meta.url), 'utf8'))
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
@@ -11,7 +12,7 @@ const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 describe('RULES', () => {
   it('exports PPM and PAY_UNIT, and RULES carries schema 2', () => {
     expect(PPM).toBe(1_000_000); expect(PAY_UNIT).toBe(10_000); expect(RULES.schema).toBe(2)
-    expect(RULES.opening.blank).toBe(697_100); expect(RULES.critPpm).toBe(50_000); expect(RULES.chests.featurePpm).toEqual({ normal: 2_900, feature: 2_900 })
+    expect(RULES.opening.blank).toBe(772_100); expect(RULES.critPpm).toBe(80_000); expect(RULES.chests.featurePpm).toEqual({ normal: 1_085, feature: 6_000 })
   })
 
   it('matches the spec JSON', () => {
@@ -52,9 +53,12 @@ describe('stage multipliers', () => {
 
 describe('scaledMonster', () => {
   it('scales hp and pay with round half up', () => {
-    expect(scaledMonster(RULES, 'normal', 0, 1)).toEqual({ tier: 1, hp: 50, pay: 43 })
-    expect(scaledMonster(RULES, 'normal', 0, 6)).toMatchObject({ hp: 65, pay: 56 })
-    expect(scaledMonster(RULES, 'feature', 24, 10)).toMatchObject({ hp: 3424, pay: 3773 })
+    expect(scaledMonster(V59, 'normal', 0, 1)).toEqual({ tier: 1, hp: 50, pay: 43 })
+    expect(scaledMonster(V59, 'normal', 0, 6)).toMatchObject({ hp: 65, pay: 56 })
+    expect(scaledMonster(V59, 'feature', 24, 10)).toMatchObject({ hp: 3424, pay: 3773 })
+    expect(scaledMonster(RULES, 'normal', 0, 1)).toEqual({ tier: 1, hp: 50, pay: 23 })
+    expect(scaledMonster(RULES, 'normal', 0, 6)).toMatchObject({ hp: 65, pay: 30 })
+    expect(scaledMonster(RULES, 'feature', 24, 10)).toMatchObject({ hp: 3424, pay: 1503 })
   })
   it('does not hand out a reference into RULES', () => {
     const m = scaledMonster(RULES, 'normal', 0, 1)
@@ -93,6 +97,7 @@ describe('seeded', () => {
 })
 
 describe('checkRules', () => {
+  const MIN_PAY = Math.min(...RULES.monsters.normal.map((m) => m.pay), ...RULES.monsters.feature.map((m) => m.pay))
   const faulty = (mutate: (r: any) => void) => {
     const r = structuredClone(RULES) as any
     mutate(r)
@@ -135,7 +140,7 @@ describe('checkRules', () => {
     ['monster hp over 1,000,000', (r) => { r.monsters.feature[24].hp = 1_000_001 }],
     ['monster pay over maxWin', (r) => { r.monsters.normal[24].pay = r.maxWin + 1 }],
     ['growth over 1,000', (r) => { r.growth = 1001 }],
-    ['maxWin over 100,000 times the smallest pay', (r) => { r.maxWin = 43 * 100_000 + 43 }],
+    ['maxWin over 100,000 times the smallest pay', (r) => { r.maxWin = MIN_PAY * 100_000 + MIN_PAY }],
     ['bet step over 100,000,000 cents', (r) => { r.betSteps = [100_000_100]; r.maxWin = 10_000 }],
     ['perTier null', (r) => { r.featureSoldiers.perTier = null }],
     ['perTier of 2', (r) => { r.featureSoldiers.perTier = [1, 2] }],
@@ -177,7 +182,7 @@ describe('checkRules', () => {
       (r) => { r.monsters.feature[24].hp = 1_000_000 },
       (r) => { r.monsters.normal[24].pay = r.maxWin },
       (r) => { r.growth = 1000 },
-      (r) => { r.maxWin = 43 * 100_000 },
+      (r) => { r.maxWin = MIN_PAY * 100_000 },
       (r) => { r.betSteps = [100_000_000]; r.maxWin = 10_000 },
       (r) => { r.featureSoldiers.perTier = [1, 10, 5] },
     ]
@@ -192,3 +197,34 @@ describe('checkRules', () => {
     for (const bad of [null, 5, 'x', [], undefined]) expect(checkRules(bad).length).toBeGreaterThan(0)
   })
 })
+
+describe('V6.1 tables: the PDF\'s redundant columns', () => {
+  it('V6.1: opening rows total 12.48 / 7.26 / 2.96%, soldiers 22.70%, Feature Spin 0.09%', () => {
+    expect(RULES.opening.soldier.map((r) => sum(r))).toEqual([124_800, 72_600, 29_600])
+    expect(sum(RULES.opening.soldier.flat())).toBe(227_000)
+    expect(sum(RULES.opening.feature)).toBe(900)
+  })
+  it('V6.1: Feature Spin pay = round(HP / 150 x 0.6576) to hundredths, for all 25', () => {
+    expect(RULES.monsters.feature).toHaveLength(25)
+    for (const m of RULES.monsters.feature) expect(m.pay).toBe(Math.round(m.hp * 6576 / 15_000))
+    expect(RULES.monsters.feature.map((m) => m.pay)).toEqual([33, 50, 82, 85, 99, 118, 132, 138, 148, 151, 197, 210, 227, 237, 253, 263, 280, 296, 313, 329, 342, 359, 375, 388, 405])
+  })
+  it('V6.1: per-kill gold odds 8.950 / 5.012 / 2.506 / 0.985 / 0.358 / 0.090%', () => {
+    expect(RULES.chests.gold.map((g) => Math.round(RULES.chests.goldPpm * g.weight / PPM / 100) / 100)).toEqual([8.95, 5.01, 2.51, 0.98, 0.36, 0.09])
+  })
+  it('V6.1: per-kill heal odds 11.25 / 7.50 / 3.50 / 2.00 / 0.75%', () => {
+    expect(RULES.chests.heal.map((h) => RULES.chests.healPpm * h.weight / PPM / 10_000)).toEqual([11.25, 7.5, 3.5, 2, 0.75])
+  })
+  it('V6.1: boosts by tier, streak, crit 8%, protection 2 / 5, prices 95 / 248 / 513', () => {
+    expect(RULES.featureSoldiers.multValues).toEqual([200, 400, 600, 800, 1000, 1200])
+    expect(RULES.featureSoldiers.perTier).toEqual([1, 2, 3])
+    expect(RULES.featureSoldiers.multWeights).toEqual([[600000, 250000, 100000, 50000, 0, 0], [260000, 400000, 220000, 90000, 30000, 0], [0, 110000, 350000, 300000, 150000, 90000]])
+    expect(RULES.streak).toEqual([100, 100, 110, 125, 150, 200])
+    expect(RULES.critPpm).toBe(80_000)
+    expect(RULES.protectedKills).toEqual({ normal: 2, feature: 5 })
+    expect(RULES.buyFeature).toEqual({ enabled: true, price: [95, 248, 513] })
+    expect(RULES.featureTierFromChest).toEqual([650_000, 270_000, 80_000])
+    expect(RULES.chests.featurePpm).toEqual({ normal: 1_085, feature: 6_000 })
+  })
+})
+

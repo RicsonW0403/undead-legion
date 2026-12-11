@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { connect, type Sql } from '../server/db.ts'
 import { checkRules, PAY_UNIT, PPM, RULES, seededDraw, type Rules } from '../server/legion-rules.ts'
 import { createRulesStore } from '../server/rules-store.ts'
-import { forced, QUIET } from './draws.ts'
+import { forced, QUIET, V59 } from './draws.ts'
 import { startFakePlatform, type FakePlatform } from './fake-platform.ts'
 import { client, freshDatabase, startServer, until } from './helpers.ts'
 
@@ -25,7 +25,8 @@ const CAP: Plan = { opening: [0], protected: [0], tier: [0, 0], config: [0, 0] }
 const BLANK: Plan = { opening: [PPM - 1] }
 
 /** A platform, a database, an Undead Legion server and one launched player with `balance` cents. */
-async function setup(opts: { balance?: number; sweepMs?: number } = {}) {
+/** `shipped: true` plays the unsaved defaults (RULES, V6.1); otherwise V59 is saved as the live rules first, so the scripts below (a 43-pay kill) mean what they say. */
+async function setup(opts: { balance?: number; sweepMs?: number; shipped?: boolean } = {}) {
   const fake: FakePlatform = await startFakePlatform()
   closers.push(fake.close)
   const databaseUrl = await freshDatabase()
@@ -37,6 +38,7 @@ async function setup(opts: { balance?: number; sweepMs?: number } = {}) {
   const sql: Sql = connect(databaseUrl)
   closers.push(() => sql.end())
   closers.push(() => server.close())
+  if (!opts.shipped) await createRulesStore(sql).save(V59, 0, 'test')
   const playerId = fake.addPlayer(opts.balance ?? 100_000, 'Ann')
   const session = await client(server.base).post('/api/session', { launch: fake.launch(playerId) })
   const c = client(server.base, session.json.token)
@@ -45,7 +47,7 @@ async function setup(opts: { balance?: number; sweepMs?: number } = {}) {
     get server() {
       return server
     },
-    /** The draws the next spins use (a fresh forced script, on QUIET-free RULES unless rules were saved). */
+    /** The draws the next spins use (a fresh forced script). */
     script(plan: Plan) {
       draw = forced(plan)
     },
@@ -66,7 +68,7 @@ async function setup(opts: { balance?: number; sweepMs?: number } = {}) {
 }
 
 const refOf = async (sql: Sql, id: number) => (await sql<{ tx_ref: string }[]>`select tx_ref from legion_spins where id = ${id}`)[0].tx_ref
-const saveRules = async (t: Awaited<ReturnType<typeof setup>>, edit: (r: Rules) => void, base: Rules = RULES) => {
+const saveRules = async (t: Awaited<ReturnType<typeof setup>>, edit: (r: Rules) => void, base: Rules = V59) => {
   const rules = structuredClone(base)
   edit(rules)
   // checkRules refuses a monster that pays more than maxWin, so tests with a tiny maxWin cap the pays too.
@@ -79,7 +81,7 @@ const SPIN_KEYS = ['bet', 'capped', 'createdAt', 'events', 'feature', 'id', 'kil
 
 describe('a spin', () => {
   it('a blank spin: one debit, no credit, settled with payout 0 and events [reels, end]', async () => {
-    const t = await setup({ balance: 10_000 })
+    const t = await setup({ balance: 10_000, shipped: true })
     const r = await t.spin(BLANK)
     expect(r.status).toBe(200)
     expect(Object.keys(r.json.spin).sort()).toEqual(SPIN_KEYS)
@@ -314,7 +316,7 @@ describe('rules changed by an admin', () => {
     const t = await setup({ balance: 10_000 })
     const before = await t.spin(WIN43)
     const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins where id = ${before.json.spin.id}`
-    expect(rules).toEqual({ ...RULES, revisionId: null })
+    expect(rules).toEqual({ ...V59, revisionId: (await t.rules.live()).revisionId })
     await saveRules(t, (r) => { r.betSteps = [200, 300]; r.maxWin = 500 })
     const stale = await t.spin(WIN43, { bet: 100 })
     expect([stale.status, stale.json.code, stale.json.error]).toEqual([400, 'bad_spin', "That bet isn't offered any more"])
@@ -345,6 +347,7 @@ describe('a spin held on the wallet keeps its snapshot (Review Focus 4)', () => 
   for (const via of ['GET /spins/:id', 'settlePending'] as const) {
     it(`debiting while the rules change: played and paid under the old rules once settled by ${via}`, async () => {
       const t = await setup({ balance: 10_000 })
+      const v59Revision = (await t.rules.live()).revisionId
       t.fake.down('debit', true)
       const held = await t.spin(WIN43)
       expect(held.json.spin.status).toBe('debiting')
@@ -367,7 +370,7 @@ describe('a spin held on the wallet keeps its snapshot (Review Focus 4)', () => 
       ])
       expect(t.fake.balance(t.playerId)).toBe(9_943)
       const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins where id = ${id}`
-      expect(rules.revisionId).toBeNull()
+      expect(rules.revisionId).toBe(v59Revision)
       expect(rules.maxWin).toBe(RULES.maxWin)
       expect(rules.betSteps).toEqual(RULES.betSteps)
     })
@@ -376,7 +379,7 @@ describe('a spin held on the wallet keeps its snapshot (Review Focus 4)', () => 
 
 describe('the player API', () => {
   it('/me gives the player, balance, the live rules, open spins, the last spin and unseen', async () => {
-    const t = await setup({ balance: 7_000 })
+    const t = await setup({ balance: 7_000, shipped: true })
     const me = await t.c.get('/api/legion/me')
     expect(me.status).toBe(200)
     expect(me.json).toEqual({ player: { id: t.playerId, name: 'Ann' }, balance: 7_000, rules: RULES, open: [], last: null, unseen: null })

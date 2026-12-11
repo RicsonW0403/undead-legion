@@ -1,5 +1,7 @@
 # Measured RTP, V5.9-R2 rules with one soldier per Feature Spin (2026-12-11)
 
+**Superseded by `2026-12-11-v6.1.md`** (the V6.1 tables, kill streak, per-tier boosts and Buy Feature replace the values measured here).
+
 The product owner chose one soldier per Feature Spin (2026-12-11), so `featureSoldiers.perTier` is now `[1, 1, 1]`.
 The tier (3, 4 or 5 orbs) still shows on the reels but no longer changes the soldier count. The sheet gives all three
 tiers the same soldier tables and states no count per tier, and its reference animation reveals one soldier on three

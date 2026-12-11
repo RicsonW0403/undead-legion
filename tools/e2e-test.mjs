@@ -27,7 +27,7 @@ import postgres from 'postgres';
 import { chromium } from 'playwright';
 import { createApi } from '../server/api.ts';
 import { createApp, hubOriginOf } from '../server/app.ts';
-import { PPM, seededDraw } from '../server/legion-rules.ts';
+import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts';
 import { coins } from '../src/format.js';
 import { S } from '../src/strings.js';
 import { forced } from '../tests/draws.ts';
@@ -40,11 +40,13 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${srv.address().port}`)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The draw: Footman L1 opens, kills the protected 43-pay monster, then dies to a 520-HP one (no chests, no crit).
-const WIN43 = { opening: [0], protected: [0], heal: [PPM - 1], gold: [PPM - 1], featureChest: [PPM - 1], tier: [800_000], config: [0], crit: [PPM - 1] };
+// The draw: Footman L1 opens, kills the protected monsters (the first one of the table, each paid with the soldier's
+// streak), then dies to a tier 5 one (no chests, no crit). The win comes from the rules.
+const WIN = { opening: [0], protected: Array(RULES.protectedKills.normal).fill(0), heal: [PPM - 1], gold: [PPM - 1], featureChest: [PPM - 1], tier: [800_000], config: [0], crit: [PPM - 1] };
 const BET = 100;
-const PAY = 43;
-let draw = forced(WIN43);
+const PAID_UNITS = Array.from({ length: RULES.protectedKills.normal }, (_, k) => RULES.monsters.normal[0].pay * RULES.streak[Math.min(k, RULES.streak.length - 1)]).reduce((a, b) => a + b, 0);
+const PAY = Math.floor(BET * PAID_UNITS / PAY_UNIT);
+let draw = forced(WIN);
 /** The next spin's round can't be played: the engine's 'round too long', which the server refunds. */
 const tooLong = () => { throw new Error('round too long'); };
 
@@ -191,7 +193,7 @@ try {
 
   // 1. A forced winning spin: the server pays at spin; the page and the hub hear of it only when the round has played.
   {
-    draw = forced(WIN43);
+    draw = forced(WIN);
     await frame.click('#spin-btn');
     await waitPlaying(frame);
     const during = [];
@@ -219,7 +221,7 @@ try {
 
   // 2. Reload the iframe mid-playback (a new launch): the round replays; seen only once the replay has ended.
   {
-    draw = forced(WIN43);
+    draw = forced(WIN);
     const movesBefore = platform.moves.length;
     await frame.click('#spin-btn');
     await waitPlaying(frame);
@@ -266,12 +268,12 @@ try {
       `${await balanceText(frame)} ${await text(frame, '#win b')}`);
     check('5. exactly one hub:balance for it', (await msgs()).length === n + 1 && (await msgs()).at(-1) === 'hub:balance', JSON.stringify(await msgs()));
     check('5. the spin is settled, refunded, and seen', rows.at(-1).refunded === true && rows.at(-1).status === 'settled' && rows.at(-1).seen_at !== null, JSON.stringify(rows.at(-1)));
-    draw = forced(WIN43);
+    draw = forced(WIN);
   }
 
   // 6. A slow seen: the round stays busy until it settles, and the hub hears of it only then, never mid-next-round.
   {
-    draw = forced(WIN43);
+    draw = forced(WIN);
     const n = (await msgs()).length;
     seenDelayMs = 4000;
     await frame.click('#spin-btn');
@@ -324,7 +326,7 @@ try {
 
   // The local test hooks do nothing in server mode: ?force (a blank opening), ?beat (pause), ?speed are ignored.
   {
-    draw = forced(WIN43);
+    draw = forced(WIN);
     const n = (await msgs()).length;
     frame = await openGame(`&force=opening:${PPM - 1}&beat=1&speed=4&mode=server`);
     const hookless = await frame.evaluate(() => window.__legion === undefined);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RULES } from '../server/legion-rules.ts'
+import { V59 } from './draws.ts'
 // @ts-expect-error plain JS module without types
 import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRows, percent, stepBet, validBet } from '../src/game.js'
 // @ts-expect-error plain JS module without types
@@ -123,7 +123,7 @@ describe('autoNext', () => {
 })
 
 describe('paytableRows', () => {
-  const p = paytableRows(RULES)
+  const p = paytableRows(V59)
   it('has 3 soldier rows with HP, attack by level and opening odds', () => {
     expect(p.soldiers).toHaveLength(3)
     expect(p.soldiers[0]).toEqual({ type: 0, hp: 100, atk: [50, 140, 250], odds: ['12.20%', '6.45%', '0.48%'] })
@@ -159,13 +159,13 @@ describe('paytableRows', () => {
 })
 
 describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
-  const withFs = (fs: Record<string, unknown>) => ({ ...RULES, featureSoldiers: { ...RULES.featureSoldiers, ...fs } })
-  const featureLine = (rules: typeof RULES) => S.ptRuleLines(paytableRows(rules)).find((l: string) => l.startsWith(`${S.feature} is`))
+  const withFs = (fs: Record<string, unknown>) => ({ ...V59, featureSoldiers: { ...V59.featureSoldiers, ...fs } })
+  const featureLine = (rules: typeof V59) => S.ptRuleLines(paytableRows(rules)).find((l: string) => l.startsWith(`${S.feature} is`))
   it('the shipped rules: each Feature Spin brings one soldier, HP and attack ×2 to ×8', () => {
-    const p = paytableRows(RULES)
+    const p = paytableRows(V59)
     expect(p.perTier).toEqual([1, 1, 1])
     expect(p.featureMultRange).toEqual({ min: 2, max: 8 })
-    expect(featureLine(RULES)).toContain('Each Feature Spin brings one soldier (HP and attack ×2 to ×8)')
+    expect(featureLine(V59)).toContain('Each Feature Spin brings one soldier (HP and attack ×2 to ×8)')
   })
   it('perTier [1, 2, 3]: tier 1/2/3 brings 1/2/3 soldiers', () => {
     expect(featureLine(withFs({ perTier: [1, 2, 3] }))).toContain('Tier 1/2/3 brings 1/2/3 soldiers (HP and attack ×2 to ×8)')
@@ -183,12 +183,12 @@ describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
     expect(featureLine(rules)).toContain('(HP and attack ×3 to ×12.5)')
   })
   it('says the normal fight resumes only after a chest-entered Feature Spin', () => {
-    const line = featureLine(RULES)
+    const line = featureLine(V59)
     expect(line).toContain('the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends')
     expect(line).not.toContain('forest fight goes on')
   })
   it('the cap: the payment that reaches it ends the round, a kill or a gold chest', () => {
-    const cap = S.ptRuleLines(paytableRows(RULES)).find((l: string) => l.startsWith('A round pays at most'))
+    const cap = S.ptRuleLines(paytableRows(V59)).find((l: string) => l.startsWith('A round pays at most'))
     expect(cap).toBe('A round pays at most 10,000.00× the bet; the payment that reaches it (a kill or a gold chest) ends the round.')
   })
 })
@@ -198,17 +198,17 @@ describe('featureForce: the local-mode Feature Spin test triggers', () => {
     expect(FEATURE_TESTS).toEqual([1, 2, 3, 'chest'])
   })
   it('forces the start of each tier band, and the strongest soldier with a chest on its first kill', () => {
-    expect([1, 2, 3].map((k) => featureForce(RULES, k))).toEqual(['opening:300000', 'opening:301500', 'opening:302500'])
+    expect([1, 2, 3].map((k) => featureForce(V59, k))).toEqual(['opening:300000', 'opening:301500', 'opening:302500'])
     // Death Knight L3 (attack 390) is the last soldier band, starting at 300,000 - 200.
-    expect(featureForce(RULES, 'chest')).toBe('opening:299800,featureChest:0')
+    expect(featureForce(V59, 'chest')).toBe('opening:299800,featureChest:0')
   })
   it('every trigger makes the engine play that Feature Spin, whatever the other draws (seeds 1-300)', () => {
     for (let seed = 1; seed <= 300; seed++) {
       for (const k of [1, 2, 3] as const) {
-        const r = playRound(RULES, forcedDraw(featureForce(RULES, k), seededDraw(seed)))
+        const r = playRound(V59, forcedDraw(featureForce(V59, k), seededDraw(seed)))
         expect(r.opening).toEqual({ kind: 'feature', tier: k })
       }
-      const r = playRound(RULES, forcedDraw(featureForce(RULES, 'chest'), seededDraw(seed)), { record: true, reelDraw: seededDraw(seed) })
+      const r = playRound(V59, forcedDraw(featureForce(V59, 'chest'), seededDraw(seed)), { record: true, reelDraw: seededDraw(seed) })
       expect(r.opening).toEqual({ kind: 'soldier', type: 2, level: 3 })
       expect(r.events!.map((e) => e.e).slice(0, 6)).toEqual(['reels', 'summon', 'monster', 'hit', 'kill', expect.any(String)])
       expect(r.featureEntries).toBeGreaterThanOrEqual(1)
@@ -216,12 +216,12 @@ describe('featureForce: the local-mode Feature Spin test triggers', () => {
     }
   })
   it('is null when the rules give that Feature Spin no chance, or for an unknown kind', () => {
-    const r = structuredClone(RULES)
+    const r = structuredClone(V59)
     r.opening.feature[1] = 0
     r.chests.featurePpm = { normal: 0, feature: 0 }
     expect(featureForce(r, 2)).toBeNull()
     expect(featureForce(r, 'chest')).toBeNull()
     expect(featureForce(r, 1)).toBe('opening:300000')
-    expect(featureForce(RULES, 4)).toBeNull()
+    expect(featureForce(V59, 4)).toBeNull()
   })
 })

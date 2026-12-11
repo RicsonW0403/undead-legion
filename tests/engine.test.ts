@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { PAY_UNIT, PPM, RULES, scaledMonster, seededDraw, type Label, type Rules } from '../server/legion-rules.ts'
+import { PAY_UNIT, PPM, scaledMonster, seededDraw, type Label, type Rules } from '../server/legion-rules.ts'
 import { MAX_EXCHANGES, payoutCents, playRound, protectedWeights, type RoundEvent } from '../server/engine.ts'
-import { forced, openingDraw, QUIET } from './draws.ts'
+import { forced, openingDraw, QUIET, V59 } from './draws.ts'
 
 type Plan = Partial<Record<Label, number[]>>
 
@@ -37,7 +37,7 @@ describe('playRound, normal world', () => {
   })
 
   it('summons the opening soldier with its type, level, HP and attack and no boost', () => {
-    const { res, ev } = play(QUIET, { opening: [openingDraw(RULES, { kind: 'soldier', type: 0, level: 2 })], protected: [0], ...KILLER, crit: [PPM - 1] })
+    const { res, ev } = play(QUIET, { opening: [openingDraw(V59, { kind: 'soldier', type: 0, level: 2 })], protected: [0], ...KILLER, crit: [PPM - 1] })
     expect(res.opening).toEqual({ kind: 'soldier', type: 0, level: 2 })
     expect(ev[1]).toEqual({ e: 'summon', world: 'normal', queued: false, soldier: { id: 1, type: 0, level: 2, hp: 100, atk: 140, hpMult: 100, atkMult: 100 } })
   })
@@ -53,15 +53,15 @@ describe('playRound, normal world', () => {
   })
 
   it('weights the protected draw equally over the four configs an attack of 140 can kill (e)', () => {
-    const a = play(QUIET, { opening: [openingDraw(RULES, { kind: 'soldier', type: 0, level: 2 })], protected: [249_900], ...KILLER })
+    const a = play(QUIET, { opening: [openingDraw(V59, { kind: 'soldier', type: 0, level: 2 })], protected: [249_900], ...KILLER })
     expect(of(a.ev, 'monster')[0]).toMatchObject({ config: 0, hp: 50, protected: true })
-    const b = play(QUIET, { opening: [openingDraw(RULES, { kind: 'soldier', type: 0, level: 2 })], protected: [250_000], ...KILLER })
+    const b = play(QUIET, { opening: [openingDraw(V59, { kind: 'soldier', type: 0, level: 2 })], protected: [250_000], ...KILLER })
     expect(of(b.ev, 'monster')[0]).toMatchObject({ config: 1, hp: 75, protected: true })
   })
 
   it('protectedWeights lists the legal configs in table order, the leftover ppm to the lowest pay (e, f)', () => {
-    expect(protectedWeights(RULES, 'normal', 1, 140)).toEqual([0, 1, 2, 3].map((index) => ({ index, ppm: 250_000 })))
-    const w = protectedWeights(RULES, 'normal', 1, 300)
+    expect(protectedWeights(V59, 'normal', 1, 140)).toEqual([0, 1, 2, 3].map((index) => ({ index, ppm: 250_000 })))
+    const w = protectedWeights(V59, 'normal', 1, 300)
     expect(w.map((x) => x.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     expect(w.map((x) => x.ppm)).toEqual([90_910, ...Array(10).fill(90_909)])
     expect(w.reduce((s, x) => s + x.ppm, 0)).toBe(PPM)
@@ -69,7 +69,7 @@ describe('playRound, normal world', () => {
 
   it('weights legal configs by their tier stage weight and gives the leftover cyclically by pay', () => {
     // Stage 2 (188,700, 245,300, ...), attack 200: tier 1 (5 configs) and tier 2 indexes 5, 6 (HP 180, 200).
-    const w = protectedWeights(RULES, 'normal', 2, 200)
+    const w = protectedWeights(V59, 'normal', 2, 200)
     expect(w.map((x) => x.index)).toEqual([0, 1, 2, 3, 4, 5, 6])
     // 5 x 188,700 + 2 x 245,300 = 1,434,100; floor(1e6 x 188,700 / 1,434,100) = 131,580, floor(1e6 x 245,300 / 1,434,100) = 171,048.
     // 5 x 131,580 + 2 x 171,048 = 999,996: 4 ppm left, one each to pays 43, 64, 95 (index 5), 105 (index 6).
@@ -78,13 +78,13 @@ describe('playRound, normal world', () => {
   })
 
   it('a tier of stage weight 0 has no legal protected config', () => {
-    const rules = withRules(RULES, (r) => { r.stageWeights[0] = [0, 250_000, 250_000, 250_000, 250_000] })
+    const rules = withRules(V59, (r) => { r.stageWeights[0] = [0, 250_000, 250_000, 250_000, 250_000] })
     expect(protectedWeights(rules, 'normal', 1, 140)).toEqual([])
     expect(protectedWeights(rules, 'normal', 1, 200)).toEqual([{ index: 5, ppm: 500_000 }, { index: 6, ppm: 500_000 }])
   })
 
   it('with no legal config the first monster is a normal draw (R5)', () => {
-    expect(protectedWeights(RULES, 'normal', 1, 49)).toEqual([])
+    expect(protectedWeights(V59, 'normal', 1, 49)).toEqual([])
     const weak = withRules(QUIET, (r) => { r.soldiers[0].atk[0] = 49 })
     // Monster 50 HP: hit 49 (no crit) -> 1, counter 1 -> 99, hit 49 kills. Then the killer.
     const { ev, log } = play(weak, { opening: [0], tier: [0, 800_000], config: [0, 4], crit: [PPM - 1, PPM - 1] })
@@ -144,7 +144,7 @@ describe('playRound, normal world', () => {
   })
 
   it('rolls the chests in the order heal, gold, Feature Spin, right after the kill pays', () => {
-    const { log } = play(RULES, { opening: [0], protected: [0], heal: [PPM - 1], gold: [PPM - 1], featureChest: [PPM - 1], ...KILLER })
+    const { log } = play(V59, { opening: [0], protected: [0], heal: [PPM - 1], gold: [PPM - 1], featureChest: [PPM - 1], ...KILLER })
     expect(log).toEqual(['opening', 'protected', 'heal', 'gold', 'featureChest', 'tier', 'config', 'crit'])
   })
 
@@ -156,7 +156,7 @@ describe('playRound, normal world', () => {
     const ms = of(ev, 'monster')
     expect(ms).toHaveLength(16)
     expect(ms[14]).toMatchObject({ stage: 5, hp: 50, pay: 4_300 })
-    const s = scaledMonster(RULES, 'normal', 22, 6)
+    const s = scaledMonster(V59, 'normal', 22, 6)
     expect(s).toEqual({ tier: 5, hp: 741, pay: 816 })
     expect(ms[15]).toEqual({ e: 'monster', world: 'normal', stage: 6, tier: 5, config: 22, hp: s.hp, pay: s.pay * 100, protected: false })
   })
@@ -201,7 +201,7 @@ describe('playRound, normal world', () => {
   })
 
   it('the opening reels show the opening result', () => {
-    const { ev } = play(QUIET, { opening: [openingDraw(RULES, { kind: 'soldier', type: 0, level: 3 })], protected: [0], ...KILLER })
+    const { ev } = play(QUIET, { opening: [openingDraw(V59, { kind: 'soldier', type: 0, level: 3 })], protected: [0], ...KILLER })
     const reels = of(ev, 'reels')[0]
     expect(reels.world).toBe('normal')
     const counts = [0, 0, 0, 0, 0, 0]
@@ -240,7 +240,7 @@ describe('playRound, normal world', () => {
   })
 
   it('holds the event invariants over seeded rounds with heal and gold chests on', () => {
-    const rules = withRules(RULES, (r) => {
+    const rules = withRules(V59, (r) => {
       r.chests.featurePpm = { normal: 0, feature: 0 }
       r.opening.blank += r.opening.feature.reduce((a, b) => a + b, 0)
       r.opening.feature = [0, 0, 0]

@@ -15,7 +15,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
 import { S } from '../src/strings.js';
-import { featureForce } from '../src/game.js';
+import { featureForce, percent } from '../src/game.js';
 import { PPM, RULES } from '../server/legion-rules.ts';
 
 const base = process.argv[2] ?? 'http://localhost:5178';
@@ -351,8 +351,8 @@ await group('controls', `force=${BLANK},${BLANK}&speed=1`, async ({ page }) => {
     && await page.evaluate(() => localStorage.getItem('undead-legion-mute-v1')) === '1');
   await page.click('#pay-btn');
   const body = await text(page, '#modal .modal-body');
-  check('Paytable: odds, soldiers, monsters, chests and rules', body.includes('12.20%') && body.includes('0.29%') && body.includes(S.soldiers[2])
-    && body.includes('10.17×') && body.includes('10,000.00×') && body.includes(S.ptRules), body.slice(0, 80));
+  check('Paytable: odds, soldiers, monsters, chests and rules', body.includes(percent(RULES.opening.soldier[0][0])) && body.includes(percent(RULES.chests.featurePpm.normal)) && body.includes(S.soldiers[2])
+    && body.includes(mult(RULES.monsters.feature[24].pay * 100)) && body.includes(mult(RULES.maxWin * 100)) && body.includes(S.ptRules), body.slice(0, 80));
   await page.screenshot({ path: 'shots/game-paytable-390x844.png' });
 });
 

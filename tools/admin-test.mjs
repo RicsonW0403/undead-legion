@@ -7,8 +7,9 @@
 // - a screenshot of the page at 1280×800: shots/admin-1280x800.png.
 // Dev server up first (npm run dev), then  source tools/env.sh && node tools/admin-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { RULES } from '../server/legion-rules.ts';
 
 const base = process.argv[2] ?? 'http://localhost:5178';
 mkdirSync('shots', { recursive: true });
@@ -46,8 +47,9 @@ const save = async () => {
 check('a fresh admin page says the game plays the sheet\'s rules, not "Edited"', (await text(admin, '#status')).includes("sheet's rules"), await text(admin, '#status'));
 
 // the game starts on the sheet's crit
-check('the sheet crit shows 5.00% in the game Paytable', (await paytable()).includes('5.00%'));
-check('the admin shows the sheet crit as 5.00', (await admin.inputValue('input[aria-label="Crit chance"]')) === '5.00');
+const sheetCrit = (RULES.critPpm / 10_000).toFixed(2); // percent of the sheet's crit, from the rules
+check(`the sheet crit shows ${sheetCrit}% in the game Paytable`, (await paytable()).includes(`${sheetCrit}%`));
+check(`the admin shows the sheet crit as ${sheetCrit}`, (await admin.inputValue('input[aria-label="Crit chance"]')) === sheetCrit);
 
 // unparsable text: Save, Export and Simulate are off and the status names the field; a valid value turns them back on
 await setField('Crit chance', 'abc');
@@ -88,7 +90,7 @@ check('after the round the game has the new rules (7.00%)', (await paytable()).i
 
 // an opening table summing to 99.99% is refused
 await admin.click('#sheet');
-await admin.fill('input[aria-label="Blank"]', '69.70');
+await admin.fill('input[aria-label="Blank"]', (RULES.opening.blank / 10_000 - 0.01).toFixed(2));
 const errs = await admin.$$eval('#errors li', (els) => els.map((e) => e.textContent));
 check('an opening table of 99.99% is refused with a message', errs.some((e) => e.includes('opening must sum to')) && (await admin.isDisabled('#save')), JSON.stringify(errs));
 check('the opening total shows 99.99%', (await admin.$$eval('[data-sum="opening"]', (els) => els.map((e) => e.textContent))).some((t) => t.includes('99.99%')));
@@ -102,7 +104,8 @@ await admin.waitForFunction(() => document.querySelector('#sim-note').textConten
 const ids = ['s-total', 's-total-se', 's-normal', 's-feature', 's-hit', 's-cap', 's-max', 't-total', 't-normal', 't-feature'];
 const sim = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await text(admin, `#${id}`)])));
 check('the simulation shows total, normal and Feature Spin RTP with ± se', /^\d+\.\d\d%$/.test(sim['s-total']) && sim['s-total-se'].startsWith('±') && /%$/.test(sim['s-normal']) && /%$/.test(sim['s-feature']), JSON.stringify(sim));
-check('the targets 95.00, 66.50 and 28.50 are shown', sim['t-total'] === '95.00%' && sim['t-normal'] === '66.50%' && sim['t-feature'] === '28.50%', JSON.stringify(sim));
+const targets = JSON.parse(readFileSync(new URL('../spec/undead-legion-settings.json', import.meta.url), 'utf8')).notes.targets;
+check(`the targets ${targets.rtpTotal.toFixed(2)}, ${targets.rtpNormal.toFixed(2)} and ${targets.rtpFeature.toFixed(2)} are shown`, sim['t-total'] === `${targets.rtpTotal.toFixed(2)}%` && sim['t-normal'] === `${targets.rtpNormal.toFixed(2)}%` && sim['t-feature'] === `${targets.rtpFeature.toFixed(2)}%`, JSON.stringify(sim));
 check('hit rate and cap hits read "N in M rounds"', /in 20,000 rounds/.test(sim['s-hit']) && /^[\d,]+ in 20,000 rounds$/.test(sim['s-cap']), JSON.stringify(sim));
 check('the max win shows as ×', /×$/.test(sim['s-max']), sim['s-max']);
 

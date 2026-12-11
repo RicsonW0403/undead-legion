@@ -14,11 +14,13 @@ it('turns the rules into fields and back without losing or changing anything', (
 })
 
 it('does not share arrays with the rules it was built from', () => {
+  const before = structuredClone(RULES)
   const back = fromForm(toForm(RULES))
   back.opening.soldier[0][0] = 1
   back.monsters.normal[0].hp = 1
-  expect(RULES.opening.soldier[0][0]).toBe(122_000)
-  expect(RULES.monsters.normal[0].hp).toBe(50)
+  expect(RULES.opening.soldier[0][0]).toBe(before.opening.soldier[0][0])
+  expect(RULES.monsters.normal[0].hp).toBe(before.monsters.normal[0].hp)
+  expect(RULES).toEqual(before)
 })
 
 it('shows the soldiers per Feature Spin tier, the streak and the Buy Feature switch and prices', () => {

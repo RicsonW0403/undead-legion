@@ -1,4 +1,4 @@
-// The Undead Legion rules shared by the server, the page and the tools: the V5.9-R2 tables as one rules
+// The Undead Legion rules shared by the server, the page and the tools: the V6.1 tables as one rules
 // object, the stage multipliers, weighted picks, the rule checks and a seeded random source.
 // All units are integers (design "Units"): probabilities in ppm out of 1,000,000, pays and multipliers in
 // hundredths of the bet, round money in pay units (PAY_UNIT per bet), HP and attack in points, money in cents.
@@ -51,41 +51,41 @@ export const RULES: Rules = {
   betSteps: [100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500],
   opening: {
     soldier: [
-      [122000, 64500, 4800],
-      [64500, 34200, 2500],
-      [4800, 2500, 200],
+      [87400, 31200, 6200],
+      [50800, 18200, 3600],
+      [20700, 7400, 1500],
     ],
-    feature: [1500, 1000, 400],
-    blank: 697100,
+    feature: [585, 243, 72],
+    blank: 772100,
   },
   soldiers: [
     {
-      hp: 100,
-      atk: [50, 140, 250],
+      hp: 180,
+      atk: [60, 140, 250],
     },
     {
-      hp: 200,
-      atk: [120, 220, 300],
+      hp: 320,
+      atk: [110, 210, 320],
     },
     {
-      hp: 300,
-      atk: [160, 250, 390],
+      hp: 480,
+      atk: [160, 260, 400],
     },
   ],
   featureSoldiers: {
     type: [600000, 300000, 100000],
     level: [600000, 300000, 100000],
-    multValues: [200, 400, 600, 800],
+    multValues: [200, 400, 600, 800, 1000, 1200],
     multWeights: [
-      [600000, 250000, 100000, 50000],
-      [600000, 250000, 100000, 50000],
-      [600000, 250000, 100000, 50000],
+      [600000, 250000, 100000, 50000, 0, 0],
+      [260000, 400000, 220000, 90000, 30000, 0],
+      [0, 110000, 350000, 300000, 150000, 90000],
     ],
-    perTier: [1, 1, 1],
+    perTier: [1, 2, 3],
   },
-  featureTierFromChest: [500000, 350000, 150000],
-  critPpm: 50_000,
-  protectedKills: { normal: 1, feature: 5 },
+  featureTierFromChest: [650000, 270000, 80000],
+  critPpm: 80_000,
+  protectedKills: { normal: 2, feature: 5 },
   stageLength: { normal: 3, feature: 5 },
   stageWeights: [
     [200000, 200000, 200000, 200000, 200000],
@@ -95,81 +95,82 @@ export const RULES: Rules = {
     [188700, 188700, 188700, 188700, 245200],
   ],
   growth: 130,
-  streak: [100],
+  streak: [100, 100, 110, 125, 150, 200],
   monsters: {
     normal: [
-      { tier: 1, hp: 50, pay: 43 },
-      { tier: 1, hp: 75, pay: 64 },
-      { tier: 1, hp: 125, pay: 107 },
-      { tier: 1, hp: 130, pay: 111 },
-      { tier: 1, hp: 150, pay: 128 },
-      { tier: 2, hp: 180, pay: 95 },
-      { tier: 2, hp: 200, pay: 105 },
-      { tier: 2, hp: 210, pay: 110 },
-      { tier: 2, hp: 225, pay: 118 },
-      { tier: 2, hp: 230, pay: 121 },
-      { tier: 3, hp: 300, pay: 172 },
-      { tier: 3, hp: 320, pay: 183 },
-      { tier: 3, hp: 345, pay: 198 },
-      { tier: 3, hp: 360, pay: 206 },
-      { tier: 3, hp: 385, pay: 221 },
-      { tier: 4, hp: 400, pay: 328 },
-      { tier: 4, hp: 425, pay: 348 },
-      { tier: 4, hp: 450, pay: 369 },
-      { tier: 4, hp: 475, pay: 389 },
-      { tier: 4, hp: 500, pay: 410 },
-      { tier: 5, hp: 520, pay: 573 },
-      { tier: 5, hp: 545, pay: 601 },
-      { tier: 5, hp: 570, pay: 628 },
-      { tier: 5, hp: 590, pay: 650 },
-      { tier: 5, hp: 615, pay: 678 },
+      { tier: 1, hp: 50, pay: 23 },
+      { tier: 1, hp: 75, pay: 29 },
+      { tier: 1, hp: 125, pay: 40 },
+      { tier: 1, hp: 130, pay: 41 },
+      { tier: 1, hp: 150, pay: 44 },
+      { tier: 2, hp: 180, pay: 49 },
+      { tier: 2, hp: 200, pay: 52 },
+      { tier: 2, hp: 210, pay: 53 },
+      { tier: 2, hp: 225, pay: 57 },
+      { tier: 2, hp: 230, pay: 57 },
+      { tier: 3, hp: 300, pay: 67 },
+      { tier: 3, hp: 320, pay: 69 },
+      { tier: 3, hp: 345, pay: 72 },
+      { tier: 3, hp: 360, pay: 74 },
+      { tier: 3, hp: 385, pay: 78 },
+      { tier: 4, hp: 400, pay: 80 },
+      { tier: 4, hp: 425, pay: 83 },
+      { tier: 4, hp: 450, pay: 85 },
+      { tier: 4, hp: 475, pay: 88 },
+      { tier: 4, hp: 500, pay: 91 },
+      { tier: 5, hp: 520, pay: 93 },
+      { tier: 5, hp: 545, pay: 95 },
+      { tier: 5, hp: 570, pay: 99 },
+      { tier: 5, hp: 590, pay: 101 },
+      { tier: 5, hp: 615, pay: 103 },
     ],
     feature: [
-      { tier: 1, hp: 75, pay: 64 },
-      { tier: 1, hp: 113, pay: 96 },
-      { tier: 1, hp: 188, pay: 160 },
-      { tier: 1, hp: 195, pay: 167 },
-      { tier: 1, hp: 225, pay: 192 },
-      { tier: 2, hp: 270, pay: 142 },
-      { tier: 2, hp: 300, pay: 157 },
-      { tier: 2, hp: 315, pay: 165 },
-      { tier: 2, hp: 338, pay: 177 },
-      { tier: 2, hp: 345, pay: 181 },
-      { tier: 3, hp: 450, pay: 258 },
-      { tier: 3, hp: 480, pay: 275 },
-      { tier: 3, hp: 518, pay: 297 },
-      { tier: 3, hp: 540, pay: 310 },
-      { tier: 3, hp: 578, pay: 331 },
-      { tier: 4, hp: 600, pay: 491 },
-      { tier: 4, hp: 638, pay: 522 },
-      { tier: 4, hp: 675, pay: 553 },
-      { tier: 4, hp: 713, pay: 584 },
-      { tier: 4, hp: 750, pay: 614 },
-      { tier: 5, hp: 780, pay: 860 },
-      { tier: 5, hp: 818, pay: 901 },
-      { tier: 5, hp: 855, pay: 943 },
-      { tier: 5, hp: 885, pay: 976 },
-      { tier: 5, hp: 923, pay: 1017 },
+      { tier: 1, hp: 75, pay: 33 },
+      { tier: 1, hp: 113, pay: 50 },
+      { tier: 1, hp: 188, pay: 82 },
+      { tier: 1, hp: 195, pay: 85 },
+      { tier: 1, hp: 225, pay: 99 },
+      { tier: 2, hp: 270, pay: 118 },
+      { tier: 2, hp: 300, pay: 132 },
+      { tier: 2, hp: 315, pay: 138 },
+      { tier: 2, hp: 338, pay: 148 },
+      { tier: 2, hp: 345, pay: 151 },
+      { tier: 3, hp: 450, pay: 197 },
+      { tier: 3, hp: 480, pay: 210 },
+      { tier: 3, hp: 518, pay: 227 },
+      { tier: 3, hp: 540, pay: 237 },
+      { tier: 3, hp: 578, pay: 253 },
+      { tier: 4, hp: 600, pay: 263 },
+      { tier: 4, hp: 638, pay: 280 },
+      { tier: 4, hp: 675, pay: 296 },
+      { tier: 4, hp: 713, pay: 313 },
+      { tier: 4, hp: 750, pay: 329 },
+      { tier: 5, hp: 780, pay: 342 },
+      { tier: 5, hp: 818, pay: 359 },
+      { tier: 5, hp: 855, pay: 375 },
+      { tier: 5, hp: 885, pay: 388 },
+      { tier: 5, hp: 923, pay: 405 },
     ],
   },
   chests: {
-    healPpm: 200_000,
+    healPpm: 250_000,
     heal: [
-      { value: 50, weight: 500000 },
-      { value: 80, weight: 280000 },
-      { value: 120, weight: 120000 },
-      { value: 200, weight: 70000 },
-      { value: 350, weight: 30000 },
+      { value: 60, weight: 450000 },
+      { value: 100, weight: 300000 },
+      { value: 150, weight: 140000 },
+      { value: 250, weight: 80000 },
+      { value: 400, weight: 30000 },
     ],
-    goldPpm: 200_000,
+    goldPpm: 179_000,
     gold: [
-      { value: 200, weight: 525000 },
-      { value: 300, weight: 305000 },
-      { value: 500, weight: 145000 },
-      { value: 1000, weight: 17500 },
-      { value: 2000, weight: 7500 },
+      { value: 200, weight: 500000 },
+      { value: 300, weight: 280000 },
+      { value: 500, weight: 140000 },
+      { value: 1000, weight: 55000 },
+      { value: 2500, weight: 20000 },
+      { value: 5000, weight: 5000 },
     ],
-    featurePpm: { normal: 2_900, feature: 2_900 },
+    featurePpm: { normal: 1_085, feature: 6_000 },
   },
   buyFeature: { enabled: true, price: [95, 248, 513] },
 }
@@ -276,9 +277,10 @@ export function checkRules(rules: unknown): string[] {
     if (!isIntArr(a, len) || a.some((x) => x < 0)) errs.push(`${name} must be ${len} non-negative integers`)
     else if (a.reduce((x, y) => x + y, 0) !== PPM) errs.push(`${name} must sum to ${PPM}`)
   }
-  const weighted = (name: string, a: unknown, len: number, minValue: number, whole: boolean, maxValue: number) => {
-    if (!Array.isArray(a) || a.length !== len || !a.every((e) => isObj(e) && isInt(e.value) && isInt(e.weight) && e.weight >= 0)) {
-      errs.push(`${name} must be ${len} { value, weight } integer pairs`)
+  const weighted = (name: string, a: unknown, len: number | [number, number], minValue: number, whole: boolean, maxValue: number) => {
+    const [lo, hi] = typeof len === 'number' ? [len, len] : len
+    if (!Array.isArray(a) || a.length < lo || a.length > hi || !a.every((e) => isObj(e) && isInt(e.value) && isInt(e.weight) && e.weight >= 0)) {
+      errs.push(`${name} must be ${lo === hi ? lo : `${lo} to ${hi}`} { value, weight } integer pairs`)
       return
     }
     for (const e of a as Weighted[]) {
@@ -382,7 +384,7 @@ export function checkRules(rules: unknown): string[] {
     if (!isInt(c.healPpm) || !isInt(c.goldPpm) || !isObj(fp) || !isInt(fp.normal) || !isInt(fp.feature) || c.healPpm < 0 || c.goldPpm < 0 || fp.normal < 0 || fp.feature < 0
       || c.healPpm + c.goldPpm + Math.max(fp.normal, fp.feature) > PPM) errs.push(`chests healPpm, goldPpm and featurePpm (normal and feature) must be non-negative and sum to at most ${PPM}`)
     weighted('chests.heal', c.heal, 5, 1, false, MAX_HEAL)
-    weighted('chests.gold', c.gold, 5, 100, true, MAX_GOLD_MULT)
+    weighted('chests.gold', c.gold, [1, 6], 100, true, MAX_GOLD_MULT)
   }
   const bf = r.buyFeature
   if (!isObj(bf) || typeof bf.enabled !== 'boolean' || !isIntArr(bf.price, 3) || bf.price.some((p: number) => p < 1 || p > 100_000)) {
