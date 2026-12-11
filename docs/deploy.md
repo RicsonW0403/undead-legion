@@ -7,7 +7,8 @@ deploy, §8 acceptance checks). This page is the Undead Legion version of it; wh
 
 The built page runs on its own: with no server behind it, `/api/status` fails and the game runs in local mode
 (demo coins and rounds played in the browser, saved in its storage). No database, wallet or platform. In Render,
-"New → Static Site" from this repo:
+"New → Blueprint" from this repo with the Blueprint path `render.static.yaml` creates it as `undead-legion-test`.
+Or set it up by hand with "New → Static Site" from this repo:
 
 | Setting | Value |
 |---|---|

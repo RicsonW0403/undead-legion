@@ -21,7 +21,8 @@ let fields = toForm(localRules());
 let platform = false;
 let typed = new Map(); // field index → the text in an input, kept while it does not parse (the field keeps its last good value)
 const rulesOf = () => fromForm(fields);
-const dirty = () => JSON.stringify(rulesOf()) !== JSON.stringify(localRules());
+// Both sides go through the form, so the JSON keys come out in the same order (RULES lists them in another).
+const dirty = () => JSON.stringify(rulesOf()) !== JSON.stringify(fromForm(toForm(localRules())));
 
 const status = (text) => { $('#status').textContent = text; };
 

@@ -42,6 +42,9 @@ const save = async () => {
   await admin.waitForFunction(() => document.querySelector('#status').textContent.includes('The game plays these test rules'));
 };
 
+// a fresh page has nothing edited
+check('a fresh admin page says the game plays the sheet\'s rules, not "Edited"', (await text(admin, '#status')).includes("sheet's rules"), await text(admin, '#status'));
+
 // the game starts on the sheet's crit
 check('the sheet crit shows 5.00% in the game Paytable', (await paytable()).includes('5.00%'));
 check('the admin shows the sheet crit as 5.00', (await admin.inputValue('input[aria-label="Crit chance"]')) === '5.00');

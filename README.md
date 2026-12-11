@@ -208,6 +208,7 @@ building a `PUT`.
 | `admin.html`, `src/admin.js`, `src/admin-model.js`, `src/admin.css`, `src/sim-worker.js` | the stand-in admin page, its form model, styles and simulation worker |
 | `scripts/dev-db.ts` | `npm run db`: a local Postgres |
 | `Dockerfile`, `compose.yaml`, `render.yaml`, `.env.example` | packaging: `docker compose up --build` runs the built server with its own Postgres on port 8787 |
+| `render.static.yaml` | a Render static site in local mode, for user testing (`docs/deploy.md`) |
 
 ## Tools
 
