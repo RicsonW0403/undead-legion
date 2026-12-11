@@ -1,5 +1,7 @@
 # Undead Legion — design
 
+> **V6.1 (2026-12-11) extends this design and wins where they differ:** `2026-12-11-undead-legion-v61-design.md` (the V6.1 tables, ppm units, kill streak, per-tier Feature Spin boosts, Buy Feature and the `_v2` storage). The text below is the V5.9-R2 design as first agreed.
+
 **Source:** `/home/pc/orca/projects/undead-legion/.orca/drops/Undead_Legion_V5.9_R2.docx` (不死军团 V5.9-R2, 2026-12-05, Chinese). That folder is git-ignored, so **this document and `spec/undead-legion-settings.json` are the tracked spec**: every number the docx fixes is restated in them. Where this document and the docx disagree on a number, the docx wins, so report the mismatch instead of guessing. The decisions below were agreed with the user in a grilling session on 2026-12-10 (Q1–Q16). The items under "Rule readings to confirm" are this document's reading of the docx. At plan handoff the user explicitly accepted (a), (j) and whole-coin bets, and accepted the rest by approving the plans (2026-12-10).
 
 **Platform contracts:** game-hub's spec `/home/pc/orca/projects/game-hub/docs/superpowers/specs/2026-12-09-game-hub-design.md`, Contract 1 (wallet API), Contract 2 (iframe) and Contract 3 (admin calls). Where this document and that spec disagree on the platform, that spec wins.

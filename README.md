@@ -6,10 +6,10 @@ in platform mode the coins are the games site's shared wallet (the same balance 
 inside game-hub's iframe. The game is not for real money: real-money play needs an independent maths and compliance
 review (see "RTP").
 
-The rules come from `Undead_Legion_V5.9_R2.docx` (V5.9-R2, 2026-12-05); that file is not in the repo. The design, the
-decisions and every table are in `docs/superpowers/specs/2026-12-10-undead-legion-design.md` and
-`spec/undead-legion-settings.json`; the measured return is in `docs/rtp/2026-12-11-one-soldier.md`; deploying is
-`docs/deploy.md`.
+The rules come from `Undead_Legion_V6.1_Feature强化版_含售价.pdf` (V6.1); that file is not in the repo. The V6.1 design
+(`docs/superpowers/specs/2026-12-11-undead-legion-v61-design.md`) extends the first design
+(`docs/superpowers/specs/2026-12-10-undead-legion-design.md`); every table is in `spec/undead-legion-settings.json`;
+the measured return is in `docs/rtp/2026-12-11-v6.1.md`; deploying is `docs/deploy.md`.
 
 ```
 npm install
@@ -23,10 +23,10 @@ npm run db         # a local Postgres for development (port 54333); prints the D
 ## Modes
 
 - **Local mode** (no `.env`, or `?mode=local`): the whole game runs in the browser (`src/local-backend.js`) with
-  1,000,000 demo coins saved in `localStorage` (`undead-legion-local-v1`). "+1,000 demo coins" appears only in local
+  1,000,000 demo coins saved in `localStorage` (`undead-legion-local-v2`). "+1,000 demo coins" appears only in local
   mode, and only while the balance is below the smallest bet. The rules are the sheet's, or the stand-in admin page's
-  test rules (`undead-legion-test-rules-v1`). Other saved settings: `undead-legion-mute-v1`,
-  `undead-legion-speed-v1`, `undead-legion-bet-v1`.
+  test rules (`undead-legion-test-rules-v2`). Other saved settings: `undead-legion-mute-v1`,
+  `undead-legion-speed-v1`, `undead-legion-bet-v1`. A V5.9 save (`-local-v1`) or V5.9 test rules are ignored.
   For testers, the Auto menu also has "Test: force a Feature Spin": Tier 1, Tier 2 or Tier 3 makes the next spin open
   on that Feature Spin, and "From a chest" makes it a soldier whose first kill drops a Feature Spin chest. Each costs
   the bet like any spin. Platform mode has no such triggers.
@@ -58,26 +58,37 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 - **One soldier per spin.** The reels decide the opening: a soldier (Footman, Armoured or Death Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
 - **The soldier fights alone.** It attacks first; a monster whose HP is at most the attack dies at once. Otherwise
-  every attack has a 5.00% chance to crit and kill; if it does not, the monster loses HP and hits back with the HP it
+  every attack has an 8.00% chance to crit and kill; if it does not, the monster loses HP and hits back with the HP it
   has left. The soldier dies at 0 HP, which ends the round.
-- **The first monster always falls.** While a world's kill count is below its protected count (1 in the normal
+- **The first monster always falls.** While a world's kill count is below its protected count (2 in the normal
   world, 5 in Feature Spin), a new monster is chosen only from those the current soldier can kill in one hit,
   when there is one.
+- **Kill streak.** A soldier's kills in a row multiply each kill's reward: ×1.00, ×1.00, ×1.10, ×1.25, ×1.50, then
+  ×2.00 from the 6th kill on (`streak`, in hundredths). The streak multiplies a gold chest's payout too. It resets
+  when the soldier dies, and a paused normal world keeps its soldier's count during Feature Spin.
 - **Kills and stages.** Each kill pays the monster's reward at once. Stage = ⌊kills ÷ 3⌋ + 1 in the normal world (÷ 5 in
   Feature Spin). From stage 6 monster HP and rewards grow 1.30× per stage, without limit.
-- **Chests**, rolled on every kill in this order: green (heal, 20.00%: +50 to +350 HP, no cap), gold (20.00%: the
-  kill's reward ×2, ×3, ×5, ×10 or ×20) and purple (Feature Spin, 0.29%).
-- **Feature Spin** is a hell world with demons. It summons one soldier, whatever the tier (3, 4 or 5 orbs; the count
-  is `featureSoldiers.perTier`, `[1, 1, 1]`), with boosted HP and attack and its own reels. A purple chest inside
+- **Chests**, rolled on every kill in this order: green (heal, 25.00%: +60 to +400 HP, no cap), gold (17.90%: the
+  kill's reward ×2, ×3, ×5, ×10, ×25 or ×50) and purple (Feature Spin, 0.1085%; 0.60% inside Feature Spin).
+- **Feature Spin** is a hell world with demons. It summons 1, 2 or 3 soldiers by tier (tier 1, 2 or 3; 3, 4 or 5 orbs;
+  `featureSoldiers.perTier`, `[1, 2, 3]`), with boosted HP and attack and its own reels. Each soldier's boost (×2 to ×12)
+  is drawn from its tier's own row of weights, so higher tiers boost more. A purple chest inside
   Feature Spin adds one more soldier to a queue; when one dies the next takes over the same monster. When the last one falls, the normal world resumes with a fresh monster if the Feature Spin
   came from a purple chest; a round that opened on Feature Spin ends there.
+- **Buy Feature.** The BUY button (the reel frame's top-right corner) opens a dialog with three tiers: Feature Spin
+  tier 1, 2 or 3 for **95×, 248× or 513×** the bet. A buy skips the opening draw and plays like a spin (the debit is
+  `bet × price`, the win is paid against that cost); Auto never buys. A tier's button is disabled when the balance
+  can't cover it. A buy usually wins back less than it cost (a tier returns about 94.8% of its price on average).
+  `buyFeature.enabled` switches it off (markets that don't allow it): BUY is then hidden and the server answers
+  400 `buy_off`. Request: `POST /api/legion/spins { key, bet, buy? }` with `buy` 1, 2 or 3.
 - **The cap.** A round pays at most 10,000.00× the bet. The payment that reaches the cap is cut to fit and ends the
   round at once.
-- **Money.** Bets are whole coins: 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25. The win is `floor(bet × total / 100)` cents,
-  where `total` is in hundredths of the bet (`0.43×` is 43). The server debits the bet, plays the round, stores it
+- **Money.** Bets are whole coins: 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25. The win is `floor(bet × total / 10,000)` cents,
+  where `total` is in pay units (10,000 to the bet, so `0.4300×` is 4,300), rounded down once per round: at a 1-coin
+  bet a round can lose under 1 cent. The server debits the bet, plays the round, stores it
   and credits the win, so money moves once per round (`bet:` and `win:` transactions).
 - **A round that cannot be played is refunded.** If the engine cannot finish a round (it only happens with rules that
-  never end), the spin stores no events and the bet is credited back, marked `refunded`. A spin refused for balance is
+  never end), the spin stores no events and the bet (a buy's cost) is credited back, marked `refunded`. A spin refused for balance is
   `void` and costs nothing. If the wallet is down, a spin waits (`debiting` or `paying`) and is retried by the next
   request and every minute, with the same transaction ids, so nothing is charged or paid twice.
 - **Playback.** The page shows the stored events one beat at a time at 1×, 2× or 4×; **Skip** jumps to the end and
@@ -87,59 +98,78 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   round, and when Stop is pressed. The balance and the win are held back until the round has been shown, and the
   next spin waits until it has been saved as shown. After a reload an unseen round replays from the start, with no new spin. Reduced-motion turns off
   shaking and flashes.
+- **Game feel.** A kill's popup shows its streak multiplier (for example ×1.25) when above ×1, and the HUD shows
+  "Streak N" from the 2nd kill. A ×10 or ×12 boost pops up purple-gold with a stronger chime. Entering Feature Spin
+  lasts longer at higher tiers (2.0, 2.6, 3.2 s at 1×), and each soldier rises from a burst of hellfire. A round that
+  wins less than it cost has no celebration, jingle or win line (just "Won back X").
 - **Scenes.** The normal world is a forest with beasts; Feature Spin is hell with demons. All art is original pixel
   art drawn in code (`src/sprites.js`) behind an asset manifest (`src/assets.js`).
 
 ### Tables
 
-Probabilities are in ppm (out of 1,000,000); round totals and event money are in pay units (10,000 to the bet). The full tables are in `spec/undead-legion-settings.json`, and the
-Paytable panel in the game shows them for the live rules.
+Probabilities are in ppm (out of 1,000,000, shown in the admin page as a percentage with up to 4 decimals); pays,
+multipliers, the cap, the growth and the streak are in hundredths of the bet; round totals and event money are in pay
+units (10,000 to the bet). The full tables are in `spec/undead-legion-settings.json`, and the Paytable panel in the
+game shows them for the live rules.
 
 | Opening | L1 | L2 | L3 |
 |---|---|---|---|
-| Footman | 12.20% | 6.45% | 0.48% |
-| Armoured | 6.45% | 3.42% | 0.25% |
-| Death Knight | 0.48% | 0.25% | 0.02% |
-| Feature Spin tier 1 / 2 / 3 | 0.15% | 0.10% | 0.04% |
+| Footman | 8.74% | 3.12% | 0.62% |
+| Armoured | 5.08% | 1.82% | 0.36% |
+| Death Knight | 2.07% | 0.74% | 0.15% |
+| Feature Spin tier 1 / 2 / 3 | 0.0585% | 0.0243% | 0.0072% |
 
-Blank: 69.71%. A soldier opening is 30.00% of spins and a Feature Spin opening 0.29%.
+Blank: 77.21%. A soldier opening is 22.70% of spins and a Feature Spin opening 0.09%.
 
 | Soldier | HP | Attack L1 / L2 / L3 |
 |---|---|---|
-| Footman | 100 | 50 / 140 / 250 |
-| Armoured | 200 | 120 / 220 / 300 |
-| Death Knight | 300 | 160 / 250 / 390 |
+| Footman | 180 | 60 / 140 / 250 |
+| Armoured | 320 | 110 / 210 / 320 |
+| Death Knight | 480 | 160 / 260 / 400 |
 
 | Monster tier | Normal HP / reward (×) | Feature Spin HP / reward (×) |
 |---|---|---|
-| 1 | 50 to 150 / 0.43 to 1.28 | 75 to 225 / 0.64 to 1.92 |
-| 2 | 180 to 230 / 0.95 to 1.21 | 270 to 345 / 1.42 to 1.81 |
-| 3 | 300 to 385 / 1.72 to 2.21 | 450 to 578 / 2.58 to 3.31 |
-| 4 | 400 to 500 / 3.28 to 4.10 | 600 to 750 / 4.91 to 6.14 |
-| 5 | 520 to 615 / 5.73 to 6.78 | 780 to 923 / 8.60 to 10.17 |
+| 1 | 50 to 150 / 0.23 to 0.44 | 75 to 225 / 0.33 to 0.99 |
+| 2 | 180 to 230 / 0.49 to 0.57 | 270 to 345 / 1.18 to 1.51 |
+| 3 | 300 to 385 / 0.67 to 0.78 | 450 to 578 / 1.97 to 2.53 |
+| 4 | 400 to 500 / 0.80 to 0.91 | 600 to 750 / 2.63 to 3.29 |
+| 5 | 520 to 615 / 0.93 to 1.03 | 780 to 923 / 3.42 to 4.05 |
 
-Feature Spin soldiers draw their type (60 / 30 / 10%), level (60 / 30 / 10%) and HP and attack multipliers (×2 60%,
-×4 25%, ×6 10%, ×8 5%) independently. A chest's tier is 50% / 35% / 15%.
+Feature Spin soldiers draw their type (60 / 30 / 10%) and level (60 / 30 / 10%) independently; the HP and attack
+boost comes from the tier's row:
+
+| Feature Spin tier | ×2 | ×4 | ×6 | ×8 | ×10 | ×12 |
+|---|---|---|---|---|---|---|
+| 1 | 60% | 25% | 10% | 5% | 0 | 0 |
+| 2 | 26% | 40% | 22% | 9% | 3% | 0 |
+| 3 | 0 | 11% | 35% | 30% | 15% | 9% |
+
+A purple chest's Feature Spin tier is 65% / 27% / 8%. Stage 1 draws the five monster tiers evenly; stages 2 to 5 favour
+their own tier (24.53%).
 
 ### RTP
 
-The source sheet's targets are **66.50%** normal, **28.50%** Feature Spin and **95.00%** total. Measured with
-`node tools/simulate.mjs 100000000 1` (100M rounds, seed 1; the report is `docs/rtp/2026-12-11-one-soldier.md`):
+The V6.1 targets are **66.38%** normal, **28.51%** Feature Spin and **94.89%** total, and each Buy Feature returns
+about 94.9 / 94.7 / 94.8% of its price. Measured with `node tools/simulate.mjs 100000000 1` and, per tier,
+`node tools/simulate.mjs 10000000 1 --buy=T` (seed 1; the report is `docs/rtp/2026-12-11-v6.1.md`):
 
-| | measured (± 1 se) | target |
+| | measured (± 1 se) | V6.1 |
 |---|---|---|
-| total | 95.61% ± 0.08 | 95.00% |
-| normal | 68.06% ± 0.02 | 66.50% |
-| Feature Spin | 27.55% ± 0.08 | 28.50% |
+| total | 94.84% ± 0.11% | 94.89% |
+| normal | 66.41% ± 0.03% | 66.38% |
+| Feature Spin | 28.43% ± 0.11% | 28.51% |
+| Buy tier 1 mean (price 95×) | 90.081× ± 0.042 | 90.1× |
+| Buy tier 2 mean (price 248×) | 234.893× ± 0.058 | 235.0× |
+| Buy tier 3 mean (price 513×) | 486.239× ± 0.075 | 486.3× |
+| Buy tier 1 / 2 / 3 RTP | 94.822% / 94.715% / 94.783% | 94.9 / 94.7 / 94.8% |
 
-- **The parameters were not tuned.** Every table is exactly the sheet's; the figures are reported as measured. The
-  total is 0.61 points over target; normal mode runs high and Feature Spin low. No round reached 5,000×, 10,000× or
-  20,000× in 100M rounds (the biggest was 1,451.91×), so the cap does not change the return.
-- **One soldier per Feature Spin** (decided 2026-12-11). Before, tier N summoned N soldiers (`perTier [1, 2, 3]`),
-  which measured 107.39% (`docs/rtp/2026-12-10-v5.9-r2.md`). The count is data in the rules
-  (`featureSoldiers.perTier`, through the admin API or the stand-in admin page), not code.
-- **Not for real money.** §06 of the source sheet says real-money use needs an independent maths and compliance
-  review. This game is for demo coins and the games site's play coins only, and its figures have had no such review.
+- **The parameters were not tuned.** Every table is the PDF's; the figures are reported as measured, each within 2 se
+  of the PDF's. No round reached 5,000×, 10,000× or 20,000× in the 100M spins (the biggest was 3,322×); bought tier 3
+  had 12 rounds of 5,000× or more in 10M, none at 10,000×, so the 10,000× cap does not change the return.
+- **Cash RTP.** Money is rounded down once per round, so at the smallest bet (1 coin) the return is 94.78% (the
+  simulator prints it): the rounding costs 0.06 points, less at bigger bets.
+- **Not for real money.** The source says real-money use needs an independent maths and compliance review. This game
+  is for demo coins and the games site's play coins only, and its figures have had no such review.
 
 ## Server
 
@@ -150,7 +180,7 @@ Errors are `{ error, code? }` with the HTTP status. Player routes need `x-sessio
 | `GET /api/status` | `{ platform, hub? }`; 503 while the database can't be reached (the health check) |
 | `POST /api/session { launch }` | redeems game-hub's launch token → a game session token, the player and the balance |
 | `GET /api/legion/me` | player, balance, live rules, spins still waiting, the last spin, the newest unseen round with its events |
-| `POST /api/legion/spins { key, bet }` | debit the bet, play the round and return it with its events. `bet` must be one of the live bet steps (else 400 `bad_spin`); a repeated `key` returns the original spin; 429 `too_many_open` after 5 spins waiting on the wallet |
+| `POST /api/legion/spins { key, bet, buy? }` | debit the bet (a buy: `bet × price`), play the round and return it with its events. `bet` must be one of the live bet steps and `buy` 1, 2 or 3 (else 400 `bad_spin`; 400 `buy_off` when Buy Feature is off); a repeated `key` returns the original spin; 429 `too_many_open` after 5 spins waiting on the wallet |
 | `GET /api/legion/spins/:id` | one spin and the balance (poll it while `debiting` or `paying`) |
 | `POST /api/legion/spins/:id/seen` | marks the round as shown once, so a reload doesn't replay it |
 | `GET /api/legion/spins?before=` | the player's history, newest first, 20 a page, without events |
@@ -158,7 +188,7 @@ Errors are `{ error, code? }` with the HTTP status. Player routes need `x-sessio
 
 Wallet moves use `tx_id` `bet:<tx_ref>` and `win:<tx_ref>` with a random `tx_ref` per spin and the wallet `ref`
 `undead legion spin <id>`; the platform ignores a repeat. Balances and payouts are cents; `total`, `normal` and
-`feature` are hundredths of the bet. Spin statuses: `debiting` → `paying` → `settled`, `debiting` → `settled` (payout
+`feature` are in pay units (10,000 to the bet); a spin's `cost` is in cents. Spin statuses: `debiting` → `paying` → `settled`, `debiting` → `settled` (payout
 0), or `debiting` → `void`.
 
 Admin routes are called server to server by game-hub with `x-admin-key` (`ADMIN_SERVICE_KEY`), `x-admin-email` and
@@ -178,8 +208,10 @@ characters, or a missing or unknown `x-admin-role` is 401 `bad_admin`; a role be
 Roles rank viewer < admin < owner. Every save is a new revision; a spin keeps the rules it was played under.
 The rules have no closed-form return, so the admin API reports none: use the simulator.
 
-**The stand-in admin page** (`/admin.html`) edits every table in the sheet's units with live checks and runs the
-simulator in a worker. In local mode it saves test rules for this browser's game. In platform mode its fields are
+**The stand-in admin page** (`/admin.html`) edits every V6.1 field in the sheet's units (percentages with up to 4
+decimals, ×, coins; the Buy Feature switch is a checkbox, the boost weights a 3 × 6 grid) with live checks, and runs
+the simulator in a worker: "Normal spins" or "Buy tier 1/2/3", showing the buy mean and Buy Feature RTP against the
+targets. In local mode it saves test rules for this browser's game. In platform mode its fields are
 prefilled from the *local* rules, not the live server rules: fetch the live ones with `GET /api/admin/rules` before
 building a `PUT`.
 
@@ -187,10 +219,10 @@ building a `PUT`.
 
 | File | What |
 |---|---|
-| `server/legion-rules.ts` | the V5.9-R2 rules as one object, stage multipliers, weighted picks, checks, seeded random source |
+| `server/legion-rules.ts` | the V6.1 rules as one object, stage multipliers, weighted picks, checks, seeded random source |
 | `server/engine.ts` | plays one round from a labelled draw function and records its event script |
 | `server/reels.ts` | lays out the 3×3 reels after the result is drawn |
-| `server/simulate.ts` | the seeded Monte Carlo simulator (return with standard errors, cap hits) |
+| `server/simulate.ts` | the seeded Monte Carlo simulator (return with standard errors, cap hits, `--buy=T`) |
 | `server/spins.ts` | spins through the platform wallet: debit, play, store, credit, retries and refunds |
 | `server/legion-api.ts` | the player routes (`/api/legion/*`) |
 | `server/admin-api.ts`, `server/rules-store.ts` | the admin routes and the versioned rules |

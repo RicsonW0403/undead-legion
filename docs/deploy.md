@@ -18,7 +18,9 @@ Or set it up by hand with "New → Static Site" from this repo:
 | Redirects/Rewrites | none needed: `/` and `/admin.html` are real files, and `/api/status` must fail (a 404, not a rewrite) |
 | Headers (optional) | path `/*`, `Content-Security-Policy`: the `CSP` in `server/app.ts` plus `; frame-ancestors 'self'` |
 
-`/admin.html` is public there, but in local mode it only changes the rules in the visitor's own browser.
+`/admin.html` is public there, but in local mode it only changes the rules in the visitor's own browser. The static
+site keeps its saves under `undead-legion-local-v2` and `undead-legion-test-rules-v2`; Buy Feature works there too
+(local backend), and the checkbox on `/admin.html` switches it off for that browser.
 
 ## As a web service (platform mode)
 
@@ -81,7 +83,10 @@ revoke undead_legion_app from neondb_owner;
 ```
 
 **Never use `neondb`** (the hub's ledger), another game's database, or ballrace's old Neon project. The data starts
-fresh. Tables are created on the first start (`create table if not exists`, all named `legion_*`).
+fresh. Tables are created on the first start (`create table if not exists`, all named `legion_*`): V6.1 uses
+`legion_spins_v2` and `legion_rules_revisions_v2` (a buy's `buy` and `cost` columns are in the first). The V5.9 tables
+(`legion_spins`, `legion_rules_revisions`), if a database has them, are left as they are and never read, so V6.1 starts
+with no history and the sheet's rules.
 Local development is unchanged: `npm run db` (port 54333).
 
 Set `DATABASE_URL` to the **pooled** connection string (host with `-pooler`) for `undead_legion` as `undead_legion_app`,
@@ -129,10 +134,10 @@ has finished playing on screen.
 
 ## Rules and odds
 
-The live rules are the V5.9-R2 tables (`RULES` in `server/legion-rules.ts`, equal to
+The live rules are the V6.1 tables (`RULES` in `server/legion-rules.ts`, equal to
 `spec/undead-legion-settings.json`) until an admin saves a new set through `PUT /api/admin/rules` (minimum role
 `admin`; game-hub's admin has no Undead Legion section yet, so for now with curl: "Changing the rules in production"). Every change is a new revision in the rules history; a spin keeps the rules it was
-played under. The measured return of the shipped tables is **95.61%** against the 95% design target (README, "RTP"); retuning it
+played under. The measured return of the shipped tables is **94.84%** against the 94.89% V6.1 target (and each Buy Feature about 94.8% of its price) (README, "RTP"); retuning it
 is a data change in the rules, not a code change.
 The stand-in page `/admin.html` only edits the rules for local mode; in platform mode it shows the JSON to send, but
 its fields start from the local rules, so fetch the live ones with `GET /api/admin/rules` before building a `PUT`.
@@ -151,10 +156,14 @@ H=(-H "x-admin-key: $ADMIN_SERVICE_KEY" -H "x-admin-email: you@example.com" -H "
 # 1. The live rules and their version
 curl -s "${H[@]}" "$BASE/api/admin/rules" > live.json
 
-# 2. Change them (here: crit 4.00%, in basis points) and send them back with that version and a note
-jq '{ rules: (.rules | .critBp = 400), version, note: "Crit 4.00%" }' \
+# 2. Change them (here: crit 4.00%, in ppm) and send them back with that version and a note
+jq '{ rules: (.rules | .critPpm = 40000), version, note: "Crit 4.00%" }' \
   live.json > put.json
 curl -s -X PUT "${H[@]}" -H 'content-type: application/json' --data @put.json "$BASE/api/admin/rules"
+
+# Or switch Buy Feature off (BUY disappears from the page and a buy is refused with 400 buy_off)
+jq '{ rules: (.rules | .buyFeature.enabled = false), version, note: "Buy Feature off" }' \
+  live.json > put.json
 ```
 
 The reply is the saved rules with the new `version`. Bad rules are `400 bad_rules` with a `problems` list, and

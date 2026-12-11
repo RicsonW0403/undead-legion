@@ -13,7 +13,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const num = (n) => n.toLocaleString('en');
 const pct = (x, d = 2) => `${(x * 100).toFixed(d)}%`;
-const TARGETS = settings.notes.targets; // percentages: rtpNormal 66.5, rtpFeature 28.5, rtpTotal 95
+const TARGETS = settings.notes.targets; // percentages: rtpTotal, rtpNormal, rtpFeature; buyMean in × the bet and buyRtp in percent, one per tier
 const LIST_TABLES = new Set(['general', 'betSteps']);
 
 let fields = toForm(localRules());
@@ -28,6 +28,7 @@ const status = (text) => { $('#status').textContent = text; };
 // ---- drawing the tables ----
 
 function input(f, i, label) {
+  if (f.unit === 'bool') return `<input type="checkbox" data-i="${i}"${f.value ? ' checked' : ''} aria-label="${esc(label)}" />`;
   return `<input type="text" data-i="${i}" value="${esc(showValue(f.unit, f.value))}" inputmode="decimal" aria-label="${esc(label)}" />`;
 }
 const unitText = (u) => (u === 'ppm' ? '%' : u === 'hundredths' ? '×' : u === 'cents' ? 'coins' : '');
@@ -76,7 +77,7 @@ function drawSections() {
     t.list.push([f, i]);
   });
   $('#sections').innerHTML = sections.map((s) => {
-    const wide = s.tables.some((t) => t.list.length > 12) && !s.name.startsWith('Monsters') ? ' wide' : '';
+    const wide = (s.tables.some((t) => t.list.length > 12) && !s.name.startsWith('Monsters')) || s.name === 'Kill streak' ? ' wide' : '';
     const extra = s.name === 'Bet steps'
       ? '<div class="steps-actions"><button class="btn" id="step-add">Add a bet step</button><button class="btn" id="step-remove">Remove the last</button></div>' : '';
     const note = s.name === 'Feature Spin soldiers'
@@ -114,7 +115,7 @@ function check() {
   status(bad.length ? `Not a valid number in: ${bad.join(', ')}. Nothing can be saved, exported or simulated until it is fixed.`
     : errs.length ? `${errs.length} problem${errs.length > 1 ? 's' : ''}: nothing can be saved until they are fixed.`
     : platform ? 'The rules pass the checks.'
-      : dirty() ? 'Edited, not saved.' : saved ? 'The game plays these test rules.' : "The game plays the sheet's rules (V5.9-R2).");
+      : dirty() ? 'Edited, not saved.' : saved ? 'The game plays these test rules.' : "The game plays the sheet's rules (V6.1).");
   if (platform) drawPlatform(errs);
   return bad.length ? [...errs, 'invalid text'] : errs;
 }
@@ -129,6 +130,7 @@ $('#sections').addEventListener('input', (e) => {
   const el = e.target;
   if (!(el instanceof HTMLInputElement) || el.dataset.i == null) return;
   const f = fields[Number(el.dataset.i)];
+  if (el.type === 'checkbox') { f.value = el.checked ? 1 : 0; check(); return; }
   const v = parseValue(f.unit, el.value);
   el.classList.toggle('bad', Number.isNaN(v));
   if (Number.isNaN(v)) typed.set(Number(el.dataset.i), el.value);
@@ -213,12 +215,24 @@ function cancelSim() {
   clearSim();
 }
 function clearSim() {
-  for (const id of ['s-total', 's-total-se', 's-normal', 's-normal-se', 's-feature', 's-feature-se', 's-hit', 's-cap', 's-max']) $(`#${id}`).textContent = '—';
+  for (const id of ['s-total', 's-total-se', 's-normal', 's-normal-se', 's-feature', 's-feature-se', 's-hit', 's-cap', 's-max', 's-buy-mean', 's-buy-mean-se', 's-buy-rtp', 's-buy-rtp-se', 's-buy-below']) $(`#${id}`).textContent = '—';
 }
 const target = (t) => `${t.toFixed(2)}%`;
 $('#t-total').textContent = target(TARGETS.rtpTotal);
 $('#t-normal').textContent = target(TARGETS.rtpNormal);
 $('#t-feature').textContent = target(TARGETS.rtpFeature);
+const modeOf = () => Number($('#sim-mode').value); // 0 = normal spins, 1 to 3 = a bought Feature Spin of that tier
+const showTargets = () => {
+  const tier = modeOf();
+  $('#buy-figures').hidden = tier === 0;
+  $('#sim-table').hidden = tier !== 0;
+  if (tier) {
+    $('#t-buy-mean').textContent = `${TARGETS.buyMean[tier - 1].toFixed(1)}×`;
+    $('#t-buy-rtp').textContent = target(TARGETS.buyRtp[tier - 1]);
+  }
+};
+$('#sim-mode').addEventListener('change', () => { clearSim(); showTargets(); });
+showTargets();
 
 function startSim() {
   const rounds = parseValue('int', $('#sim-rounds').value.replaceAll(',', ''));
@@ -247,7 +261,14 @@ function startSim() {
     $('#sim-cancel').hidden = true;
     bar.hidden = true;
     if (data.error) { $('#sim-note').textContent = `Failed: ${data.error}`; return; }
-    const { cap: c, hitRate, maxTotal, rounds: n } = data.result;
+    const { cap: c, hitRate, maxTotal, rounds: n, buyStats: b } = data.result;
+    if (b) {
+      $('#s-buy-mean').textContent = `${b.mean.toFixed(2)}×`;
+      $('#s-buy-mean-se').textContent = `± ${b.se.toFixed(3)}`;
+      $('#s-buy-rtp').textContent = pct(b.rtp);
+      $('#s-buy-rtp-se').textContent = `± ${pct(b.se / b.price, 3)}`;
+      $('#s-buy-below').textContent = pct(b.belowPrice);
+    }
     $('#s-total').textContent = pct(c.rtp);
     $('#s-total-se').textContent = `± ${pct(c.se, 3)}`;
     $('#s-normal').textContent = pct(c.rtpNormal);
@@ -257,7 +278,7 @@ function startSim() {
     $('#s-hit').textContent = `${num(Math.round(hitRate * n))} in ${num(n)} rounds (${pct(hitRate)})`;
     $('#s-cap').textContent = `${num(c.capHits)} in ${num(n)} rounds`;
     $('#s-max').textContent = mult(maxTotal);
-    $('#sim-note').textContent = `Done: ${num(n)} rounds under a max win of ${mult(c.cap * 100)}.`;
+    $('#sim-note').textContent = `Done: ${num(n)} ${b ? `bought tier ${modeOf()} rounds` : 'rounds'} under a max win of ${mult(c.cap * 100)}.`;
   };
   w.onerror = (e) => {
     w.terminate();
@@ -267,10 +288,11 @@ function startSim() {
     bar.hidden = true;
     $('#sim-note').textContent = `Failed: ${e.message}`;
   };
-  w.postMessage({ rules: rulesOf(), rounds, seed: Math.floor(Math.random() * 2 ** 31) });
+  w.postMessage({ rules: rulesOf(), rounds, seed: Math.floor(Math.random() * 2 ** 31), buy: modeOf() || undefined });
 }
 $('#simulate').addEventListener('click', startSim);
 $('#sim-cancel').addEventListener('click', () => { cancelSim(); $('#sim-note').textContent = 'Cancelled.'; });
+$('#sim-mode').addEventListener('change', cancelSim);
 $('#sim-rounds').addEventListener('input', () => $('#sim-rounds').classList.remove('bad'));
 
 // Platform mode (the same /api/status check as main.js): any failure (no server, not JSON) means local.

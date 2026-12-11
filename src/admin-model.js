@@ -3,7 +3,7 @@
 //
 // toForm(rules)  → [{ path, label, value, unit, section, table, row?, col?, sum?, fixed? }]
 //   path  'opening.soldier.0.1' (dots; a number is an array index); value is the rules' own integer;
-//   unit  'ppm' | 'hundredths' | 'cents' | 'int'; table, row and col place the field on the page;
+//   unit  'ppm' | 'hundredths' | 'cents' | 'int' | 'bool' (0 or 1, a checkbox); table, row and col place the field on the page;
 //   sum   a group of ppm fields that must total 1,000,000 (the page shows each group's total);
 //   fixed a value the page does not edit (a monster's tier follows its place).
 // fromForm(fields) → a new rules object. It never touches the rules toForm read.
@@ -13,15 +13,15 @@ const TYPES = ['Footman', 'Armoured', 'Death Knight'];
 const LEVELS = ['Level 1', 'Level 2', 'Level 3'];
 const TIERS = ['Tier 1', 'Tier 2', 'Tier 3', 'Tier 4', 'Tier 5'];
 
-const SCALE = { ppm: PPM / 100, hundredths: 100, cents: 100, int: 1 };
-const DECIMALS = { ppm: 4, hundredths: 2, cents: 2, int: 0 };
+const SCALE = { ppm: PPM / 100, hundredths: 100, cents: 100, int: 1, bool: 1 };
+const DECIMALS = { ppm: 4, hundredths: 2, cents: 2, int: 0, bool: 0 };
 
 /** Ppm as a percentage's digits with 2 to 4 decimals, in integer math: 122000 → "12.20", 585 → "0.0585". */
 const ppmText = (v) => `${Math.floor(v / (PPM / 100))}.${String(v % (PPM / 100)).padStart(4, '0').replace(/0{1,2}$/, '')}`;
 
 /** A field value as the text the page shows: 122000 ppm → "12.20", 130 → "1.30", 2500 cents → "25", an int as is. */
 export function showValue(unit, v) {
-  if (unit === 'int') return String(v);
+  if (unit === 'int' || unit === 'bool') return String(v);
   if (unit === 'ppm') return ppmText(v);
   if (unit === 'cents') return v % 100 === 0 ? String(v / 100) : `${Math.floor(v / 100)}.${String(v % 100).padStart(2, '0')}`;
   return `${Math.floor(v / 100)}.${String(v % 100).padStart(2, '0')}`;
@@ -30,6 +30,7 @@ export function showValue(unit, v) {
 /** The integer a typed text means in that unit, or NaN (empty, not a plain non-negative number, too many decimals). */
 export function parseValue(unit, text) {
   const t = String(text).trim();
+  if (unit === 'bool') return t === '0' || t === '1' ? Number(t) : NaN;
   const m = unit === 'int' ? /^(\d+)$/.exec(t) : new RegExp(`^(\\d+)(?:\\.(\\d{1,${DECIMALS[unit]}}))?$`).exec(t);
   if (!m) return NaN;
   const n = Number(m[1]) * SCALE[unit] + (m[2] ? Number(m[2].padEnd(DECIMALS[unit], '0')) : 0);
@@ -67,8 +68,14 @@ export function toForm(rules) {
   fs.level.forEach((v, l) => add(`featureSoldiers.level.${l}`, `Level ${l + 1}`, v, 'ppm', { section: fsec, table: 'fsLevel', row: 'Soldier level', col: LEVELS[l], sum: 'fsLevel' }));
   fs.multValues.forEach((v, k) => add(`featureSoldiers.multValues.${k}`, `Boost ${k + 1} (×, whole)`, v, 'hundredths',
     { section: fsec, table: 'fsMultValues', row: 'Boost', col: `Boost ${k + 1}` }));
+  // The grid's columns are the boosts themselves (×2 … ×12); a repeated value gets its place added so the columns stay apart.
+  const boostCol = (k) => {
+    const v = fs.multValues[k];
+    const text = `×${v % 100 === 0 ? v / 100 : showValue('hundredths', v)}`;
+    return fs.multValues.filter((w) => w === v).length > 1 ? `${text} (${k + 1})` : text;
+  };
   fs.multWeights.forEach((row, t) => row.forEach((v, k) => add(`featureSoldiers.multWeights.${t}.${k}`, `Tier ${t + 1} boost ${k + 1} chance`, v, 'ppm',
-    { section: fsec, table: 'fsMultWeights', row: TIERS[t], col: `Boost ${k + 1}`, sum: `fsMultWeights${t}` })));
+    { section: fsec, table: 'fsMultWeights', row: `Tier ${t + 1}`, col: boostCol(k), sum: `fsMultWeights${t}` })));
   fs.perTier.forEach((n, k) => add(`featureSoldiers.perTier.${k}`, `Soldiers per Feature Spin tier ${k + 1}`, n, 'int',
     { section: fsec, table: 'fsPerTier', row: 'Soldiers per Feature Spin tier', col: TIERS[k] }));
   rules.featureTierFromChest.forEach((v, k) => add(`featureTierFromChest.${k}`, `Feature chest gives tier ${k + 1}`, v, 'ppm',
@@ -101,9 +108,9 @@ export function toForm(rules) {
     add(`chests.gold.${k}.value`, `Gold ${k + 1} (×)`, m.value, 'hundredths', { section: csec, table: 'gold', row: `Gold ${k + 1}`, col: 'Coins won (×)' });
     add(`chests.gold.${k}.weight`, `Gold ${k + 1} chance`, m.weight, 'ppm', { section: csec, table: 'gold', row: `Gold ${k + 1}`, col: 'Chance', sum: 'gold' });
   });
-  rules.streak.forEach((v, k) => add(`streak.${k}`, `Streak kill ${k + 1} pay (×)`, v, 'hundredths', { section: 'Kill streak', table: 'streak', row: 'Pay multiplier', col: `Kill ${k + 1}` }));
+  rules.streak.forEach((v, k) => add(`streak.${k}`, `Streak kill ${k + 1} pay (×)`, v, 'hundredths', { section: 'Kill streak', table: 'streak', row: 'Pay multiplier', col: k === rules.streak.length - 1 ? `Kill ${k + 1}+` : `Kill ${k + 1}` }));
   const bsec = 'Buy Feature';
-  add('buyFeature.enabled', 'Buy Feature on (1 = on, 0 = off)', rules.buyFeature.enabled ? 1 : 0, 'int', { section: bsec, table: 'buyOn', row: 'Buy Feature', col: 'On (1) or off (0)' });
+  add('buyFeature.enabled', 'Buy Feature on', rules.buyFeature.enabled ? 1 : 0, 'bool', { section: bsec, table: 'buyOn', row: 'Buy Feature', col: 'On' });
   rules.buyFeature.price.forEach((v, k) => add(`buyFeature.price.${k}`, `Buy Feature tier ${k + 1} price (bets)`, v, 'int', { section: bsec, table: 'buyPrice', row: 'Price (bets)', col: TIERS[k] }));
   return out;
 }
@@ -122,7 +129,7 @@ function setPath(root, path, value) {
 
 export function fromForm(fields) {
   const rules = { schema: 2 }; // the page never edits it
-  for (const f of fields) setPath(rules, f.path, f.path === 'buyFeature.enabled' ? f.value !== 0 : f.value);
+  for (const f of fields) setPath(rules, f.path, f.unit === 'bool' ? f.value !== 0 : f.value);
   return rules;
 }
 

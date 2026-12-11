@@ -35,6 +35,20 @@ it('shows the soldiers per Feature Spin tier, the streak and the Buy Feature swi
   expect(fromForm(toForm(r))).toEqual(r)
 })
 
+it('shows Buy Feature on/off as a checkbox field, the boost weights as a 3 x 6 grid and the streak as Kill 1 to Kill 6+', () => {
+  const fields = toForm(RULES) as { path: string; unit: string; table: string; row?: string; col?: string; sum?: string }[]
+  expect(fields.find((f) => f.path === 'buyFeature.enabled')?.unit).toBe('bool')
+  const grid = fields.filter((f) => f.table === 'fsMultWeights')
+  expect(grid).toHaveLength(18)
+  expect([...new Set(grid.map((f) => f.row))]).toEqual(['Tier 1', 'Tier 2', 'Tier 3'])
+  expect([...new Set(grid.map((f) => f.col))]).toEqual(RULES.featureSoldiers.multValues.map((v) => `×${v / 100}`))
+  expect([...new Set(grid.map((f) => f.sum))]).toEqual(['fsMultWeights0', 'fsMultWeights1', 'fsMultWeights2'])
+  expect(fields.filter((f) => f.table === 'streak').map((f) => f.col)).toEqual(['Kill 1', 'Kill 2', 'Kill 3', 'Kill 4', 'Kill 5', 'Kill 6+'])
+  expect(showValue('bool', 1)).toBe('1')
+  expect(parseValue('bool', '0')).toBe(0)
+  expect(parseValue('bool', '2')).toBeNaN()
+})
+
 it('keeps an edited bet-step list of any length', () => {
   const r = structuredClone(RULES)
   r.betSteps = [100, 500]

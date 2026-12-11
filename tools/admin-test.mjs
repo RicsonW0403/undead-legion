@@ -2,7 +2,9 @@
 // - a crit of 6.00% saved there shows in the game tab's Paytable; a round that is playing keeps the old rules (the
 //   Paytable still reads 6.00% mid-round) and the game takes the new ones when the round has ended;
 // - the largest bet step removed and saved: a game bet on it snaps to the nearest step;
-// - an opening table that sums to 99.99% is refused with a message and cannot be saved; Reset to V5.9-R2 brings it back;
+// - an opening table that sums to 99.99% is refused with a message and cannot be saved; Reset to V6.1 brings it back;
+// - Buy Feature switched off and saved: BUY (#buy-btn) is hidden in the game tab (shown before);
+// - a simulation of bought tier 1 shows the buy mean and the Buy Feature RTP with ± se, against the targets;
 // - the simulation reports total, normal and Feature Spin RTP with ± se, the targets, the hit rate and the cap hits;
 // - a screenshot of the page at 1280×800: shots/admin-1280x800.png.
 // Dev server up first (npm run dev), then  source tools/env.sh && node tools/admin-test.mjs [base]
@@ -88,6 +90,19 @@ await idle(game);
 await game.waitForTimeout(300);
 check('after the round the game has the new rules (7.00%)', (await paytable()).includes('7.00%'));
 
+// Buy Feature off and saved: BUY goes from the game tab (it was shown while the sheet's rules played)
+const buyShown = () => game.evaluate(() => !document.querySelector('#buy-btn').hidden);
+await admin.click('#sheet');
+check('the Buy Feature checkbox is checked on the sheet rules', await admin.isChecked('input[aria-label="Buy Feature on"]'));
+await save();
+await game.waitForTimeout(500);
+check('with Buy Feature on, BUY shows in the game tab', await buyShown());
+await admin.uncheck('input[aria-label="Buy Feature on"]');
+await save();
+check('buyFeature.enabled saved as false', (await admin.evaluate(() => JSON.parse(localStorage.getItem('undead-legion-test-rules-v2')).buyFeature.enabled)) === false);
+await game.waitForFunction(() => document.querySelector('#buy-btn').hidden, null, { timeout: 5000 }).catch(() => {});
+check('Buy Feature switched off and saved: BUY is hidden in the game tab', !(await buyShown()));
+
 // an opening table summing to 99.99% is refused
 await admin.click('#sheet');
 await admin.fill('input[aria-label="Blank"]', (RULES.opening.blank / 10_000 - 0.01).toFixed(2));
@@ -95,7 +110,7 @@ const errs = await admin.$$eval('#errors li', (els) => els.map((e) => e.textCont
 check('an opening table of 99.99% is refused with a message', errs.some((e) => e.includes('opening must sum to')) && (await admin.isDisabled('#save')), JSON.stringify(errs));
 check('the opening total shows 99.99%', (await admin.$$eval('[data-sum="opening"]', (els) => els.map((e) => e.textContent))).some((t) => t.includes('99.99%')));
 await admin.click('#sheet');
-check('Reset to V5.9-R2 brings back valid rules', (await admin.$$('#errors li')).length === 0 && !(await admin.isDisabled('#save')));
+check('Reset to V6.1 brings back valid rules', (await admin.$$('#errors li')).length === 0 && !(await admin.isDisabled('#save')));
 
 // the simulation
 await admin.fill('#sim-rounds', '20000');
@@ -109,6 +124,20 @@ check(`the targets ${targets.rtpTotal.toFixed(2)}, ${targets.rtpNormal.toFixed(2
 check('hit rate and cap hits read "N in M rounds"', /in 20,000 rounds/.test(sim['s-hit']) && /^[\d,]+ in 20,000 rounds$/.test(sim['s-cap']), JSON.stringify(sim));
 check('the max win shows as ×', /×$/.test(sim['s-max']), sim['s-max']);
 
+// a bought tier 1: the buy mean and the Buy Feature RTP with ± se, against the targets
+await admin.selectOption('#sim-mode', '1');
+check('buy mode shows the buy figures and hides the spin table', !(await admin.isVisible('#sim-table')) && (await admin.isVisible('#buy-figures')));
+check(`the buy targets ${targets.buyMean[0].toFixed(1)}× and ${targets.buyRtp[0].toFixed(2)}% for tier 1 are shown`, (await text(admin, '#t-buy-mean')) === `${targets.buyMean[0].toFixed(1)}×` && (await text(admin, '#t-buy-rtp')) === `${targets.buyRtp[0].toFixed(2)}%`, `${await text(admin, '#t-buy-mean')} ${await text(admin, '#t-buy-rtp')}`);
+await admin.fill('#sim-rounds', '20000');
+await admin.click('#simulate');
+await admin.waitForFunction(() => document.querySelector('#sim-note').textContent.startsWith('Done'), null, { timeout: 60_000 }).catch(() => {});
+const buy = Object.fromEntries(await Promise.all(['s-buy-mean', 's-buy-mean-se', 's-buy-rtp', 's-buy-rtp-se', 's-buy-below'].map(async (id) => [id, await text(admin, `#${id}`)])));
+check('a buy tier 1 simulation shows a mean (×) and an RTP, each with ± se', /^\d+\.\d\d×$/.test(buy['s-buy-mean']) && /^± \d/.test(buy['s-buy-mean-se']) && /^\d+\.\d\d%$/.test(buy['s-buy-rtp']) && /^± \d/.test(buy['s-buy-rtp-se']), JSON.stringify(buy));
+const mean = Number.parseFloat(buy['s-buy-mean']), rtp = Number.parseFloat(buy['s-buy-rtp']);
+check('the buy mean is the price times the RTP, within a loose band of the target', Math.abs(rtp - (mean / RULES.buyFeature.price[0]) * 100) < 0.05 && mean > targets.buyMean[0] * 0.7 && mean < targets.buyMean[0] * 1.3, JSON.stringify(buy));
+await admin.selectOption('#sim-mode', '0');
+check('back on Normal spins the spin table is shown again', await admin.isVisible('#sim-table'));
+
 // a change cancels a running simulation
 await admin.fill('#sim-rounds', '50000000');
 await admin.click('#simulate');
@@ -116,8 +145,8 @@ await admin.waitForFunction(() => !document.querySelector('#sim-cancel').hidden)
 await setField('Crit chance', '5');
 check('a settings change cancels a running simulation', !(await admin.isDisabled('#simulate')) && (await text(admin, '#sim-note')).includes('Cancelled'), await text(admin, '#sim-note'));
 
-// the page at 1280×800 (sheet rules, a finished simulation on top)
-await admin.click('#sheet');
+// the page at 1280×800 (the sheet's rules again, a finished simulation on top)
+await admin.click('#clear');
 await admin.fill('#sim-rounds', '200000');
 await admin.click('#simulate');
 await admin.waitForFunction(() => document.querySelector('#sim-note').textContent.startsWith('Done'), null, { timeout: 60_000 }).catch(() => {});

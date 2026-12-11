@@ -20,7 +20,7 @@ main { display: grid; gap: 14px; padding: 14px 20px 40px; grid-template-columns:
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; min-width: 0; }
 .card.wide { grid-column: 1 / -1; }
 .field { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
-input[type=text], .field input, .slots input { background: #0d0c12; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: inherit; width: 100%; font-variant-numeric: tabular-nums; }
+input[type=text], .field input, .field select, .slots input { background: #0d0c12; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: inherit; width: 100%; font-variant-numeric: tabular-nums; }
 input.bad { border-color: var(--bad); }
 .pick.two { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 8px; }
 .slots-wrap { overflow-x: auto; margin-bottom: 10px; }
@@ -41,5 +41,7 @@ dl.figures dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums;
 table.figures { display: table; max-width: 620px; }
 .sim { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .sim .field { width: 160px; }
+.field select { background: #0d0c12; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: inherit; }
+.slots input[type=checkbox], input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--good); }
 progress { width: 160px; }
 [hidden] { display: none !important; }

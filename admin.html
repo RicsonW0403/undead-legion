@@ -23,7 +23,7 @@
     <div class="actions">
       <button class="btn primary" id="save">Save for the game</button>
       <button class="btn" id="discard">Discard edits</button>
-      <button class="btn" id="sheet">Reset to V5.9-R2</button>
+      <button class="btn" id="sheet">Reset to V6.1</button>
       <button class="btn danger" id="clear">Stop test odds</button>
       <button class="btn" id="export">Export JSON</button>
       <label class="btn">Import JSON<input type="file" id="import" accept="application/json,.json" hidden /></label>
@@ -45,6 +45,7 @@
     <section class="card wide" id="sim-card">
       <h2>Simulation</h2>
       <div class="sim">
+        <label class="field">Play <select id="sim-mode"><option value="0">Normal spins</option><option value="1">Buy tier 1</option><option value="2">Buy tier 2</option><option value="3">Buy tier 3</option></select></label>
         <label class="field">Rounds <input id="sim-rounds" value="1000000" inputmode="numeric" /></label>
         <button class="btn" id="simulate">Simulate</button>
         <button class="btn" id="sim-cancel" hidden>Cancel</button>
@@ -57,6 +58,14 @@
           <tr><th scope="row">Total</th><td id="s-total">—</td><td id="s-total-se">—</td><td id="t-total"></td></tr>
           <tr><th scope="row">Normal</th><td id="s-normal">—</td><td id="s-normal-se">—</td><td id="t-normal"></td></tr>
           <tr><th scope="row">Feature Spin</th><td id="s-feature">—</td><td id="s-feature-se">—</td><td id="t-feature"></td></tr>
+        </tbody>
+      </table>
+      <table class="slots figures" id="buy-figures" hidden>
+        <thead><tr><th></th><th>Simulated</th><th>± standard error</th><th>Target</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Buy mean (× the bet)</th><td id="s-buy-mean">—</td><td id="s-buy-mean-se">—</td><td id="t-buy-mean"></td></tr>
+          <tr><th scope="row">Buy Feature RTP</th><td id="s-buy-rtp">—</td><td id="s-buy-rtp-se">—</td><td id="t-buy-rtp"></td></tr>
+          <tr><th scope="row">Rounds paying under the price</th><td id="s-buy-below">—</td><td></td><td></td></tr>
         </tbody>
       </table>
       <dl class="figures">
