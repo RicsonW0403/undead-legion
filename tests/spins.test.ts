@@ -126,7 +126,7 @@ describe('a spin', () => {
     const t = await setup({ balance: 10_000 })
     await saveRules(t, (r) => { r.maxWin = 100 }, QUIET)
     const r = await t.spin(CAP)
-    expect(r.json.spin).toMatchObject({ capped: true, total: 10_000, payout: 100, status: 'settled' })
+    expect(r.json.spin).toMatchObject({ capped: true, total: PAY_UNIT, payout: 100, status: 'settled' })
     expect(t.fake.balance(t.playerId)).toBe(10_000)
     expect(t.fake.moves.map((m) => [m.kind, m.amount])).toEqual([['debit', 100], ['credit', 100]])
   })

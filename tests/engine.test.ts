@@ -163,14 +163,15 @@ describe('playRound, normal world', () => {
 
   it('the kill that reaches the cap pays only up to it and ends the round at once (R10, d)', () => {
     const rules = withRules(QUIET, (r) => { r.maxWin = 100 })
+    const cap = rules.maxWin * 100
     const { res, ev, log } = play(rules, { opening: [0], protected: [0], tier: [0, 0], config: [0, 0] })
     expect(of(ev, 'kill')).toEqual([
       { e: 'kill', pay: 4_300, total: 4_300, streak: 1, mult: 100 },
       { e: 'kill', pay: 4_300, total: 8_600, streak: 2, mult: 100 },
-      { e: 'kill', pay: 1_400, total: 10_000, streak: 3, mult: 100 },
+      { e: 'kill', pay: 1_400, total: cap, streak: 3, mult: 100 },
     ])
     expect(ev[ev.length - 2].e).toBe('kill')
-    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: 10_000, normal: 10_000, feature: 0, capped: true, spent: PAY_UNIT })
+    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: cap, normal: cap, feature: 0, capped: true, spent: PAY_UNIT })
     expect(res.capped).toBe(true)
     expect(log.slice(-2)).toEqual(['tier', 'config'])
     expect(log.filter((l) => l === 'tier')).toHaveLength(2)
@@ -178,10 +179,11 @@ describe('playRound, normal world', () => {
 
   it('a gold chest that reaches the cap pays only up to it and rolls nothing more', () => {
     const rules = withRules(QUIET, (r) => { r.maxWin = 100; r.chests.goldPpm = 200_000 })
+    const cap = rules.maxWin * 100
     const { res, ev, log } = play(rules, { opening: [0], protected: [0], gold: [0], goldMult: [525_000] })
-    expect(of(ev, 'gold')).toEqual([{ e: 'gold', mult: 300, extra: 5_700, total: 10_000 }])
+    expect(of(ev, 'gold')).toEqual([{ e: 'gold', mult: 300, extra: 5_700, total: cap }])
     expect(ev.slice(-2).map((x) => x.e)).toEqual(['gold', 'end'])
-    expect(res).toMatchObject({ total: 10_000, normal: 10_000, feature: 0, capped: true, kills: 1 })
+    expect(res).toMatchObject({ total: cap, normal: cap, feature: 0, capped: true, kills: 1 })
     expect(log[log.length - 1]).toBe('goldMult')
     expect(log).not.toContain('featureChest')
   })
@@ -301,8 +303,9 @@ describe('the exchange backstop', () => {
   })
 
   it('a fight of exactly MAX_EXCHANGES exchanges completes, and one more throws round too long', () => {
-    const run = (hp: number) => playRound(longFight(hp), forced({ opening: [0] }), { record: false })
-    expect(run(MAX_EXCHANGES)).toMatchObject({ total: 10_000, capped: true, kills: 1 })
+    const rules = (hp: number) => longFight(hp)
+    const run = (hp: number) => playRound(rules(hp), forced({ opening: [0] }), { record: false })
+    expect(run(MAX_EXCHANGES)).toMatchObject({ total: rules(1).maxWin * 100, capped: true, kills: 1 })
     expect(() => run(MAX_EXCHANGES + 1)).toThrow('round too long')
   })
 })
