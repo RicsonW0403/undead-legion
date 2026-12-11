@@ -325,15 +325,14 @@ export function createRounds({
   }
 
   /**
-   * May this spin or buy start? A buy waiting to be resent is judged by its own bet and cost, not the rules' current
-   * switch (the server answers buy_off if it was turned off), so a retry can always be settled.
+   * May this spin or buy start? A buy waiting to be resent has no local balance or switch check: the backend decides
+   * (insufficient_balance or a void spin says "Not enough coins", buy_off says Buy Feature is off) and either way the
+   * retry is cleared, so it can never strand the bet buttons.
    */
   const allowed = (buy) => {
     if (buy == null) return spinAllowed();
     if (st.retry?.buy !== buy) return buyAllowed(buy);
-    const price = st.rules?.buyFeature?.price?.[buy - 1];
-    return !st.ended && !st.auto && Number.isInteger(price)
-      && canSpin({ playing: playing(), balance: st.shown, bet: st.retry.bet * price, busy: st.busy });
+    return !st.ended && !st.auto && !playing() && !st.busy;
   };
 
   /** A spin (buy null) or a buy of that tier: the same round, request and flow. */

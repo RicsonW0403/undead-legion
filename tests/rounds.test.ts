@@ -597,15 +597,20 @@ describe('Buy Feature', () => {
     expect(b.calls.spin[1].buy).toBe(1)
   })
 
-  it('a pending buy is resent only when the balance covers its cost', async () => {
+  it('a pending buy is resent without a local balance check; a refusal clears it and frees the bet buttons', async () => {
     const b = fakeBackend({ balance: 100_000, rules: rules() })
     b.next.push(Object.assign(new Error('down'), { code: 'network', status: 0 }))
+    b.next.push(Object.assign(new Error('Not enough coins'), { code: 'insufficient_balance' }))
     const g = fakeGame(b)
     await g.game.load()
     await g.game.buy(1)
     g.st.shown = 100 * price[0] - 1
     expect(await g.game.spin()).toBe(false)
-    expect(b.calls.spin).toHaveLength(1)
+    expect(b.calls.spin).toHaveLength(2)
+    expect(b.calls.spin[1]).toEqual(b.calls.spin[0])
+    expect(g.lines.at(-1)).toBe(S.notEnough)
+    expect(g.st.retry).toBeNull()
+    expect(g.game.canChangeBet()).toBe(true)
   })
 
   it('buy is refused while Auto runs, when the shown balance is below the cost, and when Buy Feature is off', async () => {
