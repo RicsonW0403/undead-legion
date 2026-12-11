@@ -73,7 +73,7 @@ export const RULES: Rules = {
       { value: 600, weight: 1000 },
       { value: 800, weight: 500 },
     ],
-    perTier: [1, 2, 3],
+    perTier: [1, 1, 1],
   },
   featureTierFromChest: [5000, 3500, 1500],
   critBp: 500,

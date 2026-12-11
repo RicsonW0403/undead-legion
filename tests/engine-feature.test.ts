@@ -31,6 +31,9 @@ const startOf = (i: number) => BANDS.slice(0, i).reduce((a, b) => a + b, 0)
 const TIER = [startOf(9), startOf(10), startOf(11)]
 const BLANK = startOf(12)
 
+/** QUIET with a Feature Spin of tier T bringing T soldiers, to test the queue and takeovers from the opening. */
+const MANY = withRules(QUIET, (r) => { r.featureSoldiers.perTier = [1, 2, 3] })
+
 /** QUIET with the table's Feature Spin chest odds back on: heal and gold stay off. */
 const FEAT = withRules(QUIET, (r) => { r.chests.featureBp = RULES.chests.featureBp })
 
@@ -116,7 +119,7 @@ describe('playRound, Feature Spin', () => {
       const ends = [TIER[t - 1], (t < 3 ? TIER[t] : BLANK) - 1]
       for (const opening of ends) {
         const plan: Plan = { opening: [opening], soldierType: Array(t).fill(0), soldierLevel: Array(t).fill(0), hpMult: Array(t).fill(0), atkMult: Array(t).fill(0) }
-        const { res, ev } = play(QUIET, plan)
+        const { res, ev } = play(MANY, plan)
         expect(res.opening).toEqual({ kind: 'feature', tier: t })
         expect(ev[1]).toEqual({ e: 'enterFeature', tier: t })
         expect(res.featureEntries).toBe(1)
@@ -127,7 +130,7 @@ describe('playRound, Feature Spin', () => {
   })
 
   it('a direct tier 3 summons three boosted soldiers, each on its own reel, the first fighting (R3, R4, g)', () => {
-    const { res, ev, log } = play(QUIET, {
+    const { res, ev, log } = play(MANY, {
       opening: [TIER[2]],
       soldierType: [0, 6000, 9000], soldierLevel: [0, 6000, 9000], hpMult: [0, 6000, 9500], atkMult: [6000, 8500, 9500],
     })
@@ -152,9 +155,9 @@ describe('playRound, Feature Spin', () => {
     expect(of(ev, 'takeover')).toEqual([{ e: 'takeover', soldier: 2 }, { e: 'takeover', soldier: 3 }])
   })
 
-  it('perTier [1,1,1] makes a direct tier 3 summon one soldier, with the opening still showing 5 portals', () => {
-    const one = withRules(QUIET, (r) => { r.featureSoldiers.perTier = [1, 1, 1] })
-    const { res, ev } = play(one, { opening: [TIER[2]], soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] })
+  it('the shipped rules (perTier [1,1,1]) make a direct tier 3 summon one soldier, with the opening still showing 5 portals', () => {
+    expect(QUIET.featureSoldiers.perTier).toEqual([1, 1, 1])
+    const { res, ev } = play(QUIET, { opening: [TIER[2]], soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] })
     expect(res.opening).toEqual({ kind: 'feature', tier: 3 })
     expect(of(ev, 'summon')).toHaveLength(1)
     expect(of(ev, 'summon')[0].queued).toBe(false)
@@ -183,7 +186,7 @@ describe('playRound, Feature Spin', () => {
   })
 
   it('a soldier who falls is replaced by the next in the queue, who fights the same monster at its HP (R8)', () => {
-    const { res, ev } = play(QUIET, {
+    const { res, ev } = play(MANY, {
       opening: [TIER[1]], soldierType: [0, 0], soldierLevel: [0, 0], hpMult: [0, 0], atkMult: [0, 0],
     })
     // Five protected 75-HP kills, then a 923-HP monster: soldier 1 (HP 200, attack 100) leaves it at 823.
@@ -204,7 +207,7 @@ describe('playRound, Feature Spin', () => {
 
   it('protection checks the current soldier: after a takeover, the next monster is within the new attack (5)', () => {
     // Footman L1 attack 30 x 2 = 60 has no legal config (the lowest is 75), so the first monster is a normal draw.
-    const rules = withRules(QUIET, (r) => { r.soldiers[0].atk[0] = 30 })
+    const rules = withRules(MANY, (r) => { r.soldiers[0].atk[0] = 30 })
     const { ev, log } = play(rules, {
       opening: [TIER[1]], soldierType: [0, 0], soldierLevel: [0, 6000], hpMult: [0, 0], atkMult: [0, 0],
       tier: [0], config: [4], crit: [9999, 9999],

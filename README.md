@@ -8,7 +8,7 @@ review (see "RTP").
 
 The rules come from `Undead_Legion_V5.9_R2.docx` (V5.9-R2, 2026-12-05); that file is not in the repo. The design, the
 decisions and every table are in `docs/superpowers/specs/2026-12-10-undead-legion-design.md` and
-`spec/undead-legion-settings.json`; the measured return is in `docs/rtp/2026-12-10-v5.9-r2.md`; deploying is
+`spec/undead-legion-settings.json`; the measured return is in `docs/rtp/2026-12-11-one-soldier.md`; deploying is
 `docs/deploy.md`.
 
 ```
@@ -64,10 +64,9 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   Feature Spin). From stage 6 monster HP and rewards grow 1.30× per stage, without limit.
 - **Chests**, rolled on every kill in this order: green (heal, 20.00%: +50 to +350 HP, no cap), gold (20.00%: the
   kill's reward ×2, ×3, ×5, ×10 or ×20) and purple (Feature Spin, 0.29%).
-- **Feature Spin** is a hell world with demons. Tier N summons N soldiers (the count comes from `featureSoldiers.perTier`,
-  currently `[1, 2, 3]`), each with boosted HP and attack and each with its own reels. The first fights and
-  the rest wait in a queue; when one dies the next takes over the same monster. A purple chest inside Feature Spin
-  adds one more soldier. When the last one falls, the normal world resumes with a fresh monster if the Feature Spin
+- **Feature Spin** is a hell world with demons. It summons one soldier, whatever the tier (3, 4 or 5 portals; the count
+  is `featureSoldiers.perTier`, `[1, 1, 1]`), with boosted HP and attack and its own reels. A purple chest inside
+  Feature Spin adds one more soldier to a queue; when one dies the next takes over the same monster. When the last one falls, the normal world resumes with a fresh monster if the Feature Spin
   came from a purple chest; a round that opened on Feature Spin ends there.
 - **The cap.** A round pays at most 10,000.00× the bet. The payment that reaches the cap is cut to fit and ends the
   round at once.
@@ -121,24 +120,21 @@ Feature Spin soldiers draw their type (60 / 30 / 10%), level (60 / 30 / 10%) and
 
 ### RTP
 
-The source sheet's targets are **66.50%** normal, **28.50%** Feature Spin and **95.00%** total. This implementation
-does **not** meet them. Measured with `node tools/simulate.mjs 100000000 1` (100M rounds, seed 1; the report is
-`docs/rtp/2026-12-10-v5.9-r2.md`):
+The source sheet's targets are **66.50%** normal, **28.50%** Feature Spin and **95.00%** total. Measured with
+`node tools/simulate.mjs 100000000 1` (100M rounds, seed 1; the report is `docs/rtp/2026-12-11-one-soldier.md`):
 
 | | measured (± 1 se) | target |
 |---|---|---|
-| total | 107.39% ± 0.10 | 95.00% |
+| total | 95.61% ± 0.08 | 95.00% |
 | normal | 68.06% ± 0.02 | 66.50% |
-| Feature Spin | 39.33% ± 0.10 | 28.50% |
+| Feature Spin | 27.55% ± 0.08 | 28.50% |
 
-- **The parameters were not tuned.** Every table is exactly the sheet's; the figures are reported as measured. No
-  round reached 5,000×, 10,000× or 20,000× in 100M rounds (the biggest was 1,451.91×), so the cap does not change
-  the return.
-- **A likely cause, not yet decided.** Feature Spin summons `perTier [1, 2, 3]` soldiers by tier (design decision 2).
-  With `[1, 1, 1]`, one soldier per Feature Spin, a controller experiment measured about **95.45%** total (20M
-  rounds), which matches the sheet's own history figures of 94.84 / 67.68 / 27.16 (total / normal / Feature Spin).
-  Which reading is right is **pending with the product owner**. Changing it is a data change in the rules
-  (`featureSoldiers.perTier`, through the admin API or the stand-in admin page), not a code change.
+- **The parameters were not tuned.** Every table is exactly the sheet's; the figures are reported as measured. The
+  total is 0.61 points over target; normal mode runs high and Feature Spin low. No round reached 5,000×, 10,000× or
+  20,000× in 100M rounds (the biggest was 1,451.91×), so the cap does not change the return.
+- **One soldier per Feature Spin** (decided 2026-12-11). Before, tier N summoned N soldiers (`perTier [1, 2, 3]`),
+  which measured 107.39% (`docs/rtp/2026-12-10-v5.9-r2.md`). The count is data in the rules
+  (`featureSoldiers.perTier`, through the admin API or the stand-in admin page), not code.
 - **Not for real money.** §06 of the source sheet says real-money use needs an independent maths and compliance
   review. This game is for demo coins and the games site's play coins only, and its figures have had no such review.
 

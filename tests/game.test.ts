@@ -151,11 +151,14 @@ describe('paytableRows', () => {
 describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
   const withFs = (fs: Record<string, unknown>) => ({ ...RULES, featureSoldiers: { ...RULES.featureSoldiers, ...fs } })
   const featureLine = (rules: typeof RULES) => S.ptRuleLines(paytableRows(rules)).find((l: string) => l.startsWith(`${S.feature} is`))
-  it('the shipped rules: tier 1/2/3 brings 1/2/3 soldiers, HP and attack ×2 to ×8', () => {
+  it('the shipped rules: each Feature Spin brings one soldier, HP and attack ×2 to ×8', () => {
     const p = paytableRows(RULES)
-    expect(p.perTier).toEqual([1, 2, 3])
+    expect(p.perTier).toEqual([1, 1, 1])
     expect(p.featureMultRange).toEqual({ min: 2, max: 8 })
-    expect(featureLine(RULES)).toContain('Tier 1/2/3 brings 1/2/3 soldiers (HP and attack ×2 to ×8)')
+    expect(featureLine(RULES)).toContain('Each Feature Spin brings one soldier (HP and attack ×2 to ×8)')
+  })
+  it('perTier [1, 2, 3]: tier 1/2/3 brings 1/2/3 soldiers', () => {
+    expect(featureLine(withFs({ perTier: [1, 2, 3] }))).toContain('Tier 1/2/3 brings 1/2/3 soldiers (HP and attack ×2 to ×8)')
   })
   it('perTier absent (an old snapshot): the default [1, 2, 3]', () => {
     const { perTier: _, ...fs } = RULES.featureSoldiers

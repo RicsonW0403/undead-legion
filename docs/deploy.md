@@ -132,8 +132,8 @@ has finished playing on screen.
 The live rules are the V5.9-R2 tables (`RULES` in `server/legion-rules.ts`, equal to
 `spec/undead-legion-settings.json`) until an admin saves a new set through `PUT /api/admin/rules` (minimum role
 `admin`; game-hub's admin has no Undead Legion section yet, so for now with curl: "Changing the rules in production"). Every change is a new revision in the rules history; a spin keeps the rules it was
-played under. The measured return of the shipped tables is **107.39%**, not the 95% design target (README, "RTP");
-that decision is with the product owner, and changing it is a data change in the rules, not a code change.
+played under. The measured return of the shipped tables is **95.61%** against the 95% design target (README, "RTP"); retuning it
+is a data change in the rules, not a code change.
 The stand-in page `/admin.html` only edits the rules for local mode; in platform mode it shows the JSON to send, but
 its fields start from the local rules, so fetch the live ones with `GET /api/admin/rules` before building a `PUT`.
 
@@ -151,8 +151,8 @@ H=(-H "x-admin-key: $ADMIN_SERVICE_KEY" -H "x-admin-email: you@example.com" -H "
 # 1. The live rules and their version
 curl -s "${H[@]}" "$BASE/api/admin/rules" > live.json
 
-# 2. Change them (here: every Feature Spin tier brings one soldier) and send them back with that version and a note
-jq '{ rules: (.rules | .featureSoldiers.perTier = [1, 1, 1]), version, note: "One soldier per Feature Spin tier" }' \
+# 2. Change them (here: crit 4.00%, in basis points) and send them back with that version and a note
+jq '{ rules: (.rules | .critBp = 400), version, note: "Crit 4.00%" }' \
   live.json > put.json
 curl -s -X PUT "${H[@]}" -H 'content-type: application/json' --data @put.json "$BASE/api/admin/rules"
 ```

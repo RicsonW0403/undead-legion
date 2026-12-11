@@ -48,7 +48,7 @@ const roundOf = (draw: ReturnType<typeof seededDraw>, seed: number) =>
 function scripts(): RoundEvent[][] {
   const out: RoundEvent[][] = []
   for (let seed = 1; seed <= 30; seed++) out.push(roundOf(seededDraw(seed), seed))
-  out.push(roundOf(forced({ opening: [3025] }, seededDraw(3)), 3))
+  out.push(roundOf(forced({ opening: [3025], featureChest: [0] }, seededDraw(3)), 3))
   out.push(roundOf(forced({ opening: [0], featureChest: [0], featureTier: [9999] }, seededDraw(5)), 5))
   out.push(roundOf(forced({ opening: [0], heal: [0], gold: [0], crit: [0, 0] }, seededDraw(6)), 6))
   return out

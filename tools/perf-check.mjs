@@ -60,7 +60,7 @@ async function measure(label, ms) {
   return at;
 }
 await measure('forest', SAMPLE_MS);
-// And again once Feature Spin is under way (hell, embers, three soldiers).
+// And again once Feature Spin is under way (hell, embers and the Feature Spin soldiers).
 await page.waitForFunction(a => window.__legion.index > a, enter, { timeout: 60000 });
 const inHell = await measure('Feature Spin', 3000);
 check(inHell.index > enter && inHell.index < exit, 'the second sample ran inside Feature Spin');
