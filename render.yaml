@@ -5,7 +5,7 @@ services:
   - type: web
     name: undead-legion
     runtime: docker
-    plan: starter
+    plan: free
     # close to the database (Neon ap-southeast-1) and the platform
     region: singapore
     # no `branch`: the service deploys the branch the Blueprint is created from
