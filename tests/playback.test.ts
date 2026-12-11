@@ -17,7 +17,7 @@ describe('stateAt', () => {
       expect(stateAt(ev, ev.length - 1).total).toBe(r.total)
     }
     expect(stateAt([], -1)).toEqual(initialState())
-    expect(stateAt([{ e: 'end', total: 500, normal: 500, feature: 0, capped: false }], -1)).toEqual(initialState())
+    expect(stateAt([{ e: 'end', total: 500, normal: 500, feature: 0, capped: false, spent: 10_000 }], -1)).toEqual(initialState())
   })
   it('apply never mutates its input', () => {
     for (let seed = 1; seed <= 60; seed++) {
@@ -33,7 +33,7 @@ describe('worlds', () => {
     { e: 'summon', world: 'normal', soldier: sold(1, 120), queued: false },
     { e: 'monster', world: 'normal', stage: 3, tier: 2, config: 0, hp: 50, pay: 1_000, protected: false },
     { e: 'counter', dmg: 20, soldierHp: 100 },
-    { e: 'kill', pay: 1_000, total: 1_000 },
+    { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100 },
     { e: 'monster', world: 'normal', stage: 4, tier: 2, config: 0, hp: 50, pay: 1_000, protected: false },
     { e: 'heal', amount: 5, soldierHp: 105 },
     { e: 'featureChest', world: 'normal' },
@@ -47,7 +47,7 @@ describe('worlds', () => {
     { e: 'fall', soldier: 2 },
     { e: 'takeover', soldier: 3 },
     { e: 'exitFeature' },
-    { e: 'end', total: 9_900, normal: 1_000, feature: 8_900, capped: false },
+    { e: 'end', total: 9_900, normal: 1_000, feature: 8_900, capped: false, spent: 10_000 },
   ]
   it('enterFeature starts a fresh world', () => {
     const s = stateAt(script, 8)
@@ -155,7 +155,7 @@ describe('timeline', () => {
     for (let k = 1; k <= 2000; k++) {
       ev.push({ e: 'monster', world: 'normal', stage: k, tier: 1, config: 0, hp: 10, pay: 100, protected: false })
       ev.push({ e: 'hit', dmg: 10, crit: false, monsterHp: 0 })
-      ev.push({ e: 'kill', pay: 100, total: k })
+      ev.push({ e: 'kill', pay: 100, total: k, streak: 1, mult: 100 })
     }
     const t0 = performance.now()
     timeline(ev, 1)

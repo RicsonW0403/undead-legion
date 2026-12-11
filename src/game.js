@@ -68,7 +68,7 @@ export function featureForce(rules, kind) {
     if (!(rules.opening.feature[kind - 1] > 0)) return null;
     return `opening:${before(soldier, 9) + before(rules.opening.feature, kind - 1)}`;
   }
-  if (kind !== 'chest' || !(rules.chests.featurePpm > 0)) return null;
+  if (kind !== 'chest' || !(rules.chests.featurePpm.normal > 0)) return null;
   let best = -1;
   soldier.forEach((w, i) => {
     const atk = (k) => rules.soldiers[Math.floor(k / 3)].atk[k % 3];
@@ -79,8 +79,8 @@ export function featureForce(rules, kind) {
 
 /** Ppm as a percentage with 2 to 4 decimals (trailing zeros past 2 dropped), in integer math: 87400 → "8.74%", 585 → "0.0585%". */
 export function percent(ppm) {
-  const frac = String(ppm % 10_000).padStart(4, '0').replace(/0{1,2}$/, '');
-  return `${Math.floor(ppm / 10_000)}.${frac}%`;
+  const frac = String(ppm % (PPM / 100)).padStart(4, '0').replace(/0{1,2}$/, '');
+  return `${Math.floor(ppm / (PPM / 100))}.${frac}%`;
 }
 
 /** A share of a weighted table as a percentage of its total weight (weights are ppm out of 1,000,000). */
@@ -94,9 +94,8 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * - monsters: [{ tier, normal: [{ hp, pay }], feature: [{ hp, pay }] }], pay as "0.43×";
  * - chests: heal { chance, values: [{ value, chance }] }, gold { chance, values: [{ value (×), chance }] },
  *   feature { chance, tiers: [tier 1, 2, 3] };
- * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength, featureMults: [{ value (×), chance }];
- * - perTier: the soldiers a Feature Spin of tier 1, 2, 3 brings ([1, 2, 3] when the rules don't say, as in old
- *   snapshots); featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
+ * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength, featureMults: [{ value (×), chance }] (tier 1's row until the paytable shows every tier);
+ * - perTier: the soldiers a Feature Spin of tier 1, 2, 3 brings; featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
  */
 export function paytableRows(rules) {
   const tiers = [1, 2, 3, 4, 5];
@@ -114,13 +113,13 @@ export function paytableRows(rules) {
     chests: {
       heal: { chance: percent(rules.chests.healPpm), values: weighted(rules.chests.heal) },
       gold: { chance: percent(rules.chests.goldPpm), values: weighted(rules.chests.gold, 100) },
-      feature: { chance: percent(rules.chests.featurePpm), tiers: rules.featureTierFromChest.map((w) => share(w, tierAll)) },
+      feature: { chance: percent(rules.chests.featurePpm.normal), tiers: rules.featureTierFromChest.map((w) => share(w, tierAll)) },
     },
-    featureMults: weighted(rules.featureSoldiers.mults, 100),
-    perTier: (rules.featureSoldiers.perTier ?? [1, 2, 3]).slice(),
+    featureMults: rules.featureSoldiers.multValues.map((value, i) => ({ value: value / 100, chance: percent(rules.featureSoldiers.multWeights[0][i]) })),
+    perTier: rules.featureSoldiers.perTier.slice(),
     featureMultRange: {
-      min: Math.min(...rules.featureSoldiers.mults.map((m) => m.value)) / 100,
-      max: Math.max(...rules.featureSoldiers.mults.map((m) => m.value)) / 100,
+      min: Math.min(...rules.featureSoldiers.multValues) / 100,
+      max: Math.max(...rules.featureSoldiers.multValues) / 100,
     },
     crit: percent(rules.critPpm),
     maxWin: mult(rules.maxWin * 100),

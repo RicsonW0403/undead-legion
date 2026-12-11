@@ -65,4 +65,38 @@ describe('simulate', () => {
     expect(c.seFeature).toBeCloseTo(se(fea), 9)
     expect(c.seNormal).not.toBeCloseTo(c.se, 6)
   })
+
+  it('neutral mechanics change nothing: 200,000 rounds give the same totals as with streak [100,100,100] and equal tier rows', () => {
+    const copy = structuredClone(RULES)
+    copy.streak = [100, 100, 100]
+    copy.featureSoldiers.multWeights = [0, 1, 2].map(() => RULES.featureSoldiers.multWeights[0].slice())
+    expect(simulate(copy, 200_000, 1).byCap).toEqual(simulate(RULES, 200_000, 1).byCap)
+  })
+
+  it('reports the cash RTP at the smallest bet, never above the exact return', () => {
+    const c = simulate(RULES, 50_000, 5)
+    expect(c.buy).toBeNull()
+    expect(c.buyStats).toBeUndefined()
+    expect(c.cashRtp).toBeLessThanOrEqual(c.byCap[0].rtp + 1e-12)
+    expect(c.cashRtp).toBeGreaterThan(c.byCap[0].rtp - 0.01)
+    expect(simulate(RULES, 5_000, 5, [1_000_000], undefined, { cashBet: 10_000 }).cashRtp).toBeCloseTo(simulate(RULES, 5_000, 5).byCap[0].rtp, 3)
+  })
+
+  it('buy mode reports mean, se, price and rtp = mean / price', () => {
+    const n = 20_000
+    const st = simulate(RULES, n, 9, [1_000_000], undefined, { buy: 2 })
+    const b = st.buyStats!
+    expect(st.buy).toBe(2)
+    expect(st.openings).toEqual({ soldier: 0, feature: n, blank: 0 })
+    expect(b.price).toBe(RULES.buyFeature.price[1])
+    expect(b.mean).toBeCloseTo(st.byCap[0].rtp, 12)
+    expect(b.se).toBeCloseTo(st.byCap[0].se, 12)
+    expect(b.rtp).toBeCloseTo(b.mean / b.price, 12)
+    expect(b.mean).toBeGreaterThan(0)
+    expect(b.buckets.lt10).toBeLessThanOrEqual(b.buckets.lt50)
+    expect(b.buckets.lt50).toBeLessThanOrEqual(b.buckets.lt200)
+    expect(b.buckets.lt200 + b.buckets.ge200).toBeCloseTo(1, 12)
+    expect(b.buckets.ge1000).toBeLessThanOrEqual(b.buckets.ge200)
+    expect(b.belowPrice).toBeGreaterThan(0.5)
+  })
 })

@@ -35,7 +35,7 @@ const BLANK = startOf(12)
 const MANY = withRules(QUIET, (r) => { r.featureSoldiers.perTier = [1, 2, 3] })
 
 /** QUIET with the table's Feature Spin chest odds back on: heal and gold stay off. */
-const FEAT = withRules(QUIET, (r) => { r.chests.featurePpm = RULES.chests.featurePpm })
+const FEAT = withRules(QUIET, (r) => { r.chests.featurePpm = { ...RULES.chests.featurePpm } })
 
 /** A Footman L1 drawn with HP x2 and attack x2: HP 200, attack 100. */
 const FOOTMAN_L1_X2 = { soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] }
@@ -52,7 +52,7 @@ function checkRound(rules: Rules, res: RoundResult) {
   expect(ev[0]).toMatchObject({ e: 'reels', world: 'normal' })
   expect(readReels((ev[0] as Extract<RoundEvent, { e: 'reels' }>).cells)).toEqual(res.opening)
   expect(ev.filter((x) => x.e === 'end')).toHaveLength(1)
-  expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: res.feature, capped: res.capped })
+  expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: res.feature, capped: res.capped, spent: (res.buy === null ? 1 : rules.buyFeature.price[res.buy - 1]) * 10_000 })
 
   const worlds: { kind: 'normal' | 'feature'; queue: number[] }[] = []
   const top = () => worlds[worlds.length - 1]
@@ -171,13 +171,6 @@ describe('playRound, Feature Spin', () => {
     expect(readReels(opening.cells)).toEqual({ kind: 'feature', tier: 3 })
   })
 
-  it('rules without perTier (an old snapshot) summon as many soldiers as the tier', () => {
-    const old = withRules(QUIET, (r) => { delete r.featureSoldiers.perTier })
-    const { ev } = play(old, { opening: [TIER[1]], soldierType: [0, 0], soldierLevel: [0, 0], hpMult: [0, 0], atkMult: [0, 0] })
-    expect(of(ev, 'summon').slice(0, 2).map((x) => x.queued)).toEqual([false, true])
-    expect(of(ev, 'summon').filter((x) => x.world === 'feature')).toHaveLength(2)
-  })
-
   it('the first 5 Feature Spin monsters are protected within the attack, at stage 1; the 6th is not, at stage 2 (5)', () => {
     // Footman L2 x2 / x2: HP 200, attack 280. The top protected value picks index 5 (HP 270).
     const { res, ev, log } = play(QUIET, { opening: [TIER[0]], soldierType: [0], soldierLevel: [600_000], hpMult: [0], atkMult: [0] })
@@ -204,7 +197,7 @@ describe('playRound, Feature Spin', () => {
       { e: 'counter', dmg: 723, soldierHp: -523 },
       { e: 'fall', soldier: 2 },
       { e: 'exitFeature' },
-      { e: 'end', total: 32_000, normal: 0, feature: 32_000, capped: false },
+      { e: 'end', total: 32_000, normal: 0, feature: 32_000, capped: false, spent: 10_000 },
     ])
     expect(res).toMatchObject({ kills: 5, featureEntries: 1, reinforcements: 0 })
   })
@@ -227,7 +220,7 @@ describe('playRound, Feature Spin', () => {
       { e: 'takeover', soldier: 2 },
       // Soldier 2, Footman L2 attack 140 x 2 = 280, kills the 105 left; the next monster is protected within 280.
       { e: 'hit', dmg: 280, crit: false, monsterHp: 0 },
-      { e: 'kill', pay: 19_200, total: 19_200 },
+      { e: 'kill', pay: 19_200, total: 19_200, streak: 1, mult: 100 },
       { e: 'monster', world: 'feature', stage: 1, tier: 2, config: 5, hp: 270, pay: 14_200, protected: true },
     ])
   })
@@ -240,7 +233,7 @@ describe('playRound, Feature Spin', () => {
       featureChest: [PPM - 1, PPM - 1, PPM - 1, PPM - 1, PPM - 1, 0], featureTier: [0], ...FOOTMAN_L1_X2,
     })
     const c = ev.findIndex((x) => x.e === 'featureChest')
-    expect(ev[c - 1]).toEqual({ e: 'kill', pay: 4_300, total: 25_800 })
+    expect(ev[c - 1]).toEqual({ e: 'kill', pay: 4_300, total: 25_800, streak: 6, mult: 100 })
     expect(ev.slice(c, c + 4).map((x) => x.e)).toEqual(['featureChest', 'enterFeature', 'reels', 'summon'])
     expect(ev[c]).toEqual({ e: 'featureChest', world: 'normal' })
     expect(ev[c + 1]).toEqual({ e: 'enterFeature', tier: 1 })
@@ -256,7 +249,7 @@ describe('playRound, Feature Spin', () => {
       { e: 'hit', dmg: 50, crit: false, monsterHp: 565 },
       { e: 'counter', dmg: 565, soldierHp: -465 },
       { e: 'fall', soldier: 1 },
-      { e: 'end', total: 57_800, normal: 25_800, feature: 32_000, capped: false },
+      { e: 'end', total: 57_800, normal: 25_800, feature: 32_000, capped: false, spent: 10_000 },
     ])
     expect(of(ev, 'kill').slice(6).map((k) => k.pay)).toEqual([6_400, 6_400, 6_400, 6_400, 6_400])
     expect(res).toMatchObject({ kills: 11, featureEntries: 1, reinforcements: 0 })
@@ -268,7 +261,7 @@ describe('playRound, Feature Spin', () => {
     })
     const k = ev.findIndex((x) => x.e === 'kill')
     expect(ev.slice(k, k + 4)).toEqual([
-      { e: 'kill', pay: 6_400, total: 6_400 },
+      { e: 'kill', pay: 6_400, total: 6_400, streak: 1, mult: 100 },
       { e: 'featureChest', world: 'feature' },
       ev[k + 2],
       { e: 'summon', world: 'feature', queued: true, soldier: { id: 2, type: 0, level: 1, hp: 200, atk: 100, hpMult: 200, atkMult: 200 } },
@@ -286,7 +279,7 @@ describe('playRound, Feature Spin', () => {
     const { res, ev, log } = play(RULES, { opening: [TIER[0]], ...FOOTMAN_L1_X2, heal: [0], healAmount: [PPM - 1], gold: [0], goldMult: [PPM - 1] })
     const k = ev.findIndex((x) => x.e === 'kill')
     expect(ev.slice(k, k + 3)).toEqual([
-      { e: 'kill', pay: 6_400, total: 6_400 },
+      { e: 'kill', pay: 6_400, total: 6_400, streak: 1, mult: 100 },
       { e: 'heal', amount: 350, soldierHp: 550 },
       { e: 'gold', mult: 2000, extra: 121_600, total: 128_000 },
     ])
@@ -310,8 +303,8 @@ describe('playRound, Feature Spin', () => {
     expect(ev.slice(-4)).toEqual([
       { e: 'monster', world: 'feature', stage: 1, tier: 1, config: 0, hp: 75, pay: 6_400, protected: true },
       { e: 'hit', dmg: 100, crit: false, monsterHp: 0 },
-      { e: 'kill', pay: 5_700, total: 10_000 },
-      { e: 'end', total: 10_000, normal: 4_300, feature: 5_700, capped: true },
+      { e: 'kill', pay: 5_700, total: 10_000, streak: 1, mult: 100 },
+      { e: 'end', total: 10_000, normal: 4_300, feature: 5_700, capped: true, spent: 10_000 },
     ])
     expect(of(ev, 'exitFeature')).toEqual([])
     expect(res).toMatchObject({ capped: true, total: 10_000, normal: 4_300, feature: 5_700, featureEntries: 1 })
@@ -319,11 +312,110 @@ describe('playRound, Feature Spin', () => {
   })
 })
 
+describe('V6.1 mechanics: streak, tier boosts, purple chest by world, bought rounds', () => {
+  const FOOTMAN_L3 = openingDraw(QUIET, { kind: 'soldier', type: 0, level: 3 }) // HP 100, attack 250
+  const streakRules = (streak: number[], extra: (r: Rules) => void = () => {}) =>
+    withRules(QUIET, (r) => { r.streak = streak; r.protectedKills.normal = 6; extra(r) })
+
+  it('a kill pays scaledPay × the streak for the soldier\'s kill number; kills 1–2 ×1, 3rd ×1.1 …', () => {
+    const r = streakRules([100, 100, 110, 125, 150, 200])
+    const { ev } = play(r, { opening: [FOOTMAN_L3], protected: [0, 0, 0, 0, 0, 0] })
+    const kills = of(ev, 'kill').slice(0, 6)
+    const monsters = of(ev, 'monster').slice(0, 6)
+    expect(kills.map((k) => k.mult)).toEqual([100, 100, 110, 125, 150, 200])
+    expect(kills.map((k) => k.streak)).toEqual([1, 2, 3, 4, 5, 6])
+    kills.forEach((k, i) => expect(k.pay).toBe(monsters[i].pay * k.mult / 100))
+  })
+
+  it('the last streak value repeats past the end of the list', () => {
+    const r = streakRules([100, 150])
+    const { ev } = play(r, { opening: [FOOTMAN_L3], protected: [0, 0, 0, 0] })
+    expect(of(ev, 'kill').slice(0, 4).map((k) => k.mult)).toEqual([100, 150, 150, 150])
+  })
+
+  it('gold multiplies the streaked amount', () => {
+    const r = streakRules([100, 100, 110], (x) => { x.chests.goldPpm = 500_000; x.protectedKills.normal = 3 })
+    const { ev } = play(r, { opening: [FOOTMAN_L3], protected: [0, 0, 0], gold: [PPM - 1, PPM - 1, 0], goldMult: [0] })
+    const k = of(ev, 'kill')[2]
+    expect(k).toMatchObject({ pay: 4_730, streak: 3, mult: 110 })
+    expect(of(ev, 'gold')).toEqual([{ e: 'gold', mult: 200, extra: 4_730, total: 4_300 + 4_300 + 4_730 + 4_730 }])
+  })
+
+  it('a takeover starts the new soldier at kill 1; the normal soldier keeps its count across Feature Spin', () => {
+    // Normal Footman L3: kills 1 and 2 (protected), the 2nd drops a chest into a tier 2 Feature Spin of two soldiers.
+    // Soldier 1 kills one protected monster, then meets a 345-HP one it cannot kill and falls. Soldier 2 (attack x8) kills it
+    // and falls to the next. The normal soldier resumes and its 3rd kill is its streak 3.
+    const r = withRules(MANY, (x) => { x.chests.featurePpm = { normal: 100_000, feature: 0 }; x.protectedKills = { normal: 2, feature: 1 } })
+    const { ev } = play(r, {
+      opening: [FOOTMAN_L3], protected: [0, 0, 0], featureChest: [PPM - 1, 0], featureTier: [500_000],
+      soldierType: [0, 0], soldierLevel: [0, 0], hpMult: [0, 0], atkMult: [0, PPM - 1],
+      tier: [200_000, PPM - 1, 0], config: [4, 4, 0],
+    })
+    expect(of(ev, 'kill').map((k) => k.streak)).toEqual([1, 2, 1, 1, 3])
+    expect(of(ev, 'takeover')).toEqual([{ e: 'takeover', soldier: 3 }])
+  })
+
+  it('reinforcements draw boosts from their Feature Spin tier row', () => {
+    for (const tier of [1, 2, 3] as const) {
+      const r = withRules(QUIET, (x) => {
+        x.chests.featurePpm = { normal: 0, feature: 100_000 }
+        x.featureSoldiers.multWeights = [[PPM, 0, 0, 0], [0, PPM, 0, 0], [0, 0, 0, PPM]]
+      })
+      const { ev } = play(r, { opening: [TIER[tier - 1]], featureChest: [0], ...FOOTMAN_L1_X2, hpMult: [0, 0], atkMult: [0, 0] })
+      const summons = of(ev, 'summon').filter((x) => x.world === 'feature')
+      const want = r.featureSoldiers.multValues[tier === 1 ? 0 : tier === 2 ? 1 : 3]
+      expect(summons.length).toBeGreaterThanOrEqual(2)
+      expect(summons.slice(0, 2).map((x) => [x.soldier.hpMult, x.soldier.atkMult])).toEqual([[want, want], [want, want]])
+      expect(summons[1].queued).toBe(true)
+    }
+  })
+
+  it('the purple chest uses featurePpm.normal in normal mode and featurePpm.feature in Feature Spin', () => {
+    // normal 1000 / feature 0: a draw of 999 enters Feature Spin from normal; in Feature Spin the same draw adds nobody
+    const a = withRules(QUIET, (x) => { x.chests.featurePpm = { normal: 1_000, feature: 0 } })
+    const ra = play(a, { opening: [FOOTMAN_L3], protected: [0], featureChest: [999, 999], featureTier: [0], ...FOOTMAN_L1_X2 }).res
+    expect(ra).toMatchObject({ featureEntries: 1, reinforcements: 0 })
+    // normal 0 / feature 1000: a 0 draw in normal enters nothing; in Feature Spin a 999 adds a reinforcement
+    const b = withRules(QUIET, (x) => { x.chests.featurePpm = { normal: 0, feature: 1_000 } })
+    expect(play(b, { opening: [FOOTMAN_L3], protected: [0], featureChest: [0] }).res.featureEntries).toBe(0)
+    const rb = play(b, { opening: [TIER[0]], featureChest: [999], ...FOOTMAN_L1_X2, hpMult: [0, 0], atkMult: [0, 0], soldierType: [0, 0], soldierLevel: [0, 0] }).res
+    expect(rb.reinforcements).toBe(1)
+  })
+
+  it('a buy of tier T skips the opening draw, shows T + 2 orbs and brings perTier[T-1] soldiers; end.spent = price × PAY_UNIT', () => {
+    for (const tier of [1, 2, 3] as const) {
+      const draw = forced({ soldierType: [0, 0, 0], soldierLevel: [0, 0, 0], hpMult: [0, 0, 0], atkMult: [0, 0, 0] }, HIGH)
+      const res = playRound(MANY, draw, { record: true, reelDraw: seededDraw(5), buy: tier })
+      checkRound(MANY, res)
+      const ev = res.events!
+      expect(draw.log).not.toContain('opening')
+      expect(draw.log[0]).toBe('soldierType')
+      expect(res.buy).toBe(tier)
+      expect(res.opening).toEqual({ kind: 'feature', tier })
+      expect((ev[0] as Extract<RoundEvent, { e: 'reels' }>).cells.filter((c) => c === 3)).toHaveLength(tier + 2)
+      expect(readReels((ev[0] as Extract<RoundEvent, { e: 'reels' }>).cells)).toEqual({ kind: 'feature', tier })
+      expect(of(ev, 'summon')).toHaveLength(MANY.featureSoldiers.perTier[tier - 1])
+      expect(ev[ev.length - 1]).toMatchObject({ e: 'end', spent: MANY.buyFeature.price[tier - 1] * 10_000 })
+    }
+    expect(playRound(QUIET, seededDraw(3)).buy).toBeNull()
+  })
+
+  it('a bought round reaching the cap pays exactly maxWin × 100 units and ends', () => {
+    const r = withRules(QUIET, (x) => { x.maxWin = 100 })
+    const draw = forced({ protected: [0, 0], ...FOOTMAN_L1_X2 }, HIGH)
+    const res = playRound(r, draw, { record: true, reelDraw: seededDraw(5), buy: 1 })
+    expect(res).toMatchObject({ total: 10_000, feature: 10_000, normal: 0, capped: true, buy: 1 })
+    const ev = res.events!
+    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: 10_000, normal: 0, feature: 10_000, capped: true, spent: 95 * 10_000 })
+    expect(of(ev, 'exitFeature')).toEqual([])
+  })
+})
+
 /** RULES with Feature Spin much likelier: 100,000 ppm per opening tier and a 50,000 ppm chest. */
 const HEAVY = withRules(RULES, (r) => {
   r.opening.feature = [100_000, 100_000, 100_000]
   r.opening.blank = PPM - r.opening.soldier.flat().reduce((a, b) => a + b, 0) - 300_000
-  r.chests.featurePpm = 50_000
+  r.chests.featurePpm = { normal: 50_000, feature: 50_000 }
 })
 
 const scalars = (r: RoundResult) => ({ total: r.total, normal: r.normal, feature: r.feature, kills: r.kills, capped: r.capped, featureEntries: r.featureEntries, reinforcements: r.reinforcements, opening: r.opening })

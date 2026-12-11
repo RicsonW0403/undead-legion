@@ -26,8 +26,8 @@ export interface Rules {
   opening: { soldier: number[][]; feature: number[]; blank: number }
   /** Index = type: 0 Footman, 1 Armoured, 2 Death Knight. */
   soldiers: { hp: number; atk: number[] }[]
-  /** `perTier`: how many soldiers a Feature Spin of tier 1, 2, 3 summons; absent in old snapshots (then the tier). */
-  featureSoldiers: { type: number[]; level: number[]; mults: Weighted[]; perTier?: number[] }
+  /** `multValues`: the HP and attack boosts in hundredths; `multWeights[tier - 1][i]`: ppm of `multValues[i]` in a Feature Spin of that tier; `perTier`: how many soldiers a Feature Spin of tier 1, 2, 3 summons. */
+  featureSoldiers: { type: number[]; level: number[]; multValues: number[]; multWeights: number[][]; perTier: number[] }
   featureTierFromChest: number[]
   critPpm: number
   protectedKills: { normal: number; feature: number }
@@ -36,9 +36,13 @@ export interface Rules {
   stageWeights: number[][]
   /** Per-stage growth from stage 6, in hundredths. */
   growth: number
+  /** Pay multiplier in hundredths by the soldier's kill number 1, 2, …; the last value repeats. */
+  streak: number[]
   /** 25 each, tier-major, in table order. */
   monsters: { normal: Monster[]; feature: Monster[] }
-  chests: { healPpm: number; heal: Weighted[]; goldPpm: number; gold: Weighted[]; featurePpm: number }
+  chests: { healPpm: number; heal: Weighted[]; goldPpm: number; gold: Weighted[]; featurePpm: { normal: number; feature: number } }
+  /** Buy Feature: `price` in whole bets for tiers 1..3. */
+  buyFeature: { enabled: boolean; price: number[] }
 }
 
 export const RULES: Rules = {
@@ -71,11 +75,11 @@ export const RULES: Rules = {
   featureSoldiers: {
     type: [600000, 300000, 100000],
     level: [600000, 300000, 100000],
-    mults: [
-      { value: 200, weight: 600000 },
-      { value: 400, weight: 250000 },
-      { value: 600, weight: 100000 },
-      { value: 800, weight: 50000 },
+    multValues: [200, 400, 600, 800],
+    multWeights: [
+      [600000, 250000, 100000, 50000],
+      [600000, 250000, 100000, 50000],
+      [600000, 250000, 100000, 50000],
     ],
     perTier: [1, 1, 1],
   },
@@ -91,6 +95,7 @@ export const RULES: Rules = {
     [188700, 188700, 188700, 188700, 245200],
   ],
   growth: 130,
+  streak: [100],
   monsters: {
     normal: [
       { tier: 1, hp: 50, pay: 43 },
@@ -164,8 +169,9 @@ export const RULES: Rules = {
       { value: 1000, weight: 17500 },
       { value: 2000, weight: 7500 },
     ],
-    featurePpm: 2_900,
+    featurePpm: { normal: 2_900, feature: 2_900 },
   },
+  buyFeature: { enabled: true, price: [95, 248, 513] },
 }
 
 const MAX_TOTAL = 2 ** 48
@@ -317,9 +323,14 @@ export function checkRules(rules: unknown): string[] {
   else {
     ppmSum('featureSoldiers.type', fs.type, 3)
     ppmSum('featureSoldiers.level', fs.level, 3)
-    weighted('featureSoldiers.mults', fs.mults, 4, 100, true, MAX_FEATURE_MULT)
-    // absent in old snapshots, and then the engine summons as many as the tier; checked only when present
-    if (fs.perTier !== undefined && (!isIntArr(fs.perTier, 3) || fs.perTier.some((n: number) => n < 1 || n > 10))) errs.push('featureSoldiers.perTier must be 3 integers from 1 to 10')
+    const mv = fs.multValues
+    if (!Array.isArray(mv) || mv.length < 1 || mv.length > 12 || !mv.every((v: unknown) => isInt(v) && v >= 100 && v <= MAX_FEATURE_MULT && v % 100 === 0)) {
+      errs.push(`featureSoldiers.multValues must be 1 to 12 whole multiples of 100 from 100 to ${MAX_FEATURE_MULT}`)
+    } else if (!Array.isArray(fs.multWeights) || fs.multWeights.length !== 3
+      || !fs.multWeights.every((row: unknown) => isIntArr(row, mv.length) && row.every((x: number) => x >= 0) && row.reduce((a: number, b: number) => a + b, 0) === PPM)) {
+      errs.push(`featureSoldiers.multWeights must have one row per tier, each as long as multValues and summing to ${PPM}`)
+    }
+    if (!isIntArr(fs.perTier, 3) || fs.perTier.some((n: number) => n < 1 || n > 10)) errs.push('featureSoldiers.perTier must be 3 integers from 1 to 10')
   }
   ppmSum('featureTierFromChest', r.featureTierFromChest, 3)
 
@@ -334,6 +345,9 @@ export function checkRules(rules: unknown): string[] {
   if (!Array.isArray(r.stageWeights) || r.stageWeights.length !== 5) errs.push('stageWeights must have 5 rows')
   else r.stageWeights.forEach((row: unknown, i: number) => ppmSum(`stageWeights[${i}]`, row, 5))
 
+  if (!Array.isArray(r.streak) || r.streak.length < 1 || r.streak.length > 20 || !r.streak.every((v: unknown) => isInt(v) && v >= 100 && v <= 10_000)) {
+    errs.push('streak must be 1 to 20 integers from 100 to 10000')
+  }
   if (!isInt(r.growth) || r.growth < 100 || r.growth > MAX_GROWTH) errs.push(`growth must be an integer from 100 to ${MAX_GROWTH}`)
 
   const m = r.monsters
@@ -364,10 +378,15 @@ export function checkRules(rules: unknown): string[] {
   const c = r.chests
   if (!isObj(c)) errs.push('chests must be an object')
   else {
-    if (!isInt(c.healPpm) || !isInt(c.goldPpm) || !isInt(c.featurePpm) || c.healPpm < 0 || c.goldPpm < 0 || c.featurePpm < 0
-      || c.healPpm + c.goldPpm + c.featurePpm > PPM) errs.push(`chests healPpm, goldPpm and featurePpm must be non-negative and sum to at most ${PPM}`)
+    const fp = c.featurePpm
+    if (!isInt(c.healPpm) || !isInt(c.goldPpm) || !isObj(fp) || !isInt(fp.normal) || !isInt(fp.feature) || c.healPpm < 0 || c.goldPpm < 0 || fp.normal < 0 || fp.feature < 0
+      || c.healPpm + c.goldPpm + Math.max(fp.normal, fp.feature) > PPM) errs.push(`chests healPpm, goldPpm and featurePpm (normal and feature) must be non-negative and sum to at most ${PPM}`)
     weighted('chests.heal', c.heal, 5, 1, false, MAX_HEAL)
-    weighted('chests.gold', c.gold, 5, 100, false, MAX_GOLD_MULT)
+    weighted('chests.gold', c.gold, 5, 100, true, MAX_GOLD_MULT)
+  }
+  const bf = r.buyFeature
+  if (!isObj(bf) || typeof bf.enabled !== 'boolean' || !isIntArr(bf.price, 3) || bf.price.some((p: number) => p < 1 || p > 100_000)) {
+    errs.push('buyFeature must hold enabled (true or false) and 3 integer prices from 1 to 100000')
   }
   return errs
 }

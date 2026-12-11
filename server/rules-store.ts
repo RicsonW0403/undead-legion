@@ -25,8 +25,8 @@ export interface RulesRevision {
 
 /** Exactly the Rules fields, for checked rules (anything else a caller sent is dropped). */
 function clean(r: Rules): Rules {
-  const { schema, maxWin, betSteps, opening, soldiers, featureSoldiers, featureTierFromChest, critPpm, protectedKills, stageLength, stageWeights, growth, monsters, chests } = r
-  return structuredClone({ schema, maxWin, betSteps, opening, soldiers, featureSoldiers, featureTierFromChest, critPpm, protectedKills, stageLength, stageWeights, growth, monsters, chests })
+  const { schema, maxWin, betSteps, opening, soldiers, featureSoldiers, featureTierFromChest, critPpm, protectedKills, stageLength, stageWeights, growth, streak, monsters, chests, buyFeature } = r
+  return structuredClone({ schema, maxWin, betSteps, opening, soldiers, featureSoldiers, featureTierFromChest, critPpm, protectedKills, stageLength, stageWeights, growth, streak, monsters, chests, buyFeature })
 }
 
 export type RulesStore = ReturnType<typeof createRulesStore>

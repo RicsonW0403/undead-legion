@@ -109,7 +109,7 @@ describe('rules', () => {
     const r = await admin.put('/api/admin/rules', { rules: bad, version: 0 })
     expect(r.status).toBe(400)
     expect(r.json.problems.length).toBeGreaterThan(0)
-    expect(r.json.problems.join(' ')).toContain('opening must sum to 10000')
+    expect(r.json.problems.join(' ')).toContain(`opening must sum to ${PPM}`)
   })
 
   it('a write without an integer version is 400 bad_request', async () => {

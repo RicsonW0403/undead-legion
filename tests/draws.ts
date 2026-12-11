@@ -28,7 +28,7 @@ export function forced(plan: Partial<Record<Label, number[]>>, fallback: Draw = 
 export const QUIET: Rules = structuredClone(RULES)
 QUIET.chests.healPpm = 0
 QUIET.chests.goldPpm = 0
-QUIET.chests.featurePpm = 0
+QUIET.chests.featurePpm = { normal: 0, feature: 0 }
 
 /** The first opening draw of `result`'s band under `rules`: the bands are walked soldier[type][level], feature[tier], blank. */
 export function openingDraw(rules: Rules, result: ReelResult): number {

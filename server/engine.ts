@@ -14,7 +14,7 @@ export type RoundEvent =
   | { e: 'monster'; world: World; stage: number; tier: number; config: number; hp: number; pay: number; protected: boolean }
   | { e: 'hit'; dmg: number; crit: boolean; monsterHp: number }          // monsterHp after the hit (0 on a kill)
   | { e: 'counter'; dmg: number; soldierHp: number }
-  | { e: 'kill'; pay: number; total: number }                           // pay actually added (cap-truncated)
+  | { e: 'kill'; pay: number; total: number; streak: number; mult: number } // pay actually added (cap-truncated); streak: the soldier's kill count, mult: the streak multiplier in hundredths
   | { e: 'heal'; amount: number; soldierHp: number }
   | { e: 'gold'; mult: number; extra: number; total: number }
   | { e: 'featureChest'; world: World }                                 // followed by enterFeature (normal) or reels+summon (feature)
@@ -22,22 +22,24 @@ export type RoundEvent =
   | { e: 'fall'; soldier: number }
   | { e: 'takeover'; soldier: number }
   | { e: 'exitFeature' }
-  | { e: 'end'; total: number; normal: number; feature: number; capped: boolean }
+  | { e: 'end'; total: number; normal: number; feature: number; capped: boolean; spent: number } // spent: the round's cost in pay units
 
 /** Totals are in pay units (PAY_UNIT = one bet). */
 export interface RoundResult {
   total: number; normal: number; feature: number; capped: boolean
+  /** The bought Feature Spin tier, or null for a spin. */
+  buy: 1 | 2 | 3 | null
   opening: ReelResult; kills: number; featureEntries: number; reinforcements: number
   /** null unless recording. */
   events: RoundEvent[] | null
 }
 
-/** A soldier in play: its view as summoned, and its current HP. */
-interface Soldier { view: SoldierView; hp: number }
+/** A soldier in play: its view as summoned, its current HP and its own kill count (the streak). */
+interface Soldier { view: SoldierView; hp: number; kills: number }
 /** A monster in play: `hp` is its current HP, `pay` its stage-scaled reward. */
 interface Foe { hp: number; pay: number }
 /** One world's state. `kills` drives its stage and protection (R4, R5). */
-interface WorldState { kind: World; kills: number; soldier: Soldier | null; queue: Soldier[]; monster: Foe | null }
+interface WorldState { kind: World; tier: 1 | 2 | 3; kills: number; soldier: Soldier | null; queue: Soldier[]; monster: Foe | null }
 
 export { MAX_EXCHANGES }
 
@@ -69,13 +71,15 @@ export function protectedWeights(rules: Rules, world: World, stage: number, atk:
 }
 
 /** Plays one round (one spin). `reelDraw` is required when recording; it lays out the reels and nothing else. */
-export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; reelDraw?: Draw } = {}): RoundResult {
+export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; reelDraw?: Draw; buy?: 1 | 2 | 3 } = {}): RoundResult {
   const record = opts.record === true
   const reelDraw = opts.reelDraw
+  const buy = opts.buy ?? null
   if (record && !reelDraw) throw new Error('playRound: reelDraw is required to record')
   const events: RoundEvent[] | null = record ? [] : null
   const emit = (ev: RoundEvent) => { if (events) events.push(ev) }
 
+  const spent = buy === null ? PAY_UNIT : rules.buyFeature.price[buy - 1] * PAY_UNIT
   const sub = { normal: 0, feature: 0 }
   let total = 0
   let capped = false
@@ -96,18 +100,21 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   }
 
   // R1: the opening, walked over soldier[type][level], feature[tier], blank.
-  const r = draw(PPM, 'opening')
-  const bands = [...rules.opening.soldier.flat(), ...rules.opening.feature, rules.opening.blank]
-  const pick = pickWeighted(bands, r)
-  const opening: ReelResult = pick < 9
-    ? { kind: 'soldier', type: Math.floor(pick / 3) as 0 | 1 | 2, level: (pick % 3 + 1) as 1 | 2 | 3 }
-    : pick < 12 ? { kind: 'feature', tier: (pick - 8) as 1 | 2 | 3 } : { kind: 'blank' }
+  // A buy of tier T skips the draw: the opening is Feature Spin tier T.
+  let opening: ReelResult
+  if (buy !== null) opening = { kind: 'feature', tier: buy }
+  else {
+    const pick = pickWeighted([...rules.opening.soldier.flat(), ...rules.opening.feature, rules.opening.blank], draw(PPM, 'opening'))
+    opening = pick < 9
+      ? { kind: 'soldier', type: Math.floor(pick / 3) as 0 | 1 | 2, level: (pick % 3 + 1) as 1 | 2 | 3 }
+      : pick < 12 ? { kind: 'feature', tier: (pick - 8) as 1 | 2 | 3 } : { kind: 'blank' }
+  }
   if (record) emit({ e: 'reels', world: 'normal', cells: layoutReels(opening, reelDraw!) })
 
   if (opening.kind === 'soldier') {
     const base = rules.soldiers[opening.type]
     const view: SoldierView = { id: nextId++, type: opening.type, level: opening.level, hp: base.hp, atk: base.atk[opening.level - 1], hpMult: 100, atkMult: 100 }
-    stack.push({ kind: 'normal', kills: 0, soldier: { view, hp: view.hp }, queue: [], monster: null })
+    stack.push({ kind: 'normal', tier: 1, kills: 0, soldier: { view, hp: view.hp, kills: 0 }, queue: [], monster: null })
     emit({ e: 'summon', world: 'normal', soldier: view, queued: false })
   } else if (opening.kind === 'feature') {
     enterFeatureFromOpening(opening.tier)
@@ -144,8 +151,11 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     w.kills++
     kills++
     if (kills > rules.maxWin + 1) throw new Error('round too long')
-    const paid = pay(w.kind, foe.pay * 100)
-    emit({ e: 'kill', pay: paid, total })
+    soldier.kills++
+    const streakMult = rules.streak[Math.min(soldier.kills, rules.streak.length) - 1]
+    const amount = foe.pay * streakMult
+    const paid = pay(w.kind, amount)
+    emit({ e: 'kill', pay: paid, total, streak: soldier.kills, mult: streakMult })
     if (done) break
 
     if (draw(PPM, 'heal') < rules.chests.healPpm) {
@@ -155,15 +165,15 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     }
     if (draw(PPM, 'gold') < rules.chests.goldPpm) {
       const mult = rules.chests.gold[pickWeighted(rules.chests.gold.map((x) => x.weight), draw(PPM, 'goldMult'))].value
-      const extra = pay(w.kind, foe.pay * (mult - 100))
+      const extra = pay(w.kind, amount * ((mult - 100) / 100))
       emit({ e: 'gold', mult, extra, total })
       if (done) break
     }
-    if (draw(PPM, 'featureChest') < rules.chests.featurePpm) featureChestHit(w)
+    if (draw(PPM, 'featureChest') < rules.chests.featurePpm[w.kind]) featureChestHit(w)
   }
 
-  emit({ e: 'end', total, normal: sub.normal, feature: sub.feature, capped })
-  return { total, normal: sub.normal, feature: sub.feature, capped, opening, kills, featureEntries, reinforcements, events }
+  emit({ e: 'end', total, normal: sub.normal, feature: sub.feature, capped, spent })
+  return { total, normal: sub.normal, feature: sub.feature, capped, buy, opening, kills, featureEntries, reinforcements, events }
 
   /** R5: a new monster for world `w`, protected while its kills are below the protected count and a config is legal. */
   function spawn(w: WorldState, soldier: Soldier): Foe {
@@ -208,7 +218,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     if (w.kind === 'normal') {
       enterFeature((pickWeighted(rules.featureTierFromChest, draw(PPM, 'featureTier')) + 1) as 1 | 2 | 3)
     } else {
-      w.queue.push(summonFeatureSoldier(true))
+      w.queue.push(summonFeatureSoldier(true, w.tier))
       reinforcements++
     }
   }
@@ -218,24 +228,23 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     featureEntries++
     emit({ e: 'enterFeature', tier })
     const soldiers: Soldier[] = []
-    const count = rules.featureSoldiers.perTier?.[tier - 1] ?? tier
-    for (let i = 0; i < count; i++) soldiers.push(summonFeatureSoldier(i > 0))
-    stack.push({ kind: 'feature', kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null })
+    for (let i = 0; i < rules.featureSoldiers.perTier[tier - 1]; i++) soldiers.push(summonFeatureSoldier(i > 0, tier))
+    stack.push({ kind: 'feature', tier, kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null })
   }
 
   /** R3: a Feature Spin soldier drawn as type, level, HP multiplier, attack multiplier, each shown on its own reel. */
-  function summonFeatureSoldier(queued: boolean): Soldier {
+  function summonFeatureSoldier(queued: boolean, tier: 1 | 2 | 3): Soldier {
     const fs = rules.featureSoldiers
     const type = pickWeighted(fs.type, draw(PPM, 'soldierType')) as 0 | 1 | 2
     const level = (pickWeighted(fs.level, draw(PPM, 'soldierLevel')) + 1) as 1 | 2 | 3
-    const hpMult = fs.mults[pickWeighted(fs.mults.map((x) => x.weight), draw(PPM, 'hpMult'))].value
-    const atkMult = fs.mults[pickWeighted(fs.mults.map((x) => x.weight), draw(PPM, 'atkMult'))].value
+    const hpMult = fs.multValues[pickWeighted(fs.multWeights[tier - 1], draw(PPM, 'hpMult'))]
+    const atkMult = fs.multValues[pickWeighted(fs.multWeights[tier - 1], draw(PPM, 'atkMult'))]
     const base = rules.soldiers[type]
     // Exact: checkRules keeps the multipliers whole multiples of 100 (reading g).
     const view: SoldierView = { id: nextId++, type, level, hp: base.hp * hpMult / 100, atk: base.atk[level - 1] * atkMult / 100, hpMult, atkMult }
     if (record) emit({ e: 'reels', world: 'feature', cells: layoutReels({ kind: 'soldier', type, level }, reelDraw!) })
     emit({ e: 'summon', world: 'feature', soldier: view, queued })
-    return { view, hp: view.hp }
+    return { view, hp: view.hp, kills: 0 }
   }
 
   /**

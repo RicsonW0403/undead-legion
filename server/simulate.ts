@@ -1,10 +1,19 @@
 // The Monte Carlo simulator: plays many rounds, each from its own seed, and reports return with standard errors.
 // Floats are allowed here and nowhere else in server/ (the statistics only).
-import { playRound } from './engine.ts'
+import { payoutCents, playRound } from './engine.ts'
 import { PAY_UNIT, seededDraw, type Rules } from './legion-rules.ts'
 
 export interface CapStats { cap: number; rtp: number; rtpNormal: number; rtpFeature: number; se: number; seNormal: number; seFeature: number; capHits: number } // rtp as fractions of the bet
+/** A bought round's statistics, as multiples of the bet: `mean` of the payout, its standard error, the `price` in bets, `rtp` = mean / price, and the share of rounds paying under the price. */
+export interface BuyStats {
+  mean: number; se: number; price: number; rtp: number; belowPrice: number
+  buckets: { lt10: number; lt50: number; lt200: number; ge200: number; ge1000: number } // shares of rounds by payout in bets: under 10, under 50, under 200, 200 or more, 1000 or more
+}
 export interface SimStats {
+  buy: 1 | 2 | 3 | null
+  /** The average of payoutCents(cashBet, total) / cashBet: the return as paid in whole cents at the smallest bet. */
+  cashRtp: number
+  buyStats?: BuyStats
   rounds: number; byCap: CapStats[]                                   // one per cap, same seed = same battle paths
   openings: { soldier: number; feature: number; blank: number }
   featureEntries: { opening: number; chest: number }; reinforcements: number
@@ -32,7 +41,13 @@ export const DEFAULT_CAPS = [1_000_000, 500_000, 2_000_000]
  * every cap, so the caps see the same battle paths. The opening, entry and kill statistics come from the first cap.
  */
 export function simulate(rules: Rules, rounds: number, seed: number, caps: number[] = DEFAULT_CAPS,
-  onRound?: (i: number, totals: number[]) => void): SimStats {
+  onRound?: (i: number, totals: number[]) => void, opts: { buy?: 1 | 2 | 3; cashBet?: number } = {}): SimStats {
+  const buy = opts.buy ?? null
+  const cashBet = opts.cashBet ?? Math.min(...rules.betSteps)
+  let cashSum = 0
+  const bk = { lt10: 0, lt50: 0, lt200: 0, ge200: 0, ge1000: 0 }
+  let below = 0
+  const price = buy === null ? 0 : rules.buyFeature.price[buy - 1]
   const variants = caps.map((cap) => ({ ...rules, maxWin: cap }))
   const sum = caps.map(() => 0), sumN = caps.map(() => 0), sumF = caps.map(() => 0), sumSq = caps.map(() => 0)
   const sumSqN = caps.map(() => 0), sumSqF = caps.map(() => 0)
@@ -44,7 +59,7 @@ export function simulate(rules: Rules, rounds: number, seed: number, caps: numbe
   for (let i = 0; i < rounds; i++) {
     const s = roundSeed(seed, i)
     for (let c = 0; c < variants.length; c++) {
-      const r = playRound(variants[c], seededDraw(s))
+      const r = playRound(variants[c], seededDraw(s), buy === null ? {} : { buy })
       totals[c] = r.total
       sum[c] += r.total; sumN[c] += r.normal; sumF[c] += r.feature
       const t = r.total / PAY_UNIT
@@ -54,6 +69,15 @@ export function simulate(rules: Rules, rounds: number, seed: number, caps: numbe
       sumSqF[c] += tf * tf
       if (r.capped) hits[c]++
       if (c === 0) {
+        cashSum += payoutCents(cashBet, r.total) / cashBet
+        if (buy !== null) {
+          if (t < price) below++
+          if (t < 10) bk.lt10++
+          if (t < 50) bk.lt50++
+          if (t < 200) bk.lt200++
+          else bk.ge200++
+          if (t >= 1000) bk.ge1000++
+        }
         openings[r.opening.kind]++
         const fromOpening = r.opening.kind === 'feature' ? 1 : 0
         entries.opening += fromOpening
@@ -75,5 +99,11 @@ export function simulate(rules: Rules, rounds: number, seed: number, caps: numbe
     cap, rtp: sum[c] / PAY_UNIT / rounds, rtpNormal: sumN[c] / PAY_UNIT / rounds, rtpFeature: sumF[c] / PAY_UNIT / rounds,
     se: se(sumSq[c], sum[c]), seNormal: se(sumSqN[c], sumN[c]), seFeature: se(sumSqF[c], sumF[c]), capHits: hits[c],
   }))
-  return { rounds, byCap, openings, featureEntries: entries, reinforcements, kills: { mean: killsSum / rounds, max: killsMax }, maxTotal, hitRate: hitRounds / rounds }
+  const out: SimStats = { buy, cashRtp: cashSum / rounds, rounds, byCap, openings, featureEntries: entries, reinforcements, kills: { mean: killsSum / rounds, max: killsMax }, maxTotal, hitRate: hitRounds / rounds }
+  if (buy !== null) {
+    const mean = sum[0] / PAY_UNIT / rounds
+    const bs: BuyStats = { mean, se: byCap[0].se, price, rtp: mean / price, belowPrice: below / rounds, buckets: { lt10: bk.lt10 / rounds, lt50: bk.lt50 / rounds, lt200: bk.lt200 / rounds, ge200: bk.ge200 / rounds, ge1000: bk.ge1000 / rounds } }
+    out.buyStats = bs
+  }
+  return out
 }

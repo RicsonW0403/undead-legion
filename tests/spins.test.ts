@@ -101,7 +101,7 @@ describe('a spin', () => {
     expect(r.status).toBe(200)
     const spin = r.json.spin
     expect(spin).toMatchObject({ total: 4_300, normal: 4_300, feature: 0, kills: 1, payout: 43, status: 'settled', capped: false })
-    expect(spin.events[spin.events.length - 1]).toEqual({ e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false })
+    expect(spin.events[spin.events.length - 1]).toEqual({ e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: 10_000 })
     expect(spin.events.some((e: { e: string }) => e.e === 'kill')).toBe(true)
     const ref = await refOf(t.sql, spin.id)
     expect(t.fake.moves).toEqual([
@@ -431,7 +431,7 @@ describe('a round that cannot be played is refunded', () => {
     r.chests.healPpm = PPM
     for (const h of r.chests.heal) h.value = 10_000
     r.chests.goldPpm = 0
-    r.chests.featurePpm = 0
+    r.chests.featurePpm = { normal: 0, feature: 0 }
     r.maxWin = 10_000_000
   }
 
@@ -486,7 +486,7 @@ describe('a round that cannot be played is refunded', () => {
   it('any other engine error leaves the spin debiting, unrefunded, and logged for a retry', async () => {
     const t = await setup({ balance: 10_000 })
     // forced() throws on a value out of range: an engine error that is not 'round too long'
-    const r = await t.spin({ opening: [1_000_000] })
+    const r = await t.spin({ opening: [PPM] })
     expect(r.json.spin).toMatchObject({ status: 'debiting', refunded: false, events: null })
     expect(t.calls('credit')).toBe(0)
     expect(t.logs.some((l) => String(l[0]).includes('unexpected error'))).toBe(true)

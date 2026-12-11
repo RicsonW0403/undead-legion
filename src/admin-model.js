@@ -7,15 +7,17 @@
 //   sum   a group of ppm fields that must total 1,000,000 (the page shows each group's total);
 //   fixed a value the page does not edit (a monster's tier follows its place).
 // fromForm(fields) → a new rules object. It never touches the rules toForm read.
+import { PPM } from '../server/legion-rules.ts';
+
 const TYPES = ['Footman', 'Armoured', 'Death Knight'];
 const LEVELS = ['Level 1', 'Level 2', 'Level 3'];
 const TIERS = ['Tier 1', 'Tier 2', 'Tier 3', 'Tier 4', 'Tier 5'];
 
-const SCALE = { ppm: 10_000, hundredths: 100, cents: 100, int: 1 };
+const SCALE = { ppm: PPM / 100, hundredths: 100, cents: 100, int: 1 };
 const DECIMALS = { ppm: 4, hundredths: 2, cents: 2, int: 0 };
 
 /** Ppm as a percentage's digits with 2 to 4 decimals, in integer math: 122000 → "12.20", 585 → "0.0585". */
-const ppmText = (v) => `${Math.floor(v / 10_000)}.${String(v % 10_000).padStart(4, '0').replace(/0{1,2}$/, '')}`;
+const ppmText = (v) => `${Math.floor(v / (PPM / 100))}.${String(v % (PPM / 100)).padStart(4, '0').replace(/0{1,2}$/, '')}`;
 
 /** A field value as the text the page shows: 122000 ppm → "12.20", 130 → "1.30", 2500 cents → "25", an int as is. */
 export function showValue(unit, v) {
@@ -63,12 +65,11 @@ export function toForm(rules) {
   const fsec = 'Feature Spin soldiers';
   fs.type.forEach((v, t) => add(`featureSoldiers.type.${t}`, `Type: ${TYPES[t]}`, v, 'ppm', { section: fsec, table: 'fsType', row: 'Soldier type', col: TYPES[t], sum: 'fsType' }));
   fs.level.forEach((v, l) => add(`featureSoldiers.level.${l}`, `Level ${l + 1}`, v, 'ppm', { section: fsec, table: 'fsLevel', row: 'Soldier level', col: LEVELS[l], sum: 'fsLevel' }));
-  fs.mults.forEach((m, k) => {
-    add(`featureSoldiers.mults.${k}.value`, `Multiplier ${k + 1}`, m.value, 'hundredths', { section: fsec, table: 'fsMults', row: `Multiplier ${k + 1}`, col: 'Value (×, whole)' });
-    add(`featureSoldiers.mults.${k}.weight`, `Multiplier ${k + 1} chance`, m.weight, 'ppm', { section: fsec, table: 'fsMults', row: `Multiplier ${k + 1}`, col: 'Chance', sum: 'fsMults' });
-  });
-  const perTier = fs.perTier ?? [1, 2, 3];
-  perTier.forEach((n, k) => add(`featureSoldiers.perTier.${k}`, `Soldiers per Feature Spin tier ${k + 1}`, n, 'int',
+  fs.multValues.forEach((v, k) => add(`featureSoldiers.multValues.${k}`, `Boost ${k + 1} (×, whole)`, v, 'hundredths',
+    { section: fsec, table: 'fsMultValues', row: 'Boost', col: `Boost ${k + 1}` }));
+  fs.multWeights.forEach((row, t) => row.forEach((v, k) => add(`featureSoldiers.multWeights.${t}.${k}`, `Tier ${t + 1} boost ${k + 1} chance`, v, 'ppm',
+    { section: fsec, table: 'fsMultWeights', row: TIERS[t], col: `Boost ${k + 1}`, sum: `fsMultWeights${t}` })));
+  fs.perTier.forEach((n, k) => add(`featureSoldiers.perTier.${k}`, `Soldiers per Feature Spin tier ${k + 1}`, n, 'int',
     { section: fsec, table: 'fsPerTier', row: 'Soldiers per Feature Spin tier', col: TIERS[k] }));
   rules.featureTierFromChest.forEach((v, k) => add(`featureTierFromChest.${k}`, `Feature chest gives tier ${k + 1}`, v, 'ppm',
     { section: fsec, table: 'fsTier', row: 'Tier from a purple chest', col: TIERS[k], sum: 'fsTier' }));
@@ -90,7 +91,8 @@ export function toForm(rules) {
   const csec = 'Chests';
   add('chests.healPpm', 'Green (heal) chest chance', c.healPpm, 'ppm', { section: csec, table: 'chestChance', row: 'Chance of a chest', col: 'Heal' });
   add('chests.goldPpm', 'Gold chest chance', c.goldPpm, 'ppm', { section: csec, table: 'chestChance', row: 'Chance of a chest', col: 'Gold' });
-  add('chests.featurePpm', 'Purple (Feature Spin) chest chance', c.featurePpm, 'ppm', { section: csec, table: 'chestChance', row: 'Chance of a chest', col: 'Feature Spin' });
+  add('chests.featurePpm.normal', 'Purple (Feature Spin) chest chance, normal', c.featurePpm.normal, 'ppm', { section: csec, table: 'chestChance', row: 'Chance of a chest', col: 'Feature Spin, normal' });
+  add('chests.featurePpm.feature', 'Purple (Feature Spin) chest chance, in Feature Spin', c.featurePpm.feature, 'ppm', { section: csec, table: 'chestChance', row: 'Chance of a chest', col: 'Feature Spin, in Feature Spin' });
   c.heal.forEach((m, k) => {
     add(`chests.heal.${k}.value`, `Heal ${k + 1} HP`, m.value, 'int', { section: csec, table: 'heal', row: `Heal ${k + 1}`, col: 'HP restored' });
     add(`chests.heal.${k}.weight`, `Heal ${k + 1} chance`, m.weight, 'ppm', { section: csec, table: 'heal', row: `Heal ${k + 1}`, col: 'Chance', sum: 'heal' });
@@ -99,6 +101,10 @@ export function toForm(rules) {
     add(`chests.gold.${k}.value`, `Gold ${k + 1} (×)`, m.value, 'hundredths', { section: csec, table: 'gold', row: `Gold ${k + 1}`, col: 'Coins won (×)' });
     add(`chests.gold.${k}.weight`, `Gold ${k + 1} chance`, m.weight, 'ppm', { section: csec, table: 'gold', row: `Gold ${k + 1}`, col: 'Chance', sum: 'gold' });
   });
+  rules.streak.forEach((v, k) => add(`streak.${k}`, `Streak kill ${k + 1} pay (×)`, v, 'hundredths', { section: 'Kill streak', table: 'streak', row: 'Pay multiplier', col: `Kill ${k + 1}` }));
+  const bsec = 'Buy Feature';
+  add('buyFeature.enabled', 'Buy Feature on (1 = on, 0 = off)', rules.buyFeature.enabled ? 1 : 0, 'int', { section: bsec, table: 'buyOn', row: 'Buy Feature', col: 'On (1) or off (0)' });
+  rules.buyFeature.price.forEach((v, k) => add(`buyFeature.price.${k}`, `Buy Feature tier ${k + 1} price (bets)`, v, 'int', { section: bsec, table: 'buyPrice', row: 'Price (bets)', col: TIERS[k] }));
   return out;
 }
 
@@ -116,7 +122,7 @@ function setPath(root, path, value) {
 
 export function fromForm(fields) {
   const rules = { schema: 2 }; // the page never edits it
-  for (const f of fields) setPath(rules, f.path, f.value);
+  for (const f of fields) setPath(rules, f.path, f.path === 'buyFeature.enabled' ? f.value !== 0 : f.value);
   return rules;
 }
 

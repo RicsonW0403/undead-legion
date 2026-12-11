@@ -170,12 +170,6 @@ describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
   it('perTier [1, 2, 3]: tier 1/2/3 brings 1/2/3 soldiers', () => {
     expect(featureLine(withFs({ perTier: [1, 2, 3] }))).toContain('Tier 1/2/3 brings 1/2/3 soldiers (HP and attack ×2 to ×8)')
   })
-  it('perTier absent (an old snapshot): the default [1, 2, 3]', () => {
-    const { perTier: _, ...fs } = RULES.featureSoldiers
-    const rules = { ...RULES, featureSoldiers: fs } as typeof RULES
-    expect(paytableRows(rules).perTier).toEqual([1, 2, 3])
-    expect(featureLine(rules)).toContain('Tier 1/2/3 brings 1/2/3 soldiers')
-  })
   it('perTier [1, 1, 1]: each Feature Spin brings one soldier', () => {
     const rules = withFs({ perTier: [1, 1, 1] })
     expect(paytableRows(rules).perTier).toEqual([1, 1, 1])
@@ -183,8 +177,8 @@ describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
     expect(line).toContain('Each Feature Spin brings one soldier (HP and attack ×2 to ×8)')
     expect(line).not.toContain('Tier 1/2/3')
   })
-  it('the multiplier range follows featureSoldiers.mults', () => {
-    const rules = withFs({ mults: [{ value: 300, weight: 5000 }, { value: 1250, weight: 5000 }] })
+  it('the multiplier range follows featureSoldiers.multValues', () => {
+    const rules = withFs({ multValues: [300, 1250], multWeights: [[500_000, 500_000], [500_000, 500_000], [500_000, 500_000]] })
     expect(paytableRows(rules).featureMultRange).toEqual({ min: 3, max: 12.5 })
     expect(featureLine(rules)).toContain('(HP and attack ×3 to ×12.5)')
   })
@@ -224,7 +218,7 @@ describe('featureForce: the local-mode Feature Spin test triggers', () => {
   it('is null when the rules give that Feature Spin no chance, or for an unknown kind', () => {
     const r = structuredClone(RULES)
     r.opening.feature[1] = 0
-    r.chests.featurePpm = 0
+    r.chests.featurePpm = { normal: 0, feature: 0 }
     expect(featureForce(r, 2)).toBeNull()
     expect(featureForce(r, 'chest')).toBeNull()
     expect(featureForce(r, 1)).toBe('opening:300000')

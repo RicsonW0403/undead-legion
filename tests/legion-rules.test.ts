@@ -11,7 +11,7 @@ const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 describe('RULES', () => {
   it('exports PPM and PAY_UNIT, and RULES carries schema 2', () => {
     expect(PPM).toBe(1_000_000); expect(PAY_UNIT).toBe(10_000); expect(RULES.schema).toBe(2)
-    expect(RULES.opening.blank).toBe(697_100); expect(RULES.critPpm).toBe(50_000); expect(RULES.chests.featurePpm).toBe(2_900)
+    expect(RULES.opening.blank).toBe(697_100); expect(RULES.critPpm).toBe(50_000); expect(RULES.chests.featurePpm).toEqual({ normal: 2_900, feature: 2_900 })
   })
 
   it('matches the spec JSON', () => {
@@ -24,7 +24,7 @@ describe('RULES', () => {
     for (const row of RULES.stageWeights) expect(sum(row)).toBe(PPM)
     expect(sum(RULES.featureSoldiers.type)).toBe(PPM)
     expect(sum(RULES.featureSoldiers.level)).toBe(PPM)
-    expect(sum(RULES.featureSoldiers.mults.map((m) => m.weight))).toBe(PPM)
+    for (const row of RULES.featureSoldiers.multWeights) expect(sum(row)).toBe(PPM)
     expect(sum(RULES.featureTierFromChest)).toBe(PPM)
     expect(sum(RULES.chests.heal.map((m) => m.weight))).toBe(PPM)
     expect(sum(RULES.chests.gold.map((m) => m.weight))).toBe(PPM)
@@ -110,8 +110,8 @@ describe('checkRules', () => {
     ['24 monsters', (r) => { r.monsters.normal.pop() }],
     ['monsters not tier-major', (r) => { r.monsters.normal[0].tier = 2 }],
     ['growth 99', (r) => { r.growth = 99 }],
-    ['mult 250', (r) => { r.featureSoldiers.mults[0].value = 250 }],
-    ['mult below 100', (r) => { r.featureSoldiers.mults[0].value = 0 }],
+    ['mult 250', (r) => { r.featureSoldiers.multValues[0] = 250 }],
+    ['mult below 100', (r) => { r.featureSoldiers.multValues[0] = 0 }],
     ['gold mult below 100', (r) => { r.chests.gold[0].value = 99 }],
     ['critPpm above 1,000,000', (r) => { r.critPpm = 1_000_001 }],
     ['negative protected', (r) => { r.protectedKills.feature = -1 }],
@@ -125,11 +125,11 @@ describe('checkRules', () => {
     ['31 bet steps', (r) => { r.betSteps = Array.from({ length: 31 }, (_, i) => (i + 1) * 100) }],
     ['payout bound', (r) => { r.betSteps = [100_000_000]; r.maxWin = 10_000_000 }],
     ['heal weights', (r) => { r.chests.heal[0].weight = 499_900 }],
-    ['chest ppm over 1,000,000', (r) => { r.chests.featurePpm = 700_000 }],
+    ['chest ppm over 1,000,000', (r) => { r.chests.featurePpm.feature = 700_000 }],
     ['tier from chest', (r) => { r.featureTierFromChest = [500_000, 500_000, 1] }],
     ['soldier hp over 100,000', (r) => { r.soldiers[0].hp = 100_001 }],
     ['soldier attack over 100,000', (r) => { r.soldiers[2].atk[2] = 100_001 }],
-    ['feature mult over 10,000', (r) => { r.featureSoldiers.mults[3].value = 10_100 }],
+    ['feature mult over 10,000', (r) => { r.featureSoldiers.multValues[3] = 10_100 }],
     ['heal over 10,000', (r) => { r.chests.heal[4].value = 10_001 }],
     ['gold mult over 100,000', (r) => { r.chests.gold[4].value = 100_001 }],
     ['monster hp over 1,000,000', (r) => { r.monsters.feature[24].hp = 1_000_001 }],
@@ -142,6 +142,25 @@ describe('checkRules', () => {
     ['perTier 0', (r) => { r.featureSoldiers.perTier[0] = 0 }],
     ['perTier 11', (r) => { r.featureSoldiers.perTier[2] = 11 }],
     ['perTier fraction', (r) => { r.featureSoldiers.perTier[1] = 1.5 }],
+    ['perTier missing', (r) => { delete (r.featureSoldiers as any).perTier }],
+    ['multWeights missing a tier row', (r) => { r.featureSoldiers.multWeights.pop() }],
+    ['multWeights row of the wrong length', (r) => { r.featureSoldiers.multWeights[1].pop() }],
+    ['multWeights row not summing to 1,000,000', (r) => { r.featureSoldiers.multWeights[2][0]++ }],
+    ['multWeights negative', (r) => { r.featureSoldiers.multWeights[0][0] = -1; r.featureSoldiers.multWeights[0][1] += 1 }],
+    ['streak empty', (r) => { r.streak = [] }],
+    ['streak of 21', (r) => { r.streak = Array(21).fill(100) }],
+    ['streak below 100', (r) => { r.streak = [99] }],
+    ['streak above 10,000', (r) => { r.streak = [10_001] }],
+    ['streak fraction', (r) => { r.streak = [100.5] }],
+    ['featurePpm as a number', (r) => { (r.chests as any).featurePpm = 2_900 }],
+    ['featurePpm negative', (r) => { r.chests.featurePpm.normal = -1 }],
+    ['buyFeature missing', (r) => { delete (r as any).buyFeature }],
+    ['buyFeature.enabled not boolean', (r) => { (r.buyFeature as any).enabled = 1 }],
+    ['buyFeature 2 prices', (r) => { r.buyFeature.price = [95, 248] }],
+    ['buyFeature price 0', (r) => { r.buyFeature.price[0] = 0 }],
+    ['buyFeature price 100,001', (r) => { r.buyFeature.price[2] = 100_001 }],
+    ['buyFeature price fraction', (r) => { r.buyFeature.price[1] = 1.5 }],
+    ['gold not whole', (r) => { r.chests.gold[0].value = 250 }],
   ]
   for (const [name, mutate] of faults) {
     it(`rejects ${name}`, () => {
@@ -152,7 +171,7 @@ describe('checkRules', () => {
     const ok: ((r: any) => void)[] = [
       (r) => { r.soldiers[0].hp = 100_000 },
       (r) => { r.soldiers[2].atk[2] = 100_000 },
-      (r) => { r.featureSoldiers.mults[3].value = 10_000 },
+      (r) => { r.featureSoldiers.multValues[3] = 10_000 },
       (r) => { r.chests.heal[4].value = 10_000 },
       (r) => { r.chests.gold[4].value = 100_000 },
       (r) => { r.monsters.feature[24].hp = 1_000_000 },
@@ -161,7 +180,6 @@ describe('checkRules', () => {
       (r) => { r.maxWin = 43 * 100_000 },
       (r) => { r.betSteps = [100_000_000]; r.maxWin = 10_000 },
       (r) => { r.featureSoldiers.perTier = [1, 10, 5] },
-      (r) => { delete r.featureSoldiers.perTier },
     ]
     for (const mutate of ok) expect(faulty(mutate)).toEqual([])
   })

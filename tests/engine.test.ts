@@ -13,7 +13,7 @@ function play(rules: Rules, plan: Plan) {
   expect(res.normal + res.feature).toBe(res.total)
   expect(ev[0].e).toBe('reels')
   expect(ev.filter((x) => x.e === 'end')).toHaveLength(1)
-  expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: res.feature, capped: res.capped })
+  expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: res.feature, capped: res.capped, spent: 10_000 })
   expect(draw.left()).toEqual({})
   return { res, ev, log: draw.log }
 }
@@ -47,7 +47,7 @@ describe('playRound, normal world', () => {
     const m = of(ev, 'monster')[0]
     expect(m).toEqual({ e: 'monster', world: 'normal', stage: 1, tier: 1, config: 0, hp: 50, pay: 4_300, protected: true })
     expect(of(ev, 'hit')[0]).toEqual({ e: 'hit', dmg: 50, crit: false, monsterHp: 0 })
-    expect(of(ev, 'kill')[0]).toEqual({ e: 'kill', pay: 4_300, total: 4_300 })
+    expect(of(ev, 'kill')[0]).toEqual({ e: 'kill', pay: 4_300, total: 4_300, streak: 1, mult: 100 })
     expect(log.slice(0, 2)).toEqual(['opening', 'protected'])
     expect(log.indexOf('crit')).toBeGreaterThan(log.indexOf('tier'))
   })
@@ -100,7 +100,7 @@ describe('playRound, normal world', () => {
       { e: 'hit', dmg: 50, crit: false, monsterHp: 470 },
       { e: 'counter', dmg: 470, soldierHp: -370 },
       { e: 'fall', soldier: 1 },
-      { e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false },
+      { e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: 10_000 },
     ])
     expect(ev[ev.length - 5].e).toBe('monster')
     expect(res.kills).toBe(1)
@@ -113,7 +113,7 @@ describe('playRound, normal world', () => {
       { e: 'hit', dmg: 50, crit: false, monsterHp: 100 },
       { e: 'counter', dmg: 100, soldierHp: 0 },
       { e: 'fall', soldier: 1 },
-      { e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false },
+      { e: 'end', total: 4_300, normal: 4_300, feature: 0, capped: false, spent: 10_000 },
     ])
   })
 
@@ -121,7 +121,7 @@ describe('playRound, normal world', () => {
     const { res, ev } = play(QUIET, { opening: [0], protected: [0], tier: [800_000, 800_000], config: [0, 4], crit: [49_900, PPM - 1] })
     const i = ev.findIndex((x) => x.e === 'hit' && x.crit)
     expect(ev[i]).toEqual({ e: 'hit', dmg: 520, crit: true, monsterHp: 0 })
-    expect(ev[i + 1]).toEqual({ e: 'kill', pay: 57_300, total: 61_600 })
+    expect(ev[i + 1]).toEqual({ e: 'kill', pay: 57_300, total: 61_600, streak: 2, mult: 100 })
     expect(res.kills).toBe(2)
     expect(res.total).toBe(61_600)
   })
@@ -165,12 +165,12 @@ describe('playRound, normal world', () => {
     const rules = withRules(QUIET, (r) => { r.maxWin = 100 })
     const { res, ev, log } = play(rules, { opening: [0], protected: [0], tier: [0, 0], config: [0, 0] })
     expect(of(ev, 'kill')).toEqual([
-      { e: 'kill', pay: 4_300, total: 4_300 },
-      { e: 'kill', pay: 4_300, total: 8_600 },
-      { e: 'kill', pay: 1_400, total: 10_000 },
+      { e: 'kill', pay: 4_300, total: 4_300, streak: 1, mult: 100 },
+      { e: 'kill', pay: 4_300, total: 8_600, streak: 2, mult: 100 },
+      { e: 'kill', pay: 1_400, total: 10_000, streak: 3, mult: 100 },
     ])
     expect(ev[ev.length - 2].e).toBe('kill')
-    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: 10_000, normal: 10_000, feature: 0, capped: true })
+    expect(ev[ev.length - 1]).toEqual({ e: 'end', total: 10_000, normal: 10_000, feature: 0, capped: true, spent: 10_000 })
     expect(res.capped).toBe(true)
     expect(log.slice(-2)).toEqual(['tier', 'config'])
     expect(log.filter((l) => l === 'tier')).toHaveLength(2)
@@ -239,7 +239,7 @@ describe('playRound, normal world', () => {
 
   it('holds the event invariants over seeded rounds with heal and gold chests on', () => {
     const rules = withRules(RULES, (r) => {
-      r.chests.featurePpm = 0
+      r.chests.featurePpm = { normal: 0, feature: 0 }
       r.opening.blank += r.opening.feature.reduce((a, b) => a + b, 0)
       r.opening.feature = [0, 0, 0]
     })
@@ -250,7 +250,7 @@ describe('playRound, normal world', () => {
       expect(res.feature).toBe(0)
       expect(ev[0].e).toBe('reels')
       expect(ev.filter((x) => x.e === 'end')).toHaveLength(1)
-      expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: 0, capped: res.capped })
+      expect(ev[ev.length - 1]).toEqual({ e: 'end', total: res.total, normal: res.normal, feature: 0, capped: res.capped, spent: 10_000 })
       const atk = of(ev, 'summon')[0]?.soldier.atk ?? 0
       let last = 0
       for (const x of ev) {

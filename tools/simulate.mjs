@@ -1,5 +1,6 @@
 // Plays many rounds with the game's own engine and reports the measured return, with standard errors, for each cap.
-//   node tools/simulate.mjs [rounds=10000000] [seed=1] [--caps=1000000,500000,2000000] [--rules=file.json] [--payouts=file.u32]
+//   node tools/simulate.mjs [rounds=10000000] [seed=1] [--caps=1000000,500000,2000000] [--rules=file.json] [--payouts=file.u32] [--buy=1|2|3]
+//   --buy       play every round as a bought Feature Spin of that tier (no opening draw) and report its statistics
 //   --rules     a bare Rules object, or an object with a `rules` key (like spec/undead-legion-settings.json)
 //   --payouts   each round's total under the first cap as a little-endian Uint32; round i alone is
 //               playRound(rules, seededDraw(roundSeed(seed, i)))
@@ -12,9 +13,10 @@ const flags = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWit
   return [k, v.join('=')];
 }));
 const [n = 10_000_000, seed = 1] = process.argv.slice(2).filter((a) => !a.startsWith('--')).map(Number);
+const buy = flags.buy ? Number(flags.buy) : null;
 const caps = flags.caps ? flags.caps.split(',').map(Number) : DEFAULT_CAPS;
-if (!Number.isInteger(n) || n < 1 || !Number.isInteger(seed) || caps.some((c) => !Number.isInteger(c) || c < 1)) {
-  console.error('usage: node tools/simulate.mjs [rounds] [seed] [--caps=a,b,c] [--rules=file.json] [--payouts=file.u32]');
+if (!Number.isInteger(n) || n < 1 || !Number.isInteger(seed) || (buy !== null && ![1, 2, 3].includes(buy)) || caps.some((c) => !Number.isInteger(c) || c < 1)) {
+  console.error('usage: node tools/simulate.mjs [rounds] [seed] [--caps=a,b,c] [--rules=file.json] [--payouts=file.u32] [--buy=1|2|3]');
   process.exit(2);
 }
 
@@ -36,7 +38,7 @@ if (flags.payouts) {
 }
 
 const t0 = performance.now();
-const stats = simulate(rules, n, seed, caps, payouts ? (i, totals) => { payouts[i] = totals[0]; } : undefined);
+const stats = simulate(rules, n, seed, caps, payouts ? (i, totals) => { payouts[i] = totals[0]; } : undefined, buy ? { buy } : {});
 const secs = (performance.now() - t0) / 1000;
 
 const pct = (x, d = 2) => `${(x * 100).toFixed(d)}%`;
@@ -60,6 +62,13 @@ console.log(`reinforcements per million rounds: ${perMillion(stats.reinforcement
 console.log(`kills per round: mean ${stats.kills.mean.toFixed(3)}, max ${stats.kills.max}`);
 console.log(`hit rate ${pct(stats.hitRate, 3)} · biggest round ${(stats.maxTotal / PAY_UNIT).toLocaleString('en')}x the bet`);
 for (const c of stats.byCap) console.log(`cap ${c.cap / 100}x: ${capLine(c.capHits)}`);
+if (!buy) console.log(`cash RTP at the smallest bet (${Math.min(...rules.betSteps) / 100} coin): ${pct(stats.cashRtp, 3)}`);
+if (stats.buyStats) {
+  const b = stats.buyStats;
+  const sh = (x) => pct(x, 3);
+  console.log(`buy tier ${buy}: price ${b.price}x · mean ${b.mean.toFixed(3)}x ± ${b.se.toFixed(3)} · RTP ${pct(b.rtp, 3)} ± ${pct(b.se / b.price, 3)}`);
+  console.log(`buy payouts: below price ${sh(b.belowPrice)} · under 10x ${sh(b.buckets.lt10)} · under 50x ${sh(b.buckets.lt50)} · under 200x ${sh(b.buckets.lt200)} · 200x+ ${sh(b.buckets.ge200)} · 1000x+ ${sh(b.buckets.ge1000)}`);
+}
 if (payouts) {
   writeFileSync(flags.payouts, new Uint8Array(payouts.buffer));
   console.log(`payouts: ${n} rows written to ${flags.payouts}`);

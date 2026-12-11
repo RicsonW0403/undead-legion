@@ -21,12 +21,16 @@ it('does not share arrays with the rules it was built from', () => {
   expect(RULES.monsters.normal[0].hp).toBe(50)
 })
 
-it('shows the optional soldiers per Feature Spin tier, defaulting to 1, 2, 3', () => {
-  const old = structuredClone(RULES)
-  delete old.featureSoldiers.perTier
-  const fields = toForm(old).filter((f: { path: string }) => f.path.startsWith('featureSoldiers.perTier'))
-  expect(fields.map((f: { value: number }) => f.value)).toEqual([1, 2, 3])
-  expect(fromForm(toForm(old)).featureSoldiers.perTier).toEqual([1, 2, 3])
+it('shows the soldiers per Feature Spin tier, the streak and the Buy Feature switch and prices', () => {
+  const r = structuredClone(RULES)
+  r.featureSoldiers.perTier = [1, 2, 3]
+  r.streak = [100, 100, 110]
+  r.buyFeature = { enabled: false, price: [10, 20, 30] }
+  const values = (prefix: string) => toForm(r).filter((f: { path: string }) => f.path.startsWith(prefix)).map((f: { value: number }) => f.value)
+  expect(values('featureSoldiers.perTier')).toEqual([1, 2, 3])
+  expect(values('streak')).toEqual([100, 100, 110])
+  expect(values('buyFeature')).toEqual([0, 10, 20, 30])
+  expect(fromForm(toForm(r))).toEqual(r)
 })
 
 it('keeps an edited bet-step list of any length', () => {
