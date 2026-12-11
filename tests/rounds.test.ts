@@ -8,6 +8,7 @@ import { S } from '../src/strings.js'
 import { coins } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { initialState } from '../src/playback.js'
+import { RULES } from '../server/legion-rules.ts'
 import { deferred, fakeBackend, fakeGame, flush, played } from './fake-game.ts'
 
 describe('Auto runs', () => {
@@ -156,12 +157,12 @@ describe('a slow seen()', () => {
     await g.game.spin()
     g.player.finish()
     await flush()
-    expect(g.lines.at(-1)).toBe(S.won(coins(43)))
+    expect(g.lines.at(-1)).toBe(S.wonBack(coins(43)))
     await new Promise((r) => setTimeout(r, 30))
     expect(g.lines.at(-1)).toBe(S.waitingWallet)
     slow.resolve({ spin: { id: 101, seenAt: 1 } })
     await flush()
-    expect(g.lines.at(-1)).toBe(S.won(coins(43)))
+    expect(g.lines.at(-1)).toBe(S.wonBack(coins(43)))
   })
 
   it('a fast seen() never shows the waiting line', async () => {
@@ -424,7 +425,7 @@ describe('a resent spin that was already shown elsewhere', () => {
     expect(g.st.balance).toBe(9943)
     expect(g.st.shown).toBe(9943)
     expect(g.st.win).toBe(coins(43))
-    expect(g.lines.at(-1)).toBe(S.won(coins(43)))
+    expect(g.lines.at(-1)).toBe(S.wonBack(coins(43)))
     expect(g.hub.balance).toBe(1)
     expect(g.st.busy).toBe(false)
     expect(g.st.round).toBeNull()
@@ -545,5 +546,76 @@ describe('a spin refused for balance by the backend itself', () => {
     expect(g.st.auto).toBeNull()
     expect(g.lines.at(-1)).toBe(S.notEnough)
     expect(g.st.note).toBe(S.stopped.balance)
+  })
+})
+
+describe('Buy Feature', () => {
+  const price = RULES.buyFeature.price
+  const rules = (enabled = true) => ({ betSteps: [100, 200, 300], buyFeature: { enabled, price } })
+
+  it('buy(2) sends { key, bet, buy: 2 }, shows balance − cost while it plays, and settles to balance − cost + payout', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    const cost = 100 * price[1]
+    b.next.push({ spin: played(7, { bet: 100, buy: 2, cost, payout: 4_000 }), balance: 100_000 - cost + 4_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    expect(await g.game.buy(2)).toBe(true)
+    expect(b.calls.spin).toEqual([{ key: 'key00000001', bet: 100, buy: 2 }])
+    expect(g.st.shown).toBe(100_000 - cost)
+    g.player.finish()
+    await flush()
+    await flush()
+    expect(g.st.shown).toBe(100_000 - cost + 4_000)
+    expect(g.lines).toContain(S.wonBack(coins(4_000)))
+    expect(g.st.busy).toBe(false)
+  })
+
+  it('a buy that never got an answer is resent with the same key, bet and buy, also from a Spin press', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    b.next.push(Object.assign(new Error('down'), { code: 'network', status: 0 }))
+    const g = fakeGame(b)
+    await g.game.load()
+    expect(await g.game.buy(3)).toBe(false)
+    expect(await g.game.spin()).toBe(true)
+    expect(b.calls.spin[1]).toEqual(b.calls.spin[0])
+    expect(b.calls.spin[1].buy).toBe(3)
+  })
+
+  it('buy is refused while Auto runs, when the shown balance is below the cost, and when Buy Feature is off', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    const g = fakeGame(b)
+    await g.game.load()
+    g.game.startAuto(10)
+    await flush()
+    expect(b.calls.spin).toHaveLength(1)
+    expect(await g.game.buy(1)).toBe(false)
+    expect(b.calls.spin).toHaveLength(1)
+
+    const poor = fakeBackend({ balance: 100 * price[0] - 1, rules: rules() })
+    const p = fakeGame(poor)
+    await p.game.load()
+    expect(await p.game.buy(1)).toBe(false)
+    expect(poor.calls.spin).toHaveLength(0)
+
+    const off = fakeBackend({ balance: 100_000, rules: rules(false) })
+    const o = fakeGame(off)
+    await o.game.load()
+    expect(await o.game.buy(1)).toBe(false)
+    expect(off.calls.spin).toHaveLength(0)
+  })
+
+  it('a buy_off reply shows S.buyOff, refetches me(), and plays nothing', async () => {
+    const b = fakeBackend({ balance: 100_000, rules: rules() })
+    const g = fakeGame(b)
+    await g.game.load()
+    b.rules = rules(false)
+    b.next.push(Object.assign(new Error("Buy Feature isn't available"), { code: 'buy_off', status: 400 }))
+    expect(await g.game.buy(1)).toBe(false)
+    await flush()
+    expect(b.calls.me).toBe(2)
+    expect(g.st.rules.buyFeature.enabled).toBe(false)
+    expect(g.lines.at(-1)).toBe(S.buyOff)
+    expect(g.player.plays).toBe(0)
+    expect(g.st.busy).toBe(false)
   })
 })

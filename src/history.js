@@ -1,4 +1,4 @@
-// The History panel: the player's spins, newest first, 20 at a time. Each row has its time, bet, opening (soldier,
+// The History panel: the player's spins, newest first, 20 at a time. Each row has its time, cost (the bet; a Buy Feature's price), opening (soldier,
 // Feature Spin or blank), multiplier and win. A spin not shown yet (the round on screen, or one a reload will
 // replay) shows neither its multiplier nor its win: they never reach the DOM. Tapping a row whose events are still
 // held (getSpin returns them) replays it watch-only, through `onReplay(spin)`; an older row says "Replay not kept".
@@ -8,8 +8,9 @@ import { esc, openModal } from './ui.js';
 
 const time = (ms) => new Date(ms).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-/** The opening as words: "Footman L1", "Feature Spin T2", "Blank", or the placeholder. */
-export function openingText(o) {
+/** The opening as words: "Footman L1", "Feature Spin T2", "Blank", or the placeholder; "Buy · Feature Spin T2" for a buy of that tier. */
+export function openingText(o, buy = null) {
+  if (buy != null) return S.buyOpening(buy);
   if (!o) return S.placeholder;
   if (o.kind === 'soldier') return S.soldierOpening(S.soldiers[o.type] ?? S.placeholder, o.level);
   if (o.kind === 'feature') return S.featureOpening(o.tier);
@@ -27,8 +28,8 @@ function row(sp, hideId) {
       ? `<td>${esc(S.placeholder)}</td><td class="muted">${esc(S.refundedShort)}</td>`
       : `<td>${esc(mult(sp.total))}</td><td class="${sp.payout > 0 ? 'good' : ''}">${esc(coins(sp.payout))}</td>`;
   const tap = hidden ? '' : ' class="tap" tabindex="0"';
-  return `<tr data-id="${esc(sp.id)}"${tap}><td>${esc(time(sp.createdAt))}</td><td>${esc(coins(sp.bet))}</td>`
-    + `<td>${esc(openingText(sp.opening))}</td>${tail}</tr>`;
+  return `<tr data-id="${esc(sp.id)}"${tap}><td>${esc(time(sp.createdAt))}</td><td>${esc(coins(sp.cost ?? sp.bet))}</td>`
+    + `<td>${esc(openingText(sp.opening, sp.buy))}</td>${tail}</tr>`;
 }
 
 /**

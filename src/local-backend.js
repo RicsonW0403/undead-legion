@@ -2,19 +2,20 @@
 // Implements the backend interface the page uses; the server backend (src/server-backend.js) has the same one:
 //
 //   me()                  → { balance, rules, open: [], last: SpinView | null, unseen: SpinView | null, local: true }
-//   spin({ key, bet })    → { spin: SpinView (with events), balance }   the round is played at once; balance includes the payout
+//   spin({ key, bet, buy? }) → { spin: SpinView (with events), balance }   the round is played at once; balance includes the payout
+//                        buy 1, 2 or 3: a Buy Feature of that tier, costing bet × its price (rules.buyFeature)
 //   getSpin(id)           → { spin, balance }
 //   seen(id)              → { spin }   marks the spin as shown (seenAt), once
 //   spins({ before })     → { spins (no events, newest first, 20 a page), next (pass as before) or null }
 //   topUp()               → { balance }   +1,000 coins, only while the balance is below the smallest bet
 //
-// SpinView (as the server's): { id, bet, opening, total, normal, feature, capped, kills, payout, status, seenAt,
+// SpinView (as the server's): { id, bet, buy (1|2|3|null), cost (cents: the bet, or a buy's price), opening, total, normal, feature, capped, kills, payout, status, seenAt,
 // createdAt, refunded, events? }. Money is in cents, totals in pay units (10,000 to the bet), times are epoch ms. Local
 // spins never wait on a wallet: they go straight to 'settled'. A round the engine cannot finish ('round too long')
-// is refunded as on the server: payout = bet, refunded true, events [], totals 0.
+// is refunded as on the server: payout = cost, refunded true, events [], totals 0.
 // `unseen` is the newest spin not yet marked seen that has events (an empty array counts), for the page to replay.
 // The save keeps the last 200 spins, with events only on the newest 20. Every change is saved before the call
-// resolves. Errors carry a `code`: 'insufficient_balance' | 'bad_spin' | 'no_spin' | 'topup_refused'.
+// resolves. Errors carry a `code`: 'insufficient_balance' | 'bad_spin' | 'buy_off' | 'no_spin' | 'topup_refused'.
 //
 // The odds are the stand-in admin's saved rules (undead-legion-test-rules-v2) when they pass checkRules, else the sheet's.
 import { payoutCents, playRound } from '../server/engine.ts';
@@ -111,25 +112,29 @@ export function createLocalBackend({ storage = globalThis.localStorage, draw = n
     async spin(input) {
       const s = load();
       const { key, bet } = input ?? {};
+      const buy = input?.buy ?? null;
       if (typeof key !== 'string' || !KEY_RE.test(key)) throw fail('bad_spin', 'Bad spin key');
       const same = s.spins.find(sp => sp.key === key);
       if (same) return { spin: view(same, true), balance: s.balance };
       const live = liveRules();
       if (!Number.isInteger(bet) || !live.betSteps.includes(bet)) throw fail('bad_spin', "That bet isn't offered");
-      if (s.balance < bet) throw fail('insufficient_balance', 'Not enough coins');
+      if (buy !== null && buy !== 1 && buy !== 2 && buy !== 3) throw fail('bad_spin', 'buy must be 1, 2 or 3');
+      if (buy !== null && !live.buyFeature.enabled) throw fail('buy_off', "Buy Feature isn't available");
+      const cost = buy === null ? bet : bet * live.buyFeature.price[buy - 1];
+      if (s.balance < cost) throw fail('insufficient_balance', 'Not enough coins');
       let spin;
       try {
-        const r = playRound(live, draw, { record: true, reelDraw });
+        const r = playRound(live, draw, { record: true, reelDraw, buy: buy ?? undefined });
         spin = {
           opening: r.opening, total: r.total, normal: r.normal, feature: r.feature, capped: r.capped, kills: r.kills,
           payout: payoutCents(bet, r.total), refunded: false, events: r.events,
         };
       } catch (err) {
         if (!(err instanceof Error && err.message === 'round too long')) throw err;
-        spin = { opening: null, total: 0, normal: 0, feature: 0, capped: false, kills: 0, payout: bet, refunded: true, events: [] };
+        spin = { opening: null, total: 0, normal: 0, feature: 0, capped: false, kills: 0, payout: cost, refunded: true, events: [] };
       }
-      const made = { id: s.nextId++, key, bet, ...spin, status: 'settled', seenAt: null, createdAt: now() };
-      s.balance += spin.payout - bet;
+      const made = { id: s.nextId++, key, bet, buy, cost, ...spin, status: 'settled', seenAt: null, createdAt: now() };
+      s.balance += spin.payout - cost;
       s.spins.push(made);
       save(s);
       return { spin: view(made, true), balance: s.balance };

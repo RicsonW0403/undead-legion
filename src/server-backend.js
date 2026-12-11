@@ -2,7 +2,8 @@
 // local-backend.js, without topUp:
 //
 //   me()               → { player, balance, stale?, rules, open, last, unseen, local: false }
-//   spin({ key, bet }) → { spin, balance, stale? }   POST with the page's key: a request lost, refused by a gateway
+//   spin({ key, bet, buy? }) → { spin, balance, stale? }   buy: 1, 2 or 3, a Buy Feature of that tier (400 buy_off if switched off)
+//                         POST with the page's key: a request lost, refused by a gateway
 //                        (502/503) or timed out is sent again with the same body, so the server returns the first
 //                        spin instead of playing a second one
 //   getSpin(id)        → { spin, balance, stale? }
@@ -66,8 +67,9 @@ export function createServerBackend({ token, fetch = globalThis.fetch.bind(globa
     async me() {
       return { ...(await request(fetch, '/api/legion/me', opts())), local: false };
     },
-    spin({ key, bet }) {
-      return request(fetch, '/api/legion/spins', opts({ method: 'POST', body: { key, bet }, timeoutMs: timeouts.spin }));
+    spin({ key, bet, buy }) {
+      const body = buy == null ? { key, bet } : { key, bet, buy };
+      return request(fetch, '/api/legion/spins', opts({ method: 'POST', body, timeoutMs: timeouts.spin }));
     },
     getSpin(id) {
       return request(fetch, one(id), opts());

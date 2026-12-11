@@ -212,7 +212,7 @@ try {
     check('1. after the end the page shows start − bet + win, matching the platform',
       (await balanceText(frame)) === coins(after) && platform.balance(player) === after && (await text(frame, '#win b')) === coins(PAY),
       `${await balanceText(frame)} / ${platform.balance(player)} / ${await text(frame, '#win b')}`);
-    check('1. the result line', (await lineText(frame)) === S.won(coins(PAY)), await lineText(frame));
+    check('1. the result line', (await lineText(frame)) === (PAY >= BET ? S.won : S.wonBack)(coins(PAY)), await lineText(frame));
     check('1. exactly one hub:balance', JSON.stringify(await msgs()) === JSON.stringify(['hub:balance']), JSON.stringify(await msgs()));
     const rows = await spinsRows();
     check('1. the spin is settled and marked seen', rows.length === 1 && rows[0].status === 'settled' && rows[0].seen_at !== null, JSON.stringify(rows));
@@ -297,7 +297,7 @@ try {
     await page.waitForFunction((n) => window.__msgs.length > n, n, { timeout: 5000 }).catch(() => {});
     await sleep(300);
     check('6. once seen settles: exactly one hub:balance, the result line back, Spin enabled',
-      (await msgs()).length === n + 1 && (await msgs()).at(-1) === 'hub:balance' && (await lineText(frame)) === S.won(coins(PAY)) && await frame.isEnabled('#spin-btn'),
+      (await msgs()).length === n + 1 && (await msgs()).at(-1) === 'hub:balance' && (await lineText(frame)) === (PAY >= BET ? S.won : S.wonBack)(coins(PAY)) && await frame.isEnabled('#spin-btn'),
       `${JSON.stringify(await msgs())} ${await lineText(frame)}`);
     await frame.click('#spin-btn');
     await waitPlaying(frame);
@@ -336,7 +336,7 @@ try {
     await waitEnded(frame);
     await page.waitForFunction((n) => window.__msgs.length > n, n, { timeout: 5000 }).catch(() => {});
     check('?force, ?beat, ?speed and window.__legion do nothing in server mode: the server\'s round plays to its end at 1×',
-      hookless && speed === S.speeds[0] && (await lineText(frame)) === S.won(coins(PAY)) && (await msgs()).length === n + 1,
+      hookless && speed === S.speeds[0] && (await lineText(frame)) === (PAY >= BET ? S.won : S.wonBack)(coins(PAY)) && (await msgs()).length === n + 1,
       `hook ${!hookless}, speed ${speed}, line ${await lineText(frame)}, msgs ${JSON.stringify(await msgs())}`);
   }
 

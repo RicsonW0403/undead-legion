@@ -25,7 +25,7 @@ export function deferred<T = unknown>() {
  * unless `seenWith` hands out a deferred. Each method can be replaced by a test.
  */
 export function fakeBackend(o: { balance?: number; rules?: Record<string, unknown>; unseen?: SpinView | null; last?: SpinView | null } = {}) {
-  const calls = { me: 0, spin: [] as { key: string; bet: number }[], seen: [] as number[], getSpin: [] as number[] }
+  const calls = { me: 0, spin: [] as { key: string; bet: number; buy?: number }[], seen: [] as number[], getSpin: [] as number[] }
   let id = 0
   const b = {
     calls,
@@ -41,7 +41,7 @@ export function fakeBackend(o: { balance?: number; rules?: Record<string, unknow
       calls.me++
       return { balance: b.balance, rules: b.rules, open: [], last: b.last, unseen: b.unseen, local: false }
     },
-    async spin(input: { key: string; bet: number }) {
+    async spin(input: { key: string; bet: number; buy?: number }) {
       calls.spin.push(input)
       const r = b.next.shift()
       if (r instanceof Error) throw r

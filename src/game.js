@@ -85,6 +85,8 @@ export function percent(ppm) {
 
 /** A share of a weighted table as a percentage of its total weight (weights are ppm out of 1,000,000). */
 const share = (weight, all) => percent(all === PPM ? weight : Math.round((weight * PPM) / all));
+/** Hundredths as a multiplier, in integer math: 110 → "×1.10". */
+const times = (h) => `×${Math.floor(h / 100)}.${String(h % 100).padStart(2, '0')}`;
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 /**
@@ -93,8 +95,11 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * - featureOpening: [tier 1, 2, 3], blank: the chance of an empty opening;
  * - monsters: [{ tier, normal: [{ hp, pay }], feature: [{ hp, pay }] }], pay as "0.43×";
  * - chests: heal { chance, values: [{ value, chance }] }, gold { chance, values: [{ value (×), chance }] },
- *   feature { chance, tiers: [tier 1, 2, 3] };
- * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength, featureMults: [{ value (×), chance }] (tier 1's row until the paytable shows every tier);
+ *   feature { normal, feature, tiers: [tier 1, 2, 3] } (the purple chest's chance in the normal world and in Feature Spin, then
+ *   the tier it opens);
+ * - streak: the kill streak's multipliers by kill count ("×1.10"); featureBoosts: { values: ["×2" …], tiers: [per tier, per
+ *   value: its chance, or "—" for none] }; buy: { enabled, prices: [×bet for tier 1, 2, 3] } or null without Buy Feature;
+ * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength;
  * - perTier: the soldiers a Feature Spin of tier 1, 2, 3 brings; featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
  */
 export function paytableRows(rules) {
@@ -113,9 +118,18 @@ export function paytableRows(rules) {
     chests: {
       heal: { chance: percent(rules.chests.healPpm), values: weighted(rules.chests.heal) },
       gold: { chance: percent(rules.chests.goldPpm), values: weighted(rules.chests.gold, 100) },
-      feature: { chance: percent(rules.chests.featurePpm.normal), tiers: rules.featureTierFromChest.map((w) => share(w, tierAll)) },
+      feature: {
+        normal: percent(rules.chests.featurePpm.normal),
+        feature: percent(rules.chests.featurePpm.feature),
+        tiers: rules.featureTierFromChest.map((w) => share(w, tierAll)),
+      },
     },
-    featureMults: rules.featureSoldiers.multValues.map((value, i) => ({ value: value / 100, chance: percent(rules.featureSoldiers.multWeights[0][i]) })),
+    streak: rules.streak.map(times),
+    featureBoosts: {
+      values: rules.featureSoldiers.multValues.map((v) => `×${v / 100}`),
+      tiers: rules.featureSoldiers.multWeights.map((row) => row.map((w) => (w === 0 ? '—' : percent(w)))),
+    },
+    buy: rules.buyFeature ? { enabled: rules.buyFeature.enabled === true, prices: rules.buyFeature.price.slice() } : null,
     perTier: rules.featureSoldiers.perTier.slice(),
     featureMultRange: {
       min: Math.min(...rules.featureSoldiers.multValues) / 100,

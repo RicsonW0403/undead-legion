@@ -30,6 +30,13 @@
 // marked seen (that resent spin was shown elsewhere, another tab) is not played again: the balance, its result line
 // and one hub:balance, no seen(). bad_spin (the bets changed) refetches me. no_session ends the game (onNoSession).
 //
+// Buy Feature: buy(tier) is a spin that asks for a Feature Spin of that tier (backend.spin({ key, bet, buy })). Its
+// cost is the bet times the tier's price (st.rules.buyFeature), taken off the shown balance like a bet, and its result
+// line is judged against that cost (resultLine). It is refused, with no request, unless the page is idle, Auto is
+// off, Buy Feature is enabled in the rules and the shown balance covers the cost; Auto never buys. An unanswered buy
+// keeps its tier in st.retry with its key and bet, so any press (Spin too) sends the same buy again. A buy_off reply
+// (switched off meanwhile) fetches the rules again, says so and plays nothing.
+//
 // Auto: each run has a token (st.auto.run) and each round remembers the run that started it (autoRun), so only that
 // run's own rounds drive it: a slow seen() from an older run, or from a manual round, never moves a newer run.
 import { coins, mult } from './format.js';
@@ -43,6 +50,8 @@ export const BET_KEY = 'undead-legion-bet-v1';
 /** How long a seen() or a spin request may take, in ms, before the line says "Waiting for the wallet…". */
 export const WAIT_MS = { seen: 2000, spin: 3000 };
 const isWin = (line) => line.kind === 'win' || line.kind === 'big';
+/** The result pays something (WIN shows the payout): a win, or less than the cost won back. Only a win has a jingle. */
+const isPaid = (line) => isWin(line) || line.kind === 'info';
 /** A line saying something went wrong (red). */
 export const errorLine = (text) => ({ text, kind: 'bad' });
 const waitingLine = () => ({ text: S.waitingWallet, kind: 'info' });
@@ -53,7 +62,7 @@ const waitingLine = () => ({ text: S.waitingWallet, kind: 'info' });
  * known (null), the one before the spin less the bet plus the win, or null.
  */
 export function settledBalance(balance, spin, before) {
-  if (balance == null) return before == null ? null : before - spin.bet + spin.payout;
+  if (balance == null) return before == null ? null : before - (spin.cost ?? spin.bet) + spin.payout;
   return spin.status === 'paying' ? balance + spin.payout : balance;
 }
 
@@ -86,7 +95,7 @@ export function createRounds({
     line: null, // the line's main part, kept when a note is added
     note: null, // the note under it (why Auto stopped), kept until the next spin starts
     rulesChanged: false, // the stand-in admin saved new rules; taken up between rounds (syncRules)
-    retry: null, // { key, bet }: a spin request that never got an answer; the next press sends it again (the bet locked)
+    retry: null, // { key, bet, buy }: a spin request that never got an answer; the next press sends it again (the bet locked)
     ended: false, // the game session ended (server mode): nothing more is drawn or sent
   };
   let runs = 0; // Auto runs started (the next run's token)
@@ -100,6 +109,17 @@ export function createRounds({
   const canChangeBet = () => idle() && !!st.rules && !st.retry;
   /** A spin may start now (from Spin, Auto or a key): nothing playing or pending, and the balance shown covers the bet. */
   const spinAllowed = () => !st.ended && canSpin({ playing: playing(), balance: st.shown, bet: st.bet, busy: st.busy });
+  /** What a buy of `tier` costs at the bet now, in cents (null when the rules have no price for it). */
+  const buyCost = (tier) => {
+    const price = st.rules?.buyFeature?.price?.[tier - 1];
+    return Number.isInteger(price) ? st.bet * price : null;
+  };
+  /** A buy may start now: a spin could, Auto is off, Buy Feature is on, and the balance shown covers its cost. */
+  const buyAllowed = (tier) => {
+    const cost = buyCost(tier);
+    return !st.ended && !st.auto && st.rules?.buyFeature?.enabled === true && cost != null
+      && canSpin({ playing: playing(), balance: st.shown, bet: cost, busy: st.busy });
+  };
   const draw = () => { if (!st.ended) view.draw(); };
   /** Sets the line over the scene ({ text, kind } or null) and an optional note under it. */
   function line(main, note = null) {
@@ -194,7 +214,7 @@ export function createRounds({
     st.balance = r.balance;
     st.shown = r.balance;
     const result = resultLine(spin, spin.bet);
-    st.win = isWin(result) ? coins(spin.payout) : coins(0);
+    st.win = isPaid(result) ? coins(spin.payout) : coins(0);
     line(result, st.note); // Stop pressed during this round: its note stays under the result
     if (isWin(result)) view.jingle();
     st.busy = true; // no spin starts (nor Auto's next) until seen() has settled
@@ -234,7 +254,7 @@ export function createRounds({
     st.balance = balance;
     st.shown = balance;
     const result = resultLine(sp, sp.bet);
-    st.win = isWin(result) ? coins(sp.payout) : coins(0);
+    st.win = isPaid(result) ? coins(sp.payout) : coins(0);
     line(result);
     hub?.balanceChanged();
     if (run != null && run === st.auto?.run) continueAuto({ spin: sp, error: false, run });
@@ -285,7 +305,7 @@ export function createRounds({
   }
 
   /** bad_spin: the bets offered changed under the page. Fetch them again and ask for a new pick. */
-  async function betsChanged() {
+  async function betsChanged(text = S.betsChanged) {
     st.busy = true;
     draw();
     try {
@@ -301,13 +321,14 @@ export function createRounds({
       if (e?.code === 'no_session') return endSession();
     }
     st.busy = false;
-    failSpin(S.betsChanged);
+    failSpin(text);
   }
 
-  async function spin() {
+  /** A spin (buy null) or a buy of that tier: the same round, request and flow. */
+  async function play(buy) {
     if (st.ended) return false;
     if (st.loadFailed) return void load();
-    if (!spinAllowed()) return false;
+    if (buy == null ? !spinAllowed() : !buyAllowed(buy)) return false;
     const run = st.auto?.run ?? null;
     st.busy = true;
     line(null);
@@ -315,7 +336,7 @@ export function createRounds({
     if (st.rulesChanged) { // saved mid-round (Auto goes straight on): the bet may need to snap before it is sent
       st.busy = false;
       await syncRules();
-      if (!spinAllowed()) {
+      if (buy == null ? !spinAllowed() : !buyAllowed(buy)) {
         if (st.auto) stopAuto('balance'); // the snapped bet is more than the balance
         draw();
         return false;
@@ -324,7 +345,10 @@ export function createRounds({
     }
     // An unanswered spin is sent again as it was, key and bet (the bet buttons are off meanwhile; this also covers a
     // bet the rules snapped since).
-    if (st.retry) st.bet = st.retry.bet;
+    if (st.retry) {
+      st.bet = st.retry.bet;
+      buy = st.retry.buy;
+    }
     const bet = st.bet;
     const key = st.retry?.key ?? newKey();
     st.retry = null;
@@ -332,14 +356,15 @@ export function createRounds({
     const timer = setTimeout(() => { waited = true; line(waitingLine()); }, waits.spin);
     let r;
     try {
-      r = await backend.spin({ key, bet });
+      r = await backend.spin(buy == null ? { key, bet } : { key, bet, buy });
     } catch (e) {
       clearTimeout(timer);
       st.busy = false;
       if (e?.code === 'no_session') return endSession(), false;
       // never answered (or the server failed): the server may have made the spin, so the next press asks for it again
-      if (e?.code === 'network' || e?.status >= 500) st.retry = { key, bet };
+      if (e?.code === 'network' || e?.status >= 500) st.retry = { key, bet, buy };
       if (e?.code === 'bad_spin') return betsChanged(), false;
+      if (e?.code === 'buy_off') return betsChanged(S.buyOff), false;
       // refused for balance here (local mode) stops Auto as the server's void does
       if (e?.code === 'insufficient_balance') failSpin(S.notEnough, 'balance');
       else failSpin(S.spinFailed);
@@ -349,6 +374,16 @@ export function createRounds({
     if (waited) line(null);
     if (st.ended) return false;
     return arrive('spin', r, run);
+  }
+
+  const spin = () => play(null);
+  /**
+   * Buy Feature: a Feature Spin of `tier` (1, 2 or 3) for the bet times its price. Refused (false, no request) unless
+   * buyAllowed; a buy waiting to be resent is the only one that can be pressed (it is resent as it was).
+   */
+  async function buy(tier) {
+    if (st.retry && st.retry.buy !== tier) return false;
+    return play(tier);
   }
 
   /** After an Auto round has played and been marked seen: the next spin, a wait while hidden, or a stop with its reason. */
@@ -454,7 +489,7 @@ export function createRounds({
     if (me.last && me.last.status !== 'void') {
       // The idle board with the last result line (and the last round's end, if its events are still held).
       const result = resultLine(me.last, me.last.bet);
-      st.win = isWin(result) ? coins(me.last.payout) : coins(0);
+      st.win = isPaid(result) ? coins(me.last.payout) : coins(0);
       line(result);
       try {
         const { spin: last } = await backend.getSpin(me.last.id);
@@ -466,7 +501,7 @@ export function createRounds({
 
   return {
     st, trace, playing, idle, canChangeBet, steps, line, spinAllowed, endSession,
-    spin, startAuto, stopAuto, visible, skip, setSpeed, stepTo, topUp, watch, load, onDone,
+    spin, buy, startAuto, stopAuto, visible, skip, setSpeed, stepTo, topUp, watch, load, onDone,
     /** Rules saved in another tab: taken up between rounds. */
     rulesChanged() {
       st.rulesChanged = true;

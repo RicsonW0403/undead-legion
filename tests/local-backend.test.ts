@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 // @ts-expect-error plain JS module without types
 import { createLocalBackend, forcedDraw, localRules } from '../src/local-backend.js'
 import { PPM, RULES } from '../server/legion-rules.ts'
-import { QUIET } from './draws.ts'
+import { QUIET, V59 } from './draws.ts'
 
 const KEY = 'undead-legion-local-v2'
 const RULES_KEY = 'undead-legion-test-rules-v2'
@@ -189,4 +189,38 @@ it('localRules returns a copy of valid saved rules, else a copy of the sheet', (
   const r = localRules(memStorage())
   r.betSteps.push(1)
   expect(RULES.betSteps).not.toContain(1)
+})
+
+const buyIn = (buy: number, bet = 100) => ({ ...spinIn(bet), buy })
+const buyBackend = (storage = memStorage()) => createLocalBackend({ storage, draw: () => 0, reelDraw: () => 0 })
+
+it('a local buy of tier 1 at bet 100 costs 9,500 cents and plays a tier-1 Feature Spin', async () => {
+  const cost = 100 * RULES.buyFeature.price[0]
+  const r = await buyBackend().spin(buyIn(1))
+  expect(r.spin).toMatchObject({ bet: 100, buy: 1, cost, opening: { kind: 'feature', tier: 1 }, status: 'settled' })
+  expect(r.balance).toBe(START - cost + r.spin.payout)
+  expect((await buyBackend().spin(spinIn(100))).spin).toMatchObject({ buy: null, cost: 100 })
+})
+
+it('a buy the balance cannot cover is refused with nothing charged; buy_off and a bad tier are refused too', async () => {
+  const cost = 100 * RULES.buyFeature.price[0]
+  const storage = memStorage({ [KEY]: save({ balance: cost - 1 }) })
+  const b = buyBackend(storage)
+  await expect(b.spin(buyIn(1))).rejects.toMatchObject({ code: 'insufficient_balance' })
+  expect(await b.me()).toMatchObject({ balance: cost - 1, last: null })
+  const off = createLocalBackend({ storage: memStorage(), rules: { ...RULES, buyFeature: { ...RULES.buyFeature, enabled: false } }, draw: () => 0, reelDraw: () => 0 })
+  await expect(off.spin(buyIn(1))).rejects.toMatchObject({ code: 'buy_off' })
+  await expect(buyBackend().spin(buyIn(4))).rejects.toMatchObject({ code: 'bad_spin' })
+  expect((await off.me()).balance).toBe(START)
+})
+
+it('a V5.9 save (undead-legion-local-v1) and V5.9 test rules are ignored: a fresh 1,000,000-coin V6.1 game', async () => {
+  const storage = memStorage({
+    'undead-legion-local-v1': save({ balance: 5 }),
+    'undead-legion-test-rules-v1': JSON.stringify(V59),
+  })
+  const me = await createLocalBackend({ storage }).me()
+  expect(me).toMatchObject({ balance: START, last: null })
+  expect(me.rules).toEqual(RULES)
+  expect(localRules(storage)).toEqual(RULES)
 })

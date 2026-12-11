@@ -9,6 +9,17 @@ const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: tru
 const deepFreeze = <T>(o: T): T => { if (o && typeof o === 'object') { Object.values(o).forEach(deepFreeze); Object.freeze(o) } return o }
 const sold = (id: number, hp = 100): SoldierView => ({ id, type: 0, level: 1, hp, atk: 10, hpMult: 100, atkMult: 100 })
 
+describe('resultLine against the cost', () => {
+  it('payout 4,000 on a 9,500 cost is "Won back 40" (info, no win); ≥ cost is a win', () => {
+    const buy = { bet: 100, cost: 9_500, refunded: false, total: 1 }
+    expect(resultLine({ ...buy, payout: 4_000 })).toEqual({ text: 'Won back 40', kind: 'info' })
+    expect(resultLine({ ...buy, payout: 9_500 })).toEqual({ text: 'You won 95!', kind: 'win' })
+    expect(resultLine({ ...buy, payout: 0 }).kind).toBe('loss')
+    expect(resultLine({ ...buy, payout: 10_000, total: 1_000_000 }).kind).toBe('big')
+    expect(resultLine({ ...buy, payout: 9_499 }).kind).toBe('info')
+  })
+})
+
 describe('stateAt', () => {
   it('ends at the engine total for seeds 1-300, and is initial for no events', () => {
     for (let seed = 1; seed <= 300; seed++) {
@@ -174,7 +185,8 @@ describe('balance and result line', () => {
     expect(shownBalance(10_000, { payout: 43 }, true)).toBe(10_000)
   })
   it('words the result', () => {
-    expect(resultLine({ payout: 43, total: 4_300, refunded: false }, 100)).toEqual({ text: 'You won 0.43!', kind: 'win' })
+    expect(resultLine({ payout: 43, total: 4_300, refunded: false }, 100)).toEqual({ text: 'Won back 0.43', kind: 'info' })
+    expect(resultLine({ payout: 143, total: 14_300, refunded: false }, 100)).toEqual({ text: 'You won 1.43!', kind: 'win' })
     expect(resultLine({ payout: 12_000, total: 1_200_000, refunded: false }, 100)).toEqual({ text: 'BIG WIN 120!', kind: 'big' })
     expect(resultLine({ payout: 250, total: 25_000, refunded: false }, 100).text).toBe('You won 2.50!')
     expect(resultLine({ payout: 100_000, total: 1_000_000, refunded: false }, 1000).text).toBe('BIG WIN 1,000!')

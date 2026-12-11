@@ -107,7 +107,9 @@ await group('forced win', `force=${WIN}&speed=2`, async ({ page }) => {
   check('Spin is disabled and Skip shown on every frame of the playback', samples.every((x) => x.spin && x.skip));
   check('after the end: balance start − bet + win, WIN the payout', await balanceText(page) === coins(START - BET + payout) && await winText(page) === coins(payout),
     `${await balanceText(page)} / ${await winText(page)}, payout ${payout}`);
-  check('the result line and the jingle', h.line === S.won(coins(payout)) && h.sounds.includes('jingle') && h.sounds.includes('hit'), `${h.line} ${h.sounds}`);
+  // A payout under the bet is "Won back" (no jingle): the result line is judged against the cost.
+  const wins = payout >= BET;
+  check('the result line and the jingle', h.line === (wins ? S.won(coins(payout)) : S.wonBack(coins(payout))) && h.sounds.includes('jingle') === wins && h.sounds.includes('hit'), `${h.line} ${h.sounds}`);
   const sv = await save(page);
   check('Space and Enter during playback started no spin; seen after the end', sv.spins.length === 1 && sv.spins[0].seenAt != null, `${sv.spins.length} spins`);
   check('Spin enabled again, Skip hidden', !(await disabled(page, '#spin-btn')) && await page.$eval('#skip-btn', (el) => el.classList.contains('off')));
@@ -143,7 +145,7 @@ await group('reload', `force=${WIN}&speed=1`, async ({ page }) => {
   await page.waitForTimeout(300);
   const after = await hook(page);
   check('reload after the end: no replay, no banner', after.spin === null && !after.playing && after.line !== S.replaying, `${after.line}`);
-  check('reload after the end: the balance and the last result line', await balanceText(page) === coins(START - BET + payout) && after.line === S.won(coins(payout))
+  check('reload after the end: the balance and the last result line', await balanceText(page) === coins(START - BET + payout) && after.line === (payout >= BET ? S.won(coins(payout)) : S.wonBack(coins(payout)))
     && await winText(page) === coins(payout), `${await balanceText(page)} ${after.line}`);
   check('reload after the end: still one spin', (await save(page)).spins.length === 1);
 }, LANDSCAPE);

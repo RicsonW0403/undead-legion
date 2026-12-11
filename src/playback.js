@@ -98,10 +98,15 @@ export function shownBalance(balanceAfter, spin, finished) {
   return finished ? balanceAfter : balanceAfter - spin.payout;
 }
 
-/** The line shown when the round ends. `bet` is accepted for symmetry; the payout is already in cents. */
-export function resultLine(spin, bet) { // eslint-disable-line no-unused-vars
+/**
+ * The line shown when the round ends, judged against what the round cost (a spin's bet, a buy's price): a refund; a
+ * big win (≥ 100× the bet); a win (payout ≥ cost); "Won back" (less than the cost, no jingle); no win. `bet` is the
+ * fallback for a spin that carries no cost.
+ */
+export function resultLine(spin, bet) {
   if (spin.refunded) return { text: S.refunded, kind: 'refund' };
   if (spin.total >= BIG_WIN) return { text: S.bigWin(coins(spin.payout)), kind: 'big' };
-  if (spin.payout > 0) return { text: S.won(coins(spin.payout)), kind: 'win' };
+  if (spin.payout > 0 && spin.payout >= (spin.cost ?? spin.bet ?? bet)) return { text: S.won(coins(spin.payout)), kind: 'win' };
+  if (spin.payout > 0) return { text: S.wonBack(coins(spin.payout)), kind: 'info' };
   return { text: S.lost, kind: 'loss' };
 }

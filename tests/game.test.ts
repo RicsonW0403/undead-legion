@@ -5,7 +5,7 @@ import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRo
 // @ts-expect-error plain JS module without types
 import { forcedDraw } from '../src/local-backend.js'
 import { playRound } from '../server/engine.ts'
-import { seededDraw } from '../server/legion-rules.ts'
+import { RULES, seededDraw } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 
@@ -122,6 +122,22 @@ describe('autoNext', () => {
   })
 })
 
+describe('paytableRows V6.1', () => {
+  const p = paytableRows(RULES)
+  it('shows the streak ×1.10 … ×2.00, the boost table by tier and the buy prices', () => {
+    expect(p.streak).toEqual(['×1.00', '×1.00', '×1.10', '×1.25', '×1.50', '×2.00'])
+    expect(p.featureBoosts.values).toEqual(['×2', '×4', '×6', '×8', '×10', '×12'])
+    expect(p.featureBoosts.tiers).toHaveLength(3)
+    for (const row of p.featureBoosts.tiers) expect(row).toHaveLength(p.featureBoosts.values.length)
+    RULES.featureSoldiers.multWeights.forEach((row, t) => row.forEach((w, i) => {
+      expect(p.featureBoosts.tiers[t][i]).toBe(w === 0 ? '—' : percent(w))
+    }))
+    expect(p.chests.feature).toMatchObject({ normal: percent(RULES.chests.featurePpm.normal), feature: percent(RULES.chests.featurePpm.feature) })
+    expect(p.buy).toEqual({ enabled: true, prices: RULES.buyFeature.price })
+    expect(paytableRows({ ...RULES, buyFeature: undefined }).buy).toBeNull()
+  })
+})
+
 describe('paytableRows', () => {
   const p = paytableRows(V59)
   it('has 3 soldier rows with HP, attack by level and opening odds', () => {
@@ -148,7 +164,7 @@ describe('paytableRows', () => {
     expect(p.chests.heal.values[0]).toEqual({ value: 50, chance: '50.00%' })
     expect(p.chests.gold.chance).toBe('20.00%')
     expect(p.chests.gold.values.at(-1)).toEqual({ value: 20, chance: '0.75%' })
-    expect(p.chests.feature.chance).toBe('0.29%')
+    expect(p.chests.feature.normal).toBe('0.29%')
     expect(p.chests.feature.tiers).toEqual(['50.00%', '35.00%', '15.00%'])
   })
   it('has the crit chance, the protected kills and the cap', () => {
