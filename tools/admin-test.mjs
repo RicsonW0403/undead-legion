@@ -23,7 +23,9 @@ const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
 const errors = [];
 const game = await ctx.newPage();
 game.on('pageerror', (e) => errors.push(e.message));
-await game.goto(`${base}/`, { waitUntil: 'networkidle' });
+// The one spin opens on a soldier at 1×, so the round is still playing while a rule change is saved (a round that
+// wins nothing ends as its reels stop).
+await game.goto(`${base}/?force=opening:0&speed=1`, { waitUntil: 'networkidle' });
 const idle = (page) => page.waitForFunction(() => window.__legion && window.__legion.balanceShown != null && !window.__legion.busy && !window.__legion.playing);
 await idle(game);
 const admin = await ctx.newPage();
