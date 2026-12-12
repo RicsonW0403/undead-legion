@@ -55,7 +55,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .line-note { font-size: 12px; font-weight: 700; color: var(--ember); }
 .line.win .line-text { color: var(--gold); }
 .line.big .line-text { color: var(--gold); text-shadow: 0 0 10px rgba(255, 208, 74, .6); }
-.line.loss .line-text, .line.refund .line-text, .line.info .line-text { color: var(--muted); }
+.line.refund .line-text, .line.info .line-text { color: var(--muted); }
 .line.bad { border-color: rgba(255, 120, 120, .5); }
 .line.bad .line-text { color: #ff9b9b; }
 

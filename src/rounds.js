@@ -54,9 +54,9 @@ export const SPEED_KEY = 'undead-legion-speed-v1';
 export const BET_KEY = 'undead-legion-bet-v1';
 /** How long a seen() or a spin request may take, in ms, before the line says "Waiting for the wallet…". */
 export const WAIT_MS = { seen: 2000, spin: 3000 };
-const isWin = (line) => line.kind === 'win' || line.kind === 'big';
+const isWin = (line) => line?.kind === 'win' || line?.kind === 'big';
 /** The result pays something (WIN shows the payout): a win, or less than the cost won back. Only a win has a jingle. */
-const isPaid = (line) => isWin(line) || line.kind === 'info';
+const isPaid = (line) => isWin(line) || line?.kind === 'info';
 /** A line saying something went wrong (red). */
 export const errorLine = (text) => ({ text, kind: 'bad' });
 const waitingLine = () => ({ text: S.waitingWallet, kind: 'info' });

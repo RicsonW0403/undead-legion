@@ -11,12 +11,18 @@ const ENTER_FEATURE_MS = [2000, 2600, 3200];
 export const SPEEDS = [1, 2, 4];
 export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or a name like 'toString') still gets a beat
 
-/** A beat's length at 1×. Own keys only, so an inherited name such as 'toString' can't give NaN. */
+/**
+ * A beat's length at 1×. Own keys only, so an inherited name such as 'toString' can't give NaN. A round that wins
+ * nothing ends at once (its end beat lasts 0 ms, with no banner): the next spin follows straight on.
+ */
 export function beatMs(ev) {
   const e = ev?.e;
+  if (e === 'end' && noWinEnd(ev)) return 0;
   if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
   return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
 }
+/** The end of a round that won nothing (and wasn't capped): no end banner, no hold. */
+export const noWinEnd = (ev) => ev?.e === 'end' && ev.total === 0 && !ev.capped;
 /** Pay units: a round that wins ≥ 100× the bet is a big win (its own line, and it stops Auto: design decision 13). */
 export const BIG_WIN = 100 * PAY_UNIT;
 /** A summon boost of ×10 or more (in hundredths): the purple-gold reveal and the big boost sound. */
@@ -106,7 +112,8 @@ export function shownBalance(balanceAfter, spin, finished) {
 /**
  * The line shown when the round ends, judged against what the round cost (a spin's bet, a buy's price): a refund; a
  * big win (payout ≥ cost and total ≥ 100× the bet); a win (payout ≥ cost); "Won back" (something, but less than the
- * cost: no jingle, however big the total); no win. A buy that pays less than its price is never celebrated.
+ * cost: no jingle, however big the total); null for no win (no line: the next spin just follows). A buy that pays
+ * less than its price is never celebrated.
  */
 export function resultLine(spin) {
   if (spin.refunded) return { text: S.refunded, kind: 'refund' };
@@ -114,5 +121,5 @@ export function resultLine(spin) {
   if (covered && spin.total >= BIG_WIN) return { text: S.bigWin(coins(spin.payout)), kind: 'big' };
   if (covered) return { text: S.won(coins(spin.payout)), kind: 'win' };
   if (spin.payout > 0) return { text: S.wonBack(coins(spin.payout)), kind: 'info' };
-  return { text: S.lost, kind: 'loss' };
+  return null;
 }

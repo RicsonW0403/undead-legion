@@ -15,7 +15,7 @@ describe('resultLine against the cost', () => {
     const buy = { bet: 100, cost: 9_500, refunded: false, total: 1 }
     expect(resultLine({ ...buy, payout: 4_000 })).toEqual({ text: 'Won back 40', kind: 'info' })
     expect(resultLine({ ...buy, payout: 9_500 })).toEqual({ text: 'You won 95!', kind: 'win' })
-    expect(resultLine({ ...buy, payout: 0 }).kind).toBe('loss')
+    expect(resultLine({ ...buy, payout: 0 })).toBeNull()
     expect(resultLine({ ...buy, payout: 10_000, total: 1_000_000 }).kind).toBe('big')
     expect(resultLine({ ...buy, payout: 9_499 }).kind).toBe('info')
   })
@@ -156,7 +156,7 @@ describe('timeline', () => {
     expect(t).toHaveLength(ev.length)
     t.forEach((b: { i: number; at: number; ms: number }, k: number) => {
       expect(b.i).toBe(k)
-      expect(b.ms).toBe(BEAT_MS[ev[k].e as keyof typeof BEAT_MS] / 2)
+      expect(b.ms).toBe(beatMs(ev[k]) / 2)
       if (k > 0) expect(b.at).toBeGreaterThanOrEqual(t[k - 1].at)
     })
     expect(timeline([], 1)).toEqual([])
@@ -168,6 +168,12 @@ describe('timeline', () => {
     expect(beatMs({ e: 'toString' })).toBe(400)
     expect(beatMs({ e: 'hit' })).toBe(BEAT_MS.hit)
     expect(beatMs(undefined)).toBe(400)
+  })
+  it('ends a round that won nothing at once (a 0 ms end beat); a paying or capped end still holds', () => {
+    expect(beatMs({ e: 'end', total: 0, capped: false })).toBe(0)
+    expect(timeline([{ e: 'reels' }, { e: 'end', total: 0 }], 1).map((b: { ms: number }) => b.ms)).toEqual([BEAT_MS.reels, 0])
+    expect(beatMs({ e: 'end', total: 4_300, capped: false })).toBe(BEAT_MS.end)
+    expect(beatMs({ e: 'end', total: 0, capped: true })).toBe(BEAT_MS.end)
   })
   it('is fast for a 2,000-kill script', () => {
     const ev: RoundEvent[] = [{ e: 'summon', world: 'normal', soldier: sold(1), queued: false }]
@@ -198,7 +204,7 @@ describe('balance and result line', () => {
     expect(resultLine({ bet: BET, payout: 12_000, total: 1_200_000, refunded: false })).toEqual({ text: 'BIG WIN 120!', kind: 'big' })
     expect(resultLine({ bet: BET, payout: 250, total: 25_000, refunded: false }).text).toBe('You won 2.50!')
     expect(resultLine({ bet: BET, payout: 100_000, total: 1_000_000, refunded: false }).text).toBe('BIG WIN 1,000!')
-    expect(resultLine({ bet: BET, payout: 0, total: 0, refunded: false })).toEqual({ text: 'The legion fell. No win.', kind: 'loss' })
+    expect(resultLine({ bet: BET, payout: 0, total: 0, refunded: false })).toBeNull()
     expect(resultLine({ bet: BET, payout: 100, total: 0, refunded: true, events: [] }))
       .toEqual({ text: "This round couldn't be played. Your bet was returned.", kind: 'refund' })
   })

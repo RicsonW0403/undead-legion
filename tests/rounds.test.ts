@@ -12,6 +12,23 @@ import { PAY_UNIT, RULES } from '../server/legion-rules.ts'
 import { deferred, fakeBackend, fakeGame, flush, played } from './fake-game.ts'
 
 describe('Auto runs', () => {
+  it('a round that won nothing shows no result line, and Auto spins again straight after its seen()', async () => {
+    const b = fakeBackend({ balance: 100_000 })
+    const nothing = played(7, { total: 0, normal: 0, kills: 0, payout: 0, opening: null, events: [{ e: 'reels' }, { e: 'end', total: 0 }] })
+    b.next.push({ spin: nothing, balance: 99_900 })
+    const g = fakeGame(b)
+    await g.game.load()
+    g.game.startAuto(10)
+    await flush()
+    g.player.finish()
+    await flush()
+    await flush()
+    expect(g.lines.filter(Boolean)).toEqual([])
+    expect(b.calls.seen).toEqual([7])
+    expect(b.calls.spin).toHaveLength(2)
+    expect(g.st.auto).toMatchObject({ left: 9 })
+  })
+
   it('Stop during a round\'s slow seen(): nothing restarts until it settles, and the stopped run never goes on', async () => {
     const b = fakeBackend({ balance: 100_000 })
     const first = deferred()
@@ -262,7 +279,6 @@ describe('spins that wait on the wallet', () => {
     const g = fakeGame(b)
     await g.game.load()
     expect(g.lines).toContain(S.waitingWallet)
-    expect(g.lines).not.toContain(S.lost)
     expect(g.player.playing).toBe(true)
     expect(g.st.round.kind).toBe('replay')
     g.player.finish()
@@ -274,7 +290,7 @@ describe('spins that wait on the wallet', () => {
     const b = fakeBackend({ balance: 10_000, last: played(7, { status: 'void', events: undefined, total: 0, payout: 0, opening: null }) })
     const g = fakeGame(b)
     await g.game.load()
-    expect(g.lines).not.toContain(S.lost)
+    expect(g.lines.filter(Boolean)).toEqual([])
     expect(g.st.win).toBe(S.placeholder)
   })
 })

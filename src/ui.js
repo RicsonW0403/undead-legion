@@ -159,7 +159,7 @@ export function closeAutoMenu() {
 }
 export const autoMenuOpen = () => !$('#auto-menu').hidden;
 
-/** The line over the scene: { text, kind } (kind: 'win' | 'big' | 'loss' | 'refund' | 'info' | 'bad'), and a note under it; null clears. */
+/** The line over the scene: { text, kind } (kind: 'win' | 'big' | 'refund' | 'info' | 'bad'), and a note under it; null clears. */
 export function showLine(line, note = null) {
   const el = $('#line');
   el.hidden = !line && !note;

@@ -107,6 +107,18 @@ describe('createPlayer', () => {
     expect(last.t).toBe(1)
   })
 
+  it('a round that won nothing is done as soon as its reels stop: its end beat takes no time', () => {
+    const ev = [{ e: 'reels', cells: [] }, { e: 'end', total: 0, normal: 0, feature: 0, capped: false, spent: 10_000 }]
+    const r = rig()
+    r.player.play(ev, 1)
+    r.frame(BEAT_MS.reels - 1)
+    expect(r.done).toHaveLength(0)
+    r.frame(1)
+    expect(r.done).toHaveLength(1)
+    expect(r.events.map(([i]) => i)).toEqual([0, 1])
+    expect(r.renders.at(-1)).toMatchObject({ beat: ev[1], t: 1 })
+  })
+
   it('a late frame fires every beat it passed over, in order', () => {
     const ev = fight(1)
     const r = rig()
