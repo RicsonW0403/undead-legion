@@ -48,8 +48,9 @@
   Claude-Session: https://claude.ai/code/session_01JC6A2yEGDDX67bU3SutWNn
   ```
 - **Every task ends green:** `npx vitest run` and `npx tsc --noEmit`.
-  - From Task 4 on, also `node tools/legion-test.mjs`, and every other browser tool the task touches.
   - Tasks 1–3 change events the page doesn't know yet, so they run no browser tool.
+  - Tasks 4 and 5 run `node tools/legion-test.mjs`. Only checks of rounds that enter Feature Spin may fail there (the scene learns the V7.2 events in Task 6); the report lists each such failure by name, and every other check passes.
+  - From Task 6 on, `legion-test` passes in full, along with every other browser tool the task touches.
   - The last task runs them all: `legion-test`, `e2e-test` (after `npm run build`), `admin-test` and `perf-check`.
 - **Not touched:** game-hub, and the deployed site (no push).
 
@@ -204,6 +205,7 @@ it('RoundResult.features, revivals and horns count what the events show', () => 
   - **Draw order:** `horn` → `bossCrit` → (`treasure` on a kill); and on a fall, `revive` before the takeover.
   - **Leaving Feature Spin** keeps V6.1's pop: the paused normal world resumes.
   - **`MAX_EXCHANGES`** counts Boss fight turns too.
+  - **Reading (n) is provisional:** put the "purple chest only before the quota" test in one place, a named constant or function with a comment citing reading (n), so the reference JS can flip it with a one-line change.
 
 - [ ] **Step 4: Run the tests to make sure they pass.** Run `npx vitest run` and `npx tsc --noEmit`. Expected: PASS.
 
@@ -253,7 +255,7 @@ it('RoundResult.features, revivals and horns count what the events show', () => 
   - a table of measured vs PDF figures, each with its distance in se;
   - the reading (n) calibration note.
 
-  A miss beyond 2 se, beyond ±1 clear-rate point, or a buy RTP above 95% is reported as BLOCKED with the figures. The spec expects tier 1 and tier 3 means up to 0.1 RTP points under the PDF; report that as expected, not as a miss. Commit ("RTP measured for V7.2").
+  A miss beyond 2 se, beyond ±1 clear-rate point, or a buy RTP above 95% is reported as BLOCKED with the figures and the commit of the report; nothing is tuned. Commit ("RTP measured for V7.2").
 
 ---
 
@@ -302,7 +304,7 @@ it('RoundResult.features, revivals and horns count what the events show', () => 
   - **Rename all lookups.** The scene's `monsterName` uses `ASSETS.monsters` for both worlds.
   - **Update the README's** soldier and monster names.
 
-- [ ] **Step 4: Run the tests to make sure they pass, and look.** Run `npx vitest run`, `npx tsc --noEmit` and `source tools/env.sh && node tools/legion-test.mjs`. Expected: all pass. Open `shots/game-line-390x844.png` and `shots/game-line-844x390.png` and check that the new soldiers and monsters read clearly.
+- [ ] **Step 4: Run the tests to make sure they pass, and look.** Run `npx vitest run`, `npx tsc --noEmit` and `source tools/env.sh && node tools/legion-test.mjs`. Expected: all pass, except the Feature Spin checks the Global Constraints allow to fail until Task 6 (the report lists them). Open `shots/game-line-390x844.png` and `shots/game-line-844x390.png` and check that the new soldiers and monsters read clearly.
 
 - [ ] **Step 5: Commit** ("Names from the V7.2 doc: Infantry, Heavy Armour, Knight; the undead monster roster; the purple skull crystal; Undead Lord and coffin art").
 
@@ -340,7 +342,7 @@ it('every new event has its beat length', () => {})
 
 - [ ] **Step 3: Implement.** Also add the four shapes to `force-round.mjs`, and run `node tools/force-round.mjs boss` to check that it prints a `?force=` string that replays.
 
-- [ ] **Step 4: Run the tests to make sure they pass.** Run `npx vitest run`, `npx tsc --noEmit` and `node tools/legion-test.mjs`. Expected: PASS.
+- [ ] **Step 4: Run the tests to make sure they pass.** Run `npx vitest run`, `npx tsc --noEmit` and `node tools/legion-test.mjs`. Expected: PASS (`legion-test` as the Global Constraints allow until Task 6).
 
 - [ ] **Step 5: Commit** ("Playback: coffins, the Boss fight, Revival and the War Horn in the scene state; V6.1 scripts still fold").
 
@@ -405,7 +407,8 @@ it('every new event has its beat length', () => {})
   /** Pure pacing for the Boss fight; never changes a result. `now()` ms; `hidden()` true while the page is hidden. */
   export function createBattle({ now, hidden }) → {
     begin(kind /* 'spin' | 'replay' | 'watch' */, autoRunning /* boolean */),  // 'watch' or autoRunning → Auto Battle
-    holdBefore(ev) → boolean,   // true for a bossHit while undecided (opens the choice) or in Manual Battle (waits for a Strike)
+    holdBefore(ev) → boolean,   // a boss event resets the choice for this fight: true (opens the choice) unless the round is Auto Battle from the start;
+                                // a bossHit: true in Manual Battle (waits for a Strike); anything else: false
     choose(mode /* 'auto' | 'manual' */) → boolean,   // true = release the player now (auto); manual keeps it held for the first Strike
     strike() → boolean,         // true when a pending Strike is released
     tick() → boolean,           // advances its clock by the visible time since the last tick; true when a deadline passed (the choice → Auto Battle; a Strike → released)
@@ -423,15 +426,16 @@ it('every new event has its beat length', () => {})
 
 ```ts
 // tests/battle.test.ts (a fake now and hidden)
-it('a spin round holds before its first bossHit with the choice open for 15 s', () => {})
+it('a spin round holds before the boss event (the Lord not yet shown) with the choice open for 15 s', () => {})
 it('choosing Manual Battle holds every bossHit until strike(), or 8 s', () => {})
-it('choosing Auto Battle releases and never holds again in that round', () => {})
+it('choosing Auto Battle releases and holds no bossHit for the rest of that fight', () => {})
+it('a second Boss fight in the same round (a later Feature Spin) asks again', () => {})
 it('15 s with no choice is Auto Battle', () => {})
 it('a watch round, or one started by Auto, is Auto Battle from the start: no hold', () => {})
 it('a replay round (reload) asks again', () => {})
 it('time while hidden does not count: 10 s hidden then 5 s shown leaves 10 s of the choice', () => {})
 it('end() clears the choice and any pending Strike; a late tick returns false', () => {})
-it('never holds anything but bossHit', () => {})
+it('never holds anything but boss and bossHit', () => {})
 // tests/player.test.ts
 it('holds before a beat holdBefore names: no onEvent, renders t = 0, a late frame does not pass it; release() starts it at now', () => {})
 it('skip() while held finishes the round and calls onDone once', () => {})
@@ -456,7 +460,7 @@ it('an Auto run passes autoRunning true; watch passes kind watch; the reload rep
   - **Speed:** never shortens a hold.
 
 - [ ] **Step 4: Browser check.** Add a "Manual Battle" group to `tools/legion-test.mjs` with the boss force string at `&speed=4`. It checks that:
-  1. the dialog shows with its note at the first `bossHit`;
+  1. the dialog shows with its note before the Undead Lord appears (the hook's beat is the `boss` event, held);
   2. Manual Battle makes Spin read "Strike ⚔", disables Auto and Buy, and holds the round;
   3. Space releases one strike;
   4. Skip ends the round, closes everything and leaves Spin enabled;

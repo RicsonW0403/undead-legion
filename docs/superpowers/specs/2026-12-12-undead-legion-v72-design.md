@@ -35,23 +35,23 @@ The change list names a reference engine (`Undead_Legion_V7.2_程序代码.js`) 
 
 The PDF leaves some order-of-play questions open. A standalone calibration simulator (V7.2 Feature Spin only, 20M bought rounds per tier over 4 seeds) decided them against the PDF's own figures. Its baseline reading matches the PDF's medians (34 / 100 / 192), top-1% thresholds (690 / 1,683 / 3,459) and tier-3 cap rate (0.19%) exactly.
 
-- **(n) A purple chest rolls only on Conquest kills before the quota is reached.** The kill that reaches the quota still pays, heals and rolls gold, but rolls no purple chest: the Boss fight starts.
+- **(n) A purple chest rolls only on Conquest kills before the quota is reached (provisional).** The kill that reaches the quota still pays, heals and rolls gold, but rolls no purple chest: the Boss fight starts. Measured with this spec's other readings, (r) included:
 
-  | Reading | Tier 1 | Tier 2 | Tier 3 | Clear rate |
-  |---|---|---|---|---|
-  | PDF | 90.0× | 235.0× | 484.5× | 17.8 / 19.1 / 19.4% |
-  | **(n)** | **89.92 ± 0.03** | **234.95 ± 0.07** | **484.10 ± 0.15** | **17.79 / 19.10 / 19.41** |
-  | purple on the quota kill too | 90.07 ± 0.03 | 235.50 ± 0.07 | 484.98 ± 0.15 | 17.84 / 19.17 / 19.48 |
-  | no chest at all on the quota kill | 88.09 | 231.44 | 478.95 | 17.43 / 18.80 / 19.25 |
+  | Reading | Tier 1 | Tier 2 | Tier 3 | Clear rate | By count (tier 1: N = 1 / 3, tier 2 and 3: N = 1 / 4) |
+  |---|---|---|---|---|---|
+  | PDF | 90.0× | 235.0× | 484.5× | 17.8 / 19.1 / 19.4% | 17.8 / 17.8 · 19.1 / 18.6 · 19.5 / 19.2 |
+  | **(n)** | **89.92 ± 0.03** | **234.86 ± 0.07** | **484.10 ± 0.15** | **17.80 / 19.09 / 19.41** | 17.80 / 17.88 · 19.00 / 18.73 · 19.58 / 19.20 |
+  | purple on the quota kill too | 90.05 ± 0.03 | 235.48 ± 0.07 | 484.98 ± 0.15 | 17.84 / 19.16 / 19.48 | 17.80 / 17.98 · 19.10 / 18.88 · 19.63 / 19.25 |
+  | no chest at all on the quota kill | 88.09 | 231.44 | 478.95 | 17.43 / 18.80 / 19.25 | — |
 
-  At tier 1 and tier 3, (n) sits about 0.08× / 0.4× below the PDF's rounded figure (under 0.1 RTP points); the second row misses tier 2 by 7 se and every clear rate.
+  Neither of the first two fits every PDF figure: (n) is 0.08 / 0.14 / 0.40× under the means, the other 0.05 / 0.48 / 0.48× over. The PDF's own figures carry a sampling error it doesn't state. (n) is chosen because its clear rates round to the PDF's on all three tiers (the other only on tier 1) and its mean misses are smaller at tiers 2 and 3. **This reading is provisional until the reference JS settles it.** The engine keeps it as one isolated condition so it can be flipped by a one-line change.
 - **(o) Revival is once per soldier, from its summoned HP.** Each Feature Spin soldier (reinforcements and the revived included) that falls gets one 15% roll if it has not been revived before. Revived HP = summoned HP × 50% (Legion Strength included, heals excluded), attack = current attack × 50%. Once per Feature Spin instead: tier 3 478.8×. Revival from the highest HP reached (heals included): tier-3 buy RTP 95.4%, the wrong-reading signature of change list item 12 (≈95.3%).
 - **(p) The War Horn rolls on every Boss fight turn, the first included.** Skipping the first turn: 89.3 / 232.8 / 478.9×.
 - **(q) A wounded monster waits for the next soldier** (as in V6.1). A fresh monster instead lowers tier 3 by 0.22 RTP points, change list item 13's signature (≈0.2).
-- **(r) The attack floor applies before Legion Strength,** as §3.1 orders it: attack = max(100, round(level attack × boost)), then × Legion Strength, rounded. With the shipped tables the floor never binds (the least is 60 × 2 = 120), so no figure can tell this from a floor after Legion Strength (identical to 0.1 se); the literal order is kept. A revived attack has no floor.
+- **(r) The attack floor applies before Legion Strength,** as §3.1 orders it: attack = max(100, round(level attack × boost)), then × Legion Strength, rounded. Before Legion Strength the floor never binds with the shipped tables (the least is 60 × 2 = 120). After it, it would (120 × 0.71 = 85 → 100), but the two orders differ by at most 0.07× (under 1 se) on every tier, so no figure can choose; the literal order is kept. A revived attack has no floor.
 - **(s) A revived soldier's streak starts again from 0.** Not measurable (a difference under 0.1×); it comes back as a new entry at the back of the queue.
 
-Estimated whole-game return, from (n)'s buy means and V6.1's measured entry rates (normal mode is unchanged): normal 66.41% + Feature Spin ≈ 28.48% ≈ 94.89%, against the PDF's 94.81% (66.4 + 28.4) at about 0.15 se for 100M spins.
+Estimated whole-game return, from (n)'s buy means and V6.1's measured entry rates (normal mode is unchanged): normal 66.41% + Feature Spin ≈ 28.47% ≈ 94.88%, against the PDF's 94.81% (66.4 + 28.4) at about 0.15 se for 100M spins.
 
 ## Rules shape (`server/legion-rules.ts`, `schema: 3`)
 
@@ -133,7 +133,7 @@ Changed or new:
 - **Reinforcements:** a purple chest in Conquest shows "Reinforcement!" and the soldier walks to the back of the queue; `horn` shows "📯 War Horn" first; `revive` shows "👻 Revival" and the soldier rises at the back.
 - **Boss fight:** `boss` brings the Undead Lord onto the monster's platform with "Undead Lord" and its HP as numbers ("24,829 / 26,090", never a percentage), over an HP bar. `bossHit` and `bossCounter` lunge like `hit` and `counter`; a crit shows "CRIT ×3".
 - **End of Feature Spin:** `bossFall` shows "Undead Lord falls!" then "Clear Prize 1,101× · Lord's Treasure ×2" and the pay; a failure shows decision 8's banner before `exitFeature` returns to the normal world.
-- **Auto / Manual Battle:** decisions 5–7. The player holds before each `bossHit` while a choice or a Strike is pending; holding never changes the result. No timing bar, perfect-timing hint or charge ring (§3.4).
+- **Auto / Manual Battle:** decisions 5–7. The player holds before the `boss` beat while the choice is open (§3.4: the dialog comes before the Lord appears; each Boss fight asks again, even a second one in the same round), and in Manual Battle before each `bossHit` until a Strike; holding never changes the result. No timing bar, perfect-timing hint or charge ring (§3.4).
 - **Old scripts:** V6.1 scripts (Feature Spin `reels`, no `legion`, no Boss) still play: a Feature Spin with no `legion` shows its soldiers as V6.1 did.
 
 ## Server, storage and modes
@@ -146,4 +146,4 @@ Changed or new:
 
 - `node tools/simulate.mjs 100000000 1` measures total, normal and Feature Spin RTP within 2 se of 94.81 / 66.4 / 28.4, and reports hit rate (22.8%), spins ≥ 10× / ≥ 100× (1.48 / 0.065%), ≥ 1,000× (1 in ≈22,000) and the 5,000× cap (1 in ≈3.6M).
 - `--buy=T` at 10M per tier measures means within 2 se of 90.0 / 235.0 / 484.5 (buy RTP 94.7 / 94.7 / 94.6%, none above 95%), clear rates within ±1 point of 17.8 / 19.1 / 19.4%, by soldier count (tier 1: N = 1 / 3: 17.8 / 17.8; tier 2: N = 1 / 4: 19.1 / 18.6; tier 3: N = 1 / 4: 19.5 / 19.2), and reports below-price share (≈80%), median (34 / 100 / 192) and top-1% threshold (690 / 1,683 / 3,459).
-- Reports go to `docs/rtp/2026-12-12-v7.2.md`. A miss is reported, not tuned; given (n)'s calibration, a tier-1 or tier-3 mean up to 0.1 RTP points under the PDF is expected and is reported as such.
+- Reports go to `docs/rtp/2026-12-12-v7.2.md`. A miss is reported, not tuned.
