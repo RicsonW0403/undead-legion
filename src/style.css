@@ -11,7 +11,6 @@
   --line: rgba(236, 228, 204, .16);
   --shade: rgba(0, 0, 0, .5);
   --top: 48px;
-  --bottom: 60px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
@@ -24,25 +23,15 @@ body {
 button { font-family: inherit; cursor: pointer; color: inherit; }
 [hidden] { display: none !important; }
 
-/* ---------- top bar: ⌂, title, balance, bet −/+, win, Paytable, History, Mute ---------- */
+/* ---------- top bar: ⌂, title, then speed, Paytable, History, Mute ---------- */
 #topbar { min-height: var(--top); display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(0, 0, 0, .45);
   border-bottom: 1px solid var(--line); flex: none; }
-.logo { font-weight: 900; letter-spacing: .1em; color: var(--bone); font-size: 15px; white-space: nowrap; min-width: 0;
-  text-shadow: 0 0 10px rgba(92, 242, 255, .35); }
-.stats { flex: 1; display: flex; justify-content: flex-end; gap: 6px; min-width: 0; }
+.logo { flex: 1; font-weight: 900; letter-spacing: .1em; color: var(--bone); font-size: 15px; white-space: nowrap; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 10px rgba(92, 242, 255, .35); }
 .tools { display: flex; gap: 6px; flex: none; }
 .icon-btn { background: var(--chip); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; width: 34px; height: 34px;
   display: grid; place-items: center; flex-shrink: 0; text-decoration: none; padding: 0; font-size: 15px; }
-.stat { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; line-height: 1.1; background: var(--chip);
-  border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; min-width: 0; flex-shrink: 0; font-variant-numeric: tabular-nums; height: 36px; }
-.stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-.stat b { font-size: 14px; white-space: nowrap; }
-#win b { color: var(--gold); }
-.stat.bet { flex-direction: row; align-items: center; gap: 4px; padding: 2px 3px; }
-.bet-value { display: flex; flex-direction: column; align-items: center; min-width: 30px; }
-.bet-step { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); background: rgba(255, 255, 255, .08);
-  font-size: 18px; font-weight: 900; line-height: 1; padding: 0; display: grid; place-items: center; }
-.bet-step:disabled { opacity: .35; cursor: default; }
+.speed-btn { width: auto; min-width: 42px; padding: 0 8px; font-size: 13px; font-weight: 900; color: var(--bone); }
 
 /* ---------- the scene: one canvas, sized by CSS, drawn at device pixels by scene.js; the line over it ---------- */
 #main { flex: 1; min-height: 0; position: relative; }
@@ -59,10 +48,12 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .line.bad { border-color: rgba(255, 120, 120, .5); }
 .line.bad .line-text { color: #ff9b9b; }
 
-/* BUY: in the top bar, right after the bet −/+ (it stays put, disabled, while a round plays) */
-.buy-btn { flex: none; height: 36px; padding: 0 12px; border-radius: 8px;
-  border: 1px solid rgba(255, 208, 74, .7); background: #2a1a05; color: var(--gold); font-size: 12px; font-weight: 900; letter-spacing: .05em; }
-.buy-btn:disabled { opacity: .45; }
+/* Skip: over the scene's bottom-right corner while a round plays (it keeps no slot in the bars) */
+.skip-btn { position: absolute; right: 10px; bottom: 10px; z-index: 3; height: 40px; min-width: 76px; padding: 0 14px; border-radius: 999px;
+  border: 2px solid var(--bone); background: rgba(12, 9, 20, .8); color: var(--bone); font-weight: 900; font-size: 14px;
+  letter-spacing: .06em; text-transform: uppercase; }
+.skip-btn.off { visibility: hidden; }
+
 .buy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .buy-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 8px;
   background: var(--chip); border-left: 3px solid var(--gold); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -80,19 +71,44 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .blocked-link { display: inline-block; padding: 12px 22px; border-radius: 14px; font-weight: 800; text-decoration: none;
   color: #1a0e04; background: linear-gradient(180deg, #ffb35a, #e8621a); }
 
-/* ---------- bottom bar: speed, Auto, Spin, Skip ---------- */
-#controls { height: var(--bottom); flex: none; display: flex; gap: 8px; align-items: center; justify-content: center;
-  padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .45); border-top: 1px solid var(--line); }
-#controls button { height: 44px; border-radius: 10px; font-weight: 900; letter-spacing: .06em; font-size: 16px; text-transform: uppercase;
-  white-space: nowrap; min-width: 0; }
-.spin-btn { flex: 1 1 0; max-width: 240px; border: 0; color: #1a0e04; background: linear-gradient(180deg, #ffb35a, #e8621a);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .4), inset 0 -3px 0 rgba(90, 30, 0, .35), 0 3px 0 var(--shade); }
-.auto-wrap { position: relative; flex: 0 0 auto; min-width: 104px; display: flex; }
-.auto-btn { flex: 1; border: 2px solid var(--line); background: var(--chip); color: var(--bone); padding: 0 10px; }
-.auto-btn.on { border-color: var(--ember); color: var(--ember); }
-#controls .auto-btn.on { font-size: 14px; letter-spacing: .02em; }
+/* ---------- bottom panel (as in the fishing game). Portrait: Balance, Win and the bet −/+ on top; under them Auto,
+   a big Spin with its cost and Buy Feature with its cheapest price. Landscape: all of it on one row. ---------- */
+#controls { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  background: linear-gradient(0deg, rgba(6, 4, 12, .95), rgba(6, 4, 12, .8)); border-top: 1px solid var(--line); }
+.ctl-row { display: flex; gap: 6px; min-width: 0; }
+.ctl-stats { height: 44px; }
+.ctl-acts { height: 56px; }
+.stat { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; background: var(--chip);
+  border: 1px solid var(--line); border-radius: 12px; padding: 2px 8px; min-width: 0; font-variant-numeric: tabular-nums; }
+.ctl-stats .stat { flex: 1 0 auto; } /* never narrower than its number: a long balance takes the room it needs */
+.stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
+.stat b { font-size: 16px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#win b { color: var(--gold); }
+.ctl-stats .stat.bet { flex: 0 0 auto; flex-direction: row; gap: 4px; padding: 3px; }
+.bet-value { display: flex; flex-direction: column; align-items: center; min-width: 44px; }
+.bet-step { flex: none; width: 36px; height: 100%; border-radius: 9px; border: 1px solid var(--line); background: rgba(255, 255, 255, .1);
+  font-size: 22px; font-weight: 900; line-height: 1; padding: 0; display: grid; place-items: center; }
+.bet-step:disabled { opacity: .35; cursor: default; }
+
+.ctl-acts > * { height: 100%; }
+.ctl-acts button { border-radius: 14px; font-weight: 900; white-space: nowrap; min-width: 0; }
+.act { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, .3); }
+.act-name { font-size: 16px; letter-spacing: .04em; text-transform: uppercase; }
+.act-price { font-size: 12px; font-weight: 700; }
+.spin-btn { flex: 1 1 0; color: #1a0e04; border-color: rgba(255, 255, 255, .55); background: linear-gradient(180deg, #ffb35a, #e8621a);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .4), inset 0 -3px 0 rgba(90, 30, 0, .35), 0 4px 16px rgba(255, 130, 30, .25); }
+.spin-btn .act-name { font-size: 22px; letter-spacing: .06em; }
+.spin-btn .act-price { color: #4a2004; }
+.buy-btn { flex: 0 0 31%; color: var(--gold); border-color: rgba(255, 208, 74, .6); background: linear-gradient(180deg, #6a2fb0, #3a1670); }
+.buy-btn .act-name { font-size: 14px; }
+.buy-btn .act-price { color: #ecd6ff; font-size: 11.5px; }
+.auto-wrap { position: relative; flex: 0 0 84px; display: flex; }
+.auto-btn { flex: 1; border: 2px solid var(--line); background: var(--chip); color: var(--bone); padding: 0 8px; font-size: 15px;
+  letter-spacing: .06em; text-transform: uppercase; }
+.auto-btn.on { border-color: var(--ember); color: var(--ember); font-size: 12px; letter-spacing: .02em; white-space: normal; line-height: 1.1; }
 .auto-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; display: grid; grid-template-columns: repeat(2, 1fr);
-  gap: 6px; padding: 6px; border-radius: 12px; background: #15111f; border: 1px solid var(--line); box-shadow: 0 8px 24px var(--shade); width: 132px; }
+  gap: 6px; padding: 6px; border-radius: 12px; background: #15111f; border: 1px solid var(--line); box-shadow: 0 8px 24px var(--shade); width: 132px; height: auto; }
 #controls .auto-menu button { height: 38px; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); font-size: 15px; }
 /* Local mode only: the test triggers under the counts, three tiers in a row and the chest under them. */
 .auto-menu.has-tests { width: 196px; }
@@ -100,54 +116,50 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .menu-head { grid-column: 1 / -1; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--bone); opacity: .7; }
 #controls .menu-tests button { font-size: 12px; letter-spacing: .02em; border-style: dashed; }
 #controls .menu-tests button[data-test="chest"] { grid-column: 1 / -1; }
-.topup-btn { flex: 0 1 auto; padding: 0 10px; border: 2px dashed var(--gold); background: transparent; color: var(--gold); }
-#controls .topup-btn { font-size: 13px; letter-spacing: .02em; text-transform: none; }
-.speed-btn { flex: 0 0 52px; border: 2px solid var(--line); background: var(--chip); color: var(--bone); }
-#controls .speed-btn { text-transform: none; padding: 0; }
-.skip-btn { flex: 0 0 72px; border: 2px solid var(--bone); background: rgba(236, 228, 204, .12); color: var(--bone); }
-/* Skip keeps its slot while off, so the bar never moves */
-.skip-btn.off { visibility: hidden; }
+/* The top-up takes Auto's place between rounds. */
+.topup-btn { flex: 0 0 auto; max-width: 30%; padding: 0 8px; border: 2px dashed var(--gold); background: transparent; color: var(--gold);
+  font-size: 12px; white-space: normal !important; line-height: 1.15; }
 #controls button:disabled { cursor: default; }
-#controls .spin-btn:disabled, #controls .auto-btn:disabled { filter: grayscale(.8) brightness(.7); }
+.spin-btn:disabled, .auto-btn:disabled, .buy-btn:disabled { filter: grayscale(.7) brightness(.65); }
 
+/* Landscape: one row (Balance, Win, bet, Auto, Spin, Buy Feature), centred on wide screens. */
+@media (orientation: landscape) {
+  #controls { flex-direction: row; gap: 8px; padding: 6px max(8px, calc((100% - 940px) / 2)) max(6px, env(safe-area-inset-bottom)); }
+  .ctl-row { display: contents; }
+  #controls > .ctl-row > * { height: 50px; }
+  .ctl-stats .stat { min-width: 104px; }
+  .spin-btn { flex: 1.6 1 0; min-width: 150px; }
+  .buy-btn { flex: 0 0 150px; }
+}
 /* Landscape phones: slimmer bars, so the scene keeps its height. */
 @media (orientation: landscape) and (max-height: 560px) {
-  :root { --top: 42px; --bottom: 54px; }
+  :root { --top: 42px; }
   #topbar { padding-top: 2px; padding-bottom: 2px; }
-  #controls button { height: 40px; }
-  .stat, .buy-btn { height: 34px; }
+  #controls > .ctl-row > * { height: 44px; }
+  #controls { padding-top: 5px; padding-bottom: max(5px, env(safe-area-inset-bottom)); }
 }
-/* Portrait phones: the title and buttons on one row, the balance, bet and win on a second. */
-@media (max-width: 600px) and (orientation: portrait) {
-  #topbar { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: 'home logo tools' 'stats stats stats';
-    row-gap: 6px; column-gap: 8px; padding: 6px 10px; }
-  #home-btn { grid-area: home; }
-  .logo { grid-area: logo; }
-  .tools { grid-area: tools; }
-  .stats { grid-area: stats; justify-content: space-between; }
-  /* each box sized from its content, the room left shared out: a long balance takes what it needs next to BUY */
-  .stats .stat { flex: 1 1 auto; align-items: center; }
-  .stats .stat.bet { justify-content: space-between; }
-}
-@media (max-width: 360px) {
-  #topbar { padding: 5px 6px; }
-  .stats { gap: 4px; }
-  .stat { padding: 3px 5px; }
-  .stat b { font-size: 13px; }
+/* Narrow phones: tighter boxes and buttons. */
+@media (max-width: 380px) {
+  #topbar { padding: 4px 6px; gap: 4px; }
+  .tools { gap: 4px; }
+  #controls { padding-left: 6px; padding-right: 6px; }
+  .ctl-row { gap: 5px; }
+  .stat { padding: 2px 5px; }
+  .stat b { font-size: 14px; }
   .stat-label { font-size: 9px; }
-  .buy-btn { padding: 0 8px; }
-  .stat.bet { gap: 2px; }
-  .bet-step { width: 26px; }
-  .bet-value { min-width: 24px; }
-  #controls { gap: 6px; padding-left: 6px; padding-right: 6px; }
-  #controls button { font-size: 14px; letter-spacing: .03em; }
-  .speed-btn { flex-basis: 44px; }
-  .skip-btn { flex-basis: 60px; }
-  .auto-wrap { min-width: 84px; }
-  .auto-btn { padding: 0 6px; }
-  #controls .auto-btn.on { font-size: 12px; }
+  .bet-step { width: 32px; }
+  .bet-value { min-width: 34px; }
+  .auto-wrap { flex-basis: 72px; }
+  .spin-btn .act-name { font-size: 19px; }
+  .buy-btn .act-name { font-size: 12.5px; letter-spacing: .02em; }
+  .buy-btn .act-price { font-size: 10.5px; }
   .line-text { font-size: 13px; }
   .line-note { font-size: 11px; }
+}
+@media (max-width: 340px) {
+  .logo { font-size: 13px; letter-spacing: .06em; }
+  .icon-btn { width: 32px; height: 32px; }
+  .speed-btn { min-width: 38px; padding: 0 6px; }
 }
 
 /* ---------- modal: Paytable and History ---------- */

@@ -28,14 +28,14 @@ export function createUI(on) {
   $('#bet-up').textContent = S.betUpMark;
   label($('#bet-down'), S.betDown);
   label($('#bet-up'), S.betUp);
-  $('#spin-btn').textContent = S.spin;
+  $('#spin-btn .act-name').textContent = S.spin;
   $('#skip-btn').textContent = S.skip;
   $('#topup-btn').textContent = S.topUp;
   label($('#speed-btn'), S.speed);
   label($('#home-btn'), S.allGames);
   label($('#pay-btn'), S.paytable);
   label($('#hist-btn'), S.history);
-  $('#buy-btn').textContent = S.buy;
+  $('#buy-btn .act-name').textContent = S.buyTitle;
   label($('#buy-btn'), S.buyTitle);
   label($('#mute-btn'), S.mute); // a toggle: "Mute", pressed while muted
   const close = $('#modal .close');
@@ -85,7 +85,7 @@ export function createUI(on) {
 /**
  * Draws the controls from a view: { balance (cents or null), local, bet, win (text), canSpin, betDown, betUp (each
  * enabled), auto (left, or null while Auto is off), canAuto, playing (Skip shown), speedText, showTopUp, topUpBusy,
- * muted, home (show ⌂), homeHref, buy: { shown, enabled } (the BUY button in the top bar, after the bet −/+) }.
+ * muted, home (show ⌂), homeHref, buy: { shown, enabled, from (the cheapest tier's cost, cents) } (Buy Feature, beside Spin) }.
  */
 export function render(v) {
   const bal = $('#balance');
@@ -96,19 +96,20 @@ export function render(v) {
   $('#bet-down').disabled = !v.betDown;
   $('#bet-up').disabled = !v.betUp;
   $('#spin-btn').disabled = !v.canSpin;
+  $('#spin-btn .act-price').textContent = S.spinCost(coins(v.bet));
   $('#buy-btn').hidden = !v.buy?.shown;
   $('#buy-btn').disabled = !v.buy?.enabled;
+  $('#buy-btn .act-price').textContent = v.buy?.from == null ? '' : S.buyFrom(coins(v.buy.from));
   const auto = $('#auto-btn');
   auto.textContent = v.auto ? S.autoStop(v.auto.left) : S.auto;
   auto.disabled = v.auto ? false : !v.canAuto;
   auto.classList.toggle('on', !!v.auto);
   if (v.auto || !v.canAuto) closeAutoMenu();
-  // Skip keeps its slot when it is off, so the bar never moves under the player's finger.
+  // Skip floats over the scene's bottom-right corner, shown only while a round plays.
   const skip = $('#skip-btn');
   skip.disabled = !v.playing;
   skip.classList.toggle('off', !v.playing);
   skip.setAttribute('aria-hidden', String(!v.playing));
-  skip.hidden = !!v.showTopUp; // the top-up shows only between rounds: Skip's slot goes to it
   $('#speed-btn').textContent = v.speedText;
   // In place of Auto: never while a round plays, so the buttons don't move under the player's finger.
   $('#topup-btn').hidden = !v.showTopUp;
@@ -171,7 +172,7 @@ export function showLine(line, note = null) {
 export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) => s.textContent).filter(Boolean).join(' · ');
 
 /**
- * Puts the line over free sky or ground, from the scene's layout (CSS px): landscape, on the ground under the lane;
+ * Puts the line over free sky or ground, from the scene's layout (CSS px): landscape, on the ground under the lane (clear of Skip);
  * portrait, between the reels and the lane (above the reels when only that gap fits it; else hanging just below the
  * reels, over the top of the lane, so it never covers a symbol).
  */
@@ -180,7 +181,10 @@ export function placeLine(layout) {
   if (!layout) return;
   const { landscape, width, height, reels, lane } = layout;
   // The width first: it decides how many rows the text wraps to, and so the height.
-  el.style.maxWidth = `${Math.max(120, Math.round(landscape ? lane.w - 8 : width - 16))}px`;
+  // In landscape the line shares the ground strip with Skip (the scene's bottom-right corner): it keeps clear of it.
+  const skip = $('#skip-btn');
+  const skipRoom = landscape ? 2 * ((skip.offsetWidth || 76) + 14) : 0;
+  el.style.maxWidth = `${Math.max(120, Math.round(landscape ? lane.w - 8 - skipRoom : width - 16))}px`;
   const h = el.offsetHeight || 30;
   let cx = width / 2;
   let cy;

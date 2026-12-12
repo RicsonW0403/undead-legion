@@ -216,8 +216,9 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       speedText: S.speeds[SPEEDS.indexOf(st.speed)] ?? S.speeds[0],
       showTopUp: local && !!backend.topUp && !!st.rules && st.shown != null && st.shown < Math.min(...all) && game.idle(),
       topUpBusy: st.topUpBusy,
-      // BUY (next to the bet): while the rules offer it; pressable when a spin could start and no round plays or is watched
-      buy: { shown: st.rules?.buyFeature?.enabled === true, enabled: spinOk && !st.retry && game.idle() && st.round?.kind !== 'watch' },
+      // Buy Feature (beside Spin, with the cheapest tier's cost): while the rules offer it; pressable when a spin could start and no round plays or is watched
+      buy: { shown: st.rules?.buyFeature?.enabled === true, enabled: spinOk && !st.retry && game.idle() && st.round?.kind !== 'watch',
+        from: st.rules?.buyFeature?.price?.length ? st.bet * Math.min(...st.rules.buyFeature.price) : null },
       muted: sfx.isMuted(),
       // ⌂: server mode only; in the hub's iframe it asks the hub to close the game, else it links to the games site
       home: !local && !!hubUrl,
@@ -327,6 +328,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     scene.render(...frame);
     placeLine(scene.layout());
   }).observe(canvas);
+  // The window's size can change without the scene's (the bars reflow): the line is placed again then too.
+  addEventListener('resize', () => placeLine(scene.layout()));
 
   draw();
   void game.load();

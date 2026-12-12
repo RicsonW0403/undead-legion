@@ -11,17 +11,8 @@
   <header id="topbar">
     <a id="home-btn" class="icon-btn" href="/" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg></a>
     <div class="logo" id="logo"></div>
-    <div class="stats">
-      <div class="stat" id="balance"><span class="stat-label"></span><b></b></div>
-      <div class="stat bet" id="bet">
-        <button id="bet-down" class="bet-step"></button>
-        <div class="bet-value"><span class="stat-label"></span><b></b></div>
-        <button id="bet-up" class="bet-step"></button>
-      </div>
-      <button id="buy-btn" class="buy-btn" hidden></button>
-      <div class="stat" id="win"><span class="stat-label"></span><b></b></div>
-    </div>
     <div class="tools">
+      <button id="speed-btn" class="icon-btn speed-btn"></button>
       <button id="pay-btn" class="icon-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg></button>
       <button id="hist-btn" class="icon-btn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
       <button id="mute-btn" class="icon-btn"></button>
@@ -30,16 +21,27 @@
   <main id="main">
     <canvas id="scene"></canvas>
     <div id="line" class="line" aria-live="polite" hidden><span class="line-text"></span><span class="line-note"></span></div>
+    <button id="skip-btn" class="skip-btn off" disabled></button>
   </main>
   <footer id="controls">
-    <button id="speed-btn" class="speed-btn"></button>
-    <div class="auto-wrap">
-      <button id="auto-btn" class="auto-btn" aria-haspopup="menu" aria-expanded="false" disabled></button>
-      <div id="auto-menu" class="auto-menu" role="menu" hidden></div>
+    <div class="ctl-row ctl-stats">
+      <div class="stat" id="balance"><span class="stat-label"></span><b></b></div>
+      <div class="stat" id="win"><span class="stat-label"></span><b></b></div>
+      <div class="stat bet" id="bet">
+        <button id="bet-down" class="bet-step"></button>
+        <div class="bet-value"><span class="stat-label"></span><b></b></div>
+        <button id="bet-up" class="bet-step"></button>
+      </div>
     </div>
-    <button id="topup-btn" class="topup-btn" hidden></button>
-    <button id="spin-btn" class="spin-btn" disabled></button>
-    <button id="skip-btn" class="skip-btn off" disabled></button>
+    <div class="ctl-row ctl-acts">
+      <div class="auto-wrap">
+        <button id="auto-btn" class="auto-btn" aria-haspopup="menu" aria-expanded="false" disabled></button>
+        <div id="auto-menu" class="auto-menu" role="menu" hidden></div>
+      </div>
+      <button id="topup-btn" class="topup-btn" hidden></button>
+      <button id="spin-btn" class="act spin-btn" disabled><span class="act-name"></span><span class="act-price"></span></button>
+      <button id="buy-btn" class="act buy-btn" hidden><span class="act-name"></span><span class="act-price"></span></button>
+    </div>
   </footer>
 
   <div id="modal" class="modal" hidden>

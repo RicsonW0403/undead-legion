@@ -84,6 +84,9 @@ Object.assign(S, {
   buyTier: (t, n) => `Tier ${t} · ${n} ${n === 1 ? 'soldier' : 'soldiers'}`,
   buyPrice: (p) => `${p}×`,
   buyCost: (c) => `${c} coins`,
+  /** Under Spin: what a spin costs; under Buy Feature: what the cheapest tier costs. */
+  spinCost: (c) => `${c} ${c === '1' ? 'coin' : 'coins'}`,
+  buyFrom: (c) => `from ${c} ${c === '1' ? 'coin' : 'coins'}`,
   buyOff: "Buy Feature isn't available right now.",
   priceChanged: 'The Buy Feature price changed. Check the new price and buy again.',
   buyPending: (t) => `Press Spin to resend your Buy (Feature Spin T${t}).`,

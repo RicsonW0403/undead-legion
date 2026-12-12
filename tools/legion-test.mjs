@@ -7,7 +7,7 @@
 // - also: Auto waits while the tab is hidden; a failed spin shows an error line, re-enables Spin and stops Auto,
 //   with no unhandled rejection; a refunded spin plays nothing and nets zero; History replays watch-only, and an
 //   older row says "Replay not kept"; the keys; the Paytable; the top-up (and its failure); a failed load;
-// - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running "Stop · 100", Skip shown), and
+// - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running "Stop · 100", Skip over the scene), and
 //   with a long line and a stop note; screenshots saved as shots/game-*.png.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
@@ -367,15 +367,15 @@ const layoutProblems = (page) => page.evaluate(() => {
   if (doc.scrollWidth > vw || doc.scrollHeight > vh || document.body.scrollHeight > vh) bad.push(`document scrolls ${doc.scrollWidth}x${doc.scrollHeight}`);
   const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]');
   const name = (el) => el.id || el.className || el.tagName;
-  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span')].filter(shown);
+  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span, #skip-btn')].filter(shown);
   for (const el of els) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
     if (r.left < -0.5 || r.top < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5) bad.push(`${name(el)} outside the viewport`);
     if (el.children.length === 0 && el.textContent.trim() && el.scrollWidth > el.clientWidth + 1) bad.push(`${name(el)} clipped (${el.scrollWidth} > ${el.clientWidth})`);
   }
-  const controls = [...document.querySelectorAll('#topbar button, #topbar a, #topbar .stat, #controls button, #controls .auto-wrap, #logo')]
-    .filter((el) => shown(el) && !el.closest('.stat.bet ~ *, .auto-menu'));
+  const controls = [...document.querySelectorAll('#topbar button, #topbar a, #controls .stat, #controls button, #controls .auto-wrap, #logo, #skip-btn, #line')]
+    .filter((el) => shown(el) && !el.closest('.auto-menu'));
   const boxes = controls.filter((el) => !el.closest('.stat.bet') || el.classList.contains('stat')).map((el) => [el, el.getBoundingClientRect()]);
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
@@ -438,28 +438,28 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
   }, size);
 }
 
-// ---------- Buy Feature: BUY next to the bet, its dialog, buying, and the rules switching it off ----------
+// ---------- Buy Feature: BUY beside Spin in the bottom panel, its dialog, buying, and the rules switching it off ----------
 const RULES_KEY = 'undead-legion-test-rules-v2';
 const BUY = RULES.buyFeature;
 const PER_TIER = RULES.featureSoldiers.perTier;
 const visible = (page, sel) => page.$eval(sel, (el) => el.getClientRects().length > 0 && !el.closest('[hidden]')).catch(() => false);
-/** BUY's box in the top bar: inside the viewport, at least 32px tall, right after the bet group on its row, overlapping neither the bet nor WIN. */
+/** BUY's box in the bottom panel: inside the viewport, at least 44px tall, right after Spin on its row, overlapping neither Spin nor anything else. */
 const buyBox = (page) => page.$eval('#buy-btn', (el) => {
   const r = el.getBoundingClientRect();
-  const bet = document.getElementById('bet').getBoundingClientRect();
-  const win = document.getElementById('win').getBoundingClientRect();
+  const spin = document.getElementById('spin-btn').getBoundingClientRect();
   const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
   return { height: r.height, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
-    inTopbar: !!el.closest('#topbar'), afterBet: el.previousElementSibling?.id === 'bet' && r.left >= bet.right - 0.5 && r.left - bet.right <= 12
-      && Math.abs((r.top + r.bottom) / 2 - (bet.top + bet.bottom) / 2) <= 2,
-    onBet: hit(r, bet), onWin: hit(r, win) };
+    inPanel: !!el.closest('#controls'), afterSpin: el.previousElementSibling?.id === 'spin-btn' && r.left >= spin.right - 0.5 && r.left - spin.right <= 12
+      && Math.abs((r.top + r.bottom) / 2 - (spin.top + spin.bottom) / 2) <= 2,
+    onSpin: hit(r, spin), price: el.querySelector('.act-price').textContent };
 });
 for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
   const tag = `${size.width}x${size.height}`;
   await group(`Buy Feature ${tag}`, 'speed=4', async ({ page }) => {
     const b = await buyBox(page);
-    const placed = (x) => x.inside && x.inTopbar && x.afterBet && x.height >= 32 && !x.onBet && !x.onWin;
-    check(`${tag}: BUY shows in the top bar right after the bet −/+, inside the viewport, 32px tall`, await visible(page, '#buy-btn') && placed(b), JSON.stringify(b));
+    const placed = (x) => x.inside && x.inPanel && x.afterSpin && x.height >= 44 && !x.onSpin;
+    check(`${tag}: BUY shows in the bottom panel right after Spin, inside the viewport, 44px tall`, await visible(page, '#buy-btn') && placed(b), JSON.stringify(b));
+    check(`${tag}: BUY shows the cheapest tier's cost at bet 1`, b.price === S.buyFrom(coins(BET * Math.min(...BUY.price))), b.price);
     const bad = await layoutProblems(page);
     check(`${tag}: with BUY shown nothing overflows or overlaps`, bad.length === 0, bad.join('; '));
     // The same place on the idle board after a round.
@@ -467,7 +467,7 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     await settled(page, 1);
     await page.waitForTimeout(300);
     const after = await buyBox(page);
-    check(`${tag}: after a round BUY is still right after the bet`, placed(after) && await visible(page, '#buy-btn'), JSON.stringify(after));
+    check(`${tag}: after a round BUY is still right after Spin`, placed(after) && await visible(page, '#buy-btn'), JSON.stringify(after));
     await page.screenshot({ path: `shots/game-buy-btn-${tag}.png` });
   }, size);
 }

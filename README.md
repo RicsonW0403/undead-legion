@@ -75,7 +75,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   is drawn from its tier's own row of weights, so higher tiers boost more. A purple chest inside
   Feature Spin adds one more soldier to a queue; when one dies the next takes over the same monster. When the last one falls, the normal world resumes with a fresh monster if the Feature Spin
   came from a purple chest; a round that opened on Feature Spin ends there.
-- **Buy Feature.** The BUY button (in the top bar, next to the bet −/+) opens a dialog with three tiers: Feature Spin
+- **Buy Feature.** The Buy Feature button (in the bottom panel beside Spin, showing the cheapest tier's cost) opens a dialog with three tiers: Feature Spin
   tier 1, 2 or 3 for **95×, 248× or 513×** the bet. A buy skips the opening draw and plays like a spin (the debit is
   `bet × price`, the win is paid against that cost); Auto never buys. A tier's button is disabled when the balance
   can't cover it. A buy usually wins back less than it cost (a tier returns about 94.8% of its price on average).

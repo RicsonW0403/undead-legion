@@ -382,7 +382,7 @@ try {
     await fresh.goto(`${gameBase}/?launch=${platform.launch(player)}`);
     await fresh.waitForSelector('#spin-btn:not([disabled])');
     check('opened directly: ⌂ links to the games site', (await fresh.getAttribute('#home-btn', 'href')) === hubBase, String(await fresh.getAttribute('#home-btn', 'href')));
-    // the top bar with ⌂ (never shown in local mode) still fits the smallest screens
+    // the top bar with ⌂ (never shown in local mode) and the bottom panel still fit the smallest screens
     for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
       await fresh.setViewportSize(size);
       await sleep(300);
@@ -393,12 +393,12 @@ try {
         const doc = document.documentElement;
         if (doc.scrollWidth > vw || doc.scrollHeight > vh) out.push(`document scrolls ${doc.scrollWidth}x${doc.scrollHeight}`);
         const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]');
-        const els = [...document.querySelectorAll('#topbar > *, #topbar .stat, #controls > *')].filter(shown);
+        const els = [...document.querySelectorAll('#topbar > *, #topbar .tools > *, #controls .ctl-row > *')].filter(shown);
         for (const el of els) {
           const r = el.getBoundingClientRect();
           if (r.left < -0.5 || r.top < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5) out.push(`${el.id || el.className} outside the viewport`);
         }
-        const tops = [...document.querySelectorAll('#home-btn, #logo, #balance, #bet, #win, #pay-btn, #hist-btn, #mute-btn')].filter(shown).map((el) => [el.id, el.getBoundingClientRect()]);
+        const tops = [...document.querySelectorAll('#home-btn, #logo, #speed-btn, #pay-btn, #hist-btn, #mute-btn, #balance, #win, #bet, .auto-wrap, #spin-btn, #buy-btn')].filter(shown).map((el) => [el.id, el.getBoundingClientRect()]);
         for (let i = 0; i < tops.length; i++) for (let j = i + 1; j < tops.length; j++) {
           const [a, ra] = tops[i];
           const [b, rb] = tops[j];
@@ -406,7 +406,7 @@ try {
         }
         return out;
       });
-      check(`${size.width}x${size.height} with ⌂: no overflow, nothing overlaps in the top bar`, bad.length === 0, bad.join('; '));
+      check(`${size.width}x${size.height} with ⌂: no overflow, nothing overlaps in the top bar or the bottom panel`, bad.length === 0, bad.join('; '));
       await fresh.screenshot({ path: join(root, `shots/server-${size.width}x${size.height}.png`) });
     }
   }
