@@ -44,7 +44,7 @@ import { createScene } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
 import { S } from './strings.js';
-import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBuy, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
+import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
 
 const LINE_ROOM = 40; // CSS px kept free between the reels and the lane in portrait, for the line (two rows)
 const q = new URLSearchParams(location.search);
@@ -188,7 +188,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     view: {
       draw,
-      line(main, note) { showLine(main, note); placeLine(scene.layout()); placeBuy(scene.layout()); },
+      line(main, note) { showLine(main, note); placeLine(scene.layout()); },
       show,
       reels: () => frame[0]?.reels ?? null,
       // A clicked Spin keeps focus as it goes disabled; let the keys (S, Esc, 1/2/4) reach the page.
@@ -216,8 +216,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       speedText: S.speeds[SPEEDS.indexOf(st.speed)] ?? S.speeds[0],
       showTopUp: local && !!backend.topUp && !!st.rules && st.shown != null && st.shown < Math.min(...all) && game.idle(),
       topUpBusy: st.topUpBusy,
-      // BUY: while the rules offer it and no round plays or is watched; pressable when a spin could start
-      buy: { shown: st.rules?.buyFeature?.enabled === true && game.idle() && st.round?.kind !== 'watch', enabled: spinOk && !st.retry },
+      // BUY (next to the bet): while the rules offer it; pressable when a spin could start and no round plays or is watched
+      buy: { shown: st.rules?.buyFeature?.enabled === true, enabled: spinOk && !st.retry && game.idle() && st.round?.kind !== 'watch' },
       muted: sfx.isMuted(),
       // ⌂: server mode only; in the hub's iframe it asks the hub to close the game, else it links to the games site
       home: !local && !!hubUrl,
@@ -326,7 +326,6 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     scene.resize();
     scene.render(...frame);
     placeLine(scene.layout());
-    placeBuy(scene.layout());
   }).observe(canvas);
 
   draw();

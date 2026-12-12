@@ -367,7 +367,7 @@ const layoutProblems = (page) => page.evaluate(() => {
   if (doc.scrollWidth > vw || doc.scrollHeight > vh || document.body.scrollHeight > vh) bad.push(`document scrolls ${doc.scrollWidth}x${doc.scrollHeight}`);
   const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]');
   const name = (el) => el.id || el.className || el.tagName;
-  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span, #buy-btn')].filter(shown);
+  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span')].filter(shown);
   for (const el of els) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
@@ -386,13 +386,6 @@ const layoutProblems = (page) => page.evaluate(() => {
     }
   }
   const main = document.getElementById('main').getBoundingClientRect();
-  // BUY sits on the reel frame's corner by design, so it may touch the frame; it may not cover the result line.
-  const buy = document.getElementById('buy-btn');
-  if (shown(buy) && shown(document.getElementById('line'))) {
-    const a = buy.getBoundingClientRect();
-    const b = document.getElementById('line').getBoundingClientRect();
-    if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) bad.push('BUY covers the line');
-  }
   if (main.height < 150) bad.push(`scene only ${main.height}px tall`);
   const line = document.getElementById('line');
   if (shown(line)) {
@@ -445,41 +438,36 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
   }, size);
 }
 
-// ---------- Buy Feature: BUY over the reel frame's corner, its dialog, buying, and the rules switching it off ----------
+// ---------- Buy Feature: BUY next to the bet, its dialog, buying, and the rules switching it off ----------
 const RULES_KEY = 'undead-legion-test-rules-v2';
 const BUY = RULES.buyFeature;
 const PER_TIER = RULES.featureSoldiers.perTier;
 const visible = (page, sel) => page.$eval(sel, (el) => el.getClientRects().length > 0 && !el.closest('[hidden]')).catch(() => false);
-/** BUY's box against the scene: inside the viewport, at least 32px tall, near the reel frame's top-right corner, clear of the cells' inner area and of the HUD row's stage label. */
+/** BUY's box in the top bar: inside the viewport, at least 32px tall, right after the bet group on its row, overlapping neither the bet nor WIN. */
 const buyBox = (page) => page.$eval('#buy-btn', (el) => {
   const r = el.getBoundingClientRect();
-  const main = document.getElementById('main').getBoundingClientRect();
-  const L = window.__legion.layout;
-  const unit = L.reels.w / 64;
+  const bet = document.getElementById('bet').getBoundingClientRect();
+  const win = document.getElementById('win').getBoundingClientRect();
   const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
-  const box = (x, y, w, h) => ({ left: main.left + x, top: main.top + y, right: main.left + x + w, bottom: main.top + y + h });
-  const cells = box(L.reels.x + 4 * unit, L.reels.y + 4 * unit, L.reels.w - 8 * unit, L.reels.h - 8 * unit); // the symbols' area
-  const hud = box(L.lane.x + 8, L.lane.top, L.lane.w - 8, 32); // the HUD row: the stage label starts it
-  const corner = [main.left + L.reels.x + L.reels.w, main.top + L.reels.y];
-  return { height: r.height, inside: r.left >= 0 && r.top >= main.top && r.right <= innerWidth && r.bottom <= innerHeight,
-    nearCorner: Math.abs(r.left + r.width / 2 - corner[0]) <= 40 && Math.abs(r.top + r.height / 2 - corner[1]) <= 20,
-    onCells: hit(r, cells), onHud: hit(r, hud) };
+  return { height: r.height, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+    inTopbar: !!el.closest('#topbar'), afterBet: el.previousElementSibling?.id === 'bet' && r.left >= bet.right - 0.5 && r.left - bet.right <= 12
+      && Math.abs((r.top + r.bottom) / 2 - (bet.top + bet.bottom) / 2) <= 2,
+    onBet: hit(r, bet), onWin: hit(r, win) };
 });
 for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
   const tag = `${size.width}x${size.height}`;
   await group(`Buy Feature ${tag}`, 'speed=4', async ({ page }) => {
     const b = await buyBox(page);
-    check(`${tag}: BUY shows at the reel frame's top-right corner, inside the viewport, 32px tall`, await visible(page, '#buy-btn') && b.inside && b.nearCorner && b.height >= 32, JSON.stringify(b));
-    check(`${tag}: BUY covers no reel symbol`, !b.onCells, JSON.stringify(b));
-    check(`${tag}: BUY is clear of the HUD's stage label`, !b.onHud, JSON.stringify(b));
+    const placed = (x) => x.inside && x.inTopbar && x.afterBet && x.height >= 32 && !x.onBet && !x.onWin;
+    check(`${tag}: BUY shows in the top bar right after the bet −/+, inside the viewport, 32px tall`, await visible(page, '#buy-btn') && placed(b), JSON.stringify(b));
     const bad = await layoutProblems(page);
     check(`${tag}: with BUY shown nothing overflows or overlaps`, bad.length === 0, bad.join('; '));
-    // The same checks on the idle board after a round (the HUD shows "Stage 1" and the last round's end then).
+    // The same place on the idle board after a round.
     await page.click('#spin-btn');
     await settled(page, 1);
     await page.waitForTimeout(300);
     const after = await buyBox(page);
-    check(`${tag}: after a round BUY is still clear of the symbols and the stage label`, after.inside && after.nearCorner && !after.onCells && !after.onHud && await visible(page, '#buy-btn'), JSON.stringify(after));
+    check(`${tag}: after a round BUY is still right after the bet`, placed(after) && await visible(page, '#buy-btn'), JSON.stringify(after));
     await page.screenshot({ path: `shots/game-buy-btn-${tag}.png` });
   }, size);
 }
@@ -495,7 +483,7 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   await page.click('.buy-go[data-tier="2"]');
   check('Buy closes the dialog', !(await visible(page, '#modal')));
   await page.waitForFunction(() => window.__legion.playing);
-  check('BUY hides while the round plays', !(await visible(page, '#buy-btn')));
+  check('BUY stays in place but is disabled while the round plays', await visible(page, '#buy-btn') && await disabled(page, '#buy-btn'));
   await page.click('#skip-btn');
   await settled(page, 1);
   const h = await hook(page);
@@ -509,11 +497,11 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   await page.waitForSelector('.history tr.tap');
   await page.click('.history tr.tap');
   await page.waitForFunction(() => window.__legion.playing);
-  check('BUY hides while a history round is watched', !(await visible(page, '#buy-btn')));
+  check('BUY is disabled while a history round is watched', await visible(page, '#buy-btn') && await disabled(page, '#buy-btn'));
   await page.click('#skip-btn');
   await page.waitForFunction(() => !window.__legion.playing);
   await page.waitForTimeout(200);
-  check('BUY returns after watching', await visible(page, '#buy-btn'));
+  check('BUY is enabled again after watching', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));
 });
 await group('Buy Feature: a balance of 200 coins', '', async ({ page }) => {
   const low = 200 * 100;

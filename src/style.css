@@ -59,8 +59,8 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .line.bad { border-color: rgba(255, 120, 120, .5); }
 .line.bad .line-text { color: #ff9b9b; }
 
-/* BUY: at the reel frame's top-right corner (its centre, set by placeBuy) */
-.buy-btn { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); z-index: 3; height: 32px; padding: 0 12px; border-radius: 999px;
+/* BUY: in the top bar, right after the bet −/+ (it stays put, disabled, while a round plays) */
+.buy-btn { flex: none; height: 36px; padding: 0 12px; border-radius: 8px;
   border: 1px solid rgba(255, 208, 74, .7); background: #2a1a05; color: var(--gold); font-size: 12px; font-weight: 900; letter-spacing: .05em; }
 .buy-btn:disabled { opacity: .45; }
 .buy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -115,7 +115,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
   :root { --top: 42px; --bottom: 54px; }
   #topbar { padding-top: 2px; padding-bottom: 2px; }
   #controls button { height: 40px; }
-  .stat { height: 34px; }
+  .stat, .buy-btn { height: 34px; }
 }
 /* Portrait phones: the title and buttons on one row, the balance, bet and win on a second. */
 @media (max-width: 600px) and (orientation: portrait) {
@@ -125,8 +125,9 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
   .logo { grid-area: logo; }
   .tools { grid-area: tools; }
   .stats { grid-area: stats; justify-content: space-between; }
-  .stats .stat { flex: 1 1 0; align-items: center; }
-  .stats .stat.bet { flex: 1.3 1 0; justify-content: space-between; }
+  /* each box sized from its content, the room left shared out: a long balance takes what it needs next to BUY */
+  .stats .stat { flex: 1 1 auto; align-items: center; }
+  .stats .stat.bet { justify-content: space-between; }
 }
 @media (max-width: 360px) {
   #topbar { padding: 5px 6px; }
@@ -134,6 +135,10 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
   .stat { padding: 3px 5px; }
   .stat b { font-size: 13px; }
   .stat-label { font-size: 9px; }
+  .buy-btn { padding: 0 8px; }
+  .stat.bet { gap: 2px; }
+  .bet-step { width: 26px; }
+  .bet-value { min-width: 24px; }
   #controls { gap: 6px; padding-left: 6px; padding-right: 6px; }
   #controls button { font-size: 14px; letter-spacing: .03em; }
   .speed-btn { flex-basis: 44px; }
