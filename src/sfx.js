@@ -1,6 +1,8 @@
 // Synthesized sound (no audio files), as in scratch-card: a reel tick while the reels spin and a clunk as each column
 // stops, a rising chime for a summon, hits (a crit rings), a thud for a counter, a coin for a kill, a chest opening,
-// a low rumble as Feature Spin opens, a fall, and a jingle when a round wins. Mute is saved in localStorage.
+// a low rumble as Feature Spin opens, a fall, and a jingle when a round wins. V7.2: a coffin creaking open, the Undead
+// Lord appearing and striking back, Revival, the War Horn and the Lord falling (a crit on the Lord is hit(true)).
+// Mute is saved in localStorage.
 const MUTE_KEY = 'undead-legion-mute-v1';
 let ctx, master, noiseBuf;
 const live = new Set(); // sources started or scheduled and not ended yet, so hush() can cut them
@@ -127,6 +129,44 @@ export function rumble(sec) {
   tone(55, sec, { type: 'sawtooth', vol: 0.12, slide: 30 });
 }
 export const fall = () => { tone(300, 0.4, { type: 'triangle', vol: 0.1, slide: -220 }); noise(0.2, { freq: 300, vol: 0.1, delay: 0.25 }); };
+
+/** A coffin opens: a creak (a slow sliding saw through a narrow band) and the lid's thud. */
+export function coffin() {
+  tone(160, 0.32, { type: 'sawtooth', vol: 0.05, slide: 90 });
+  noise(0.3, { freq: 900, q: 6, vol: 0.06, slide: 500 });
+  noise(0.12, { freq: 180, q: 0.8, vol: 0.18, type: 'lowpass', delay: 0.3 });
+  tone(70, 0.14, { type: 'triangle', vol: 0.14, delay: 0.3 });
+}
+/** The Undead Lord rises: a deep rumble under a dark minor chord. */
+export function bossAppear() {
+  noise(1.2, { freq: 90, q: 0.7, vol: 0.3, type: 'lowpass', slide: 120 });
+  [55, 65.41, 82.41].forEach((f, i) => tone(f, 1.3, { type: 'sawtooth', vol: 0.08, delay: 0.1 + i * 0.12 }));
+  tone(130.81, 0.9, { type: 'square', vol: 0.04, slide: -40, delay: 0.5 });
+}
+/** The Lord strikes back: a heavier, lower thud than a monster's counter. */
+export const bossCounter = () => {
+  tone(70, 0.24, { type: 'sawtooth', vol: 0.16, slide: -35 });
+  noise(0.16, { freq: 240, vol: 0.2, type: 'lowpass' });
+};
+/** Revival: a ghostly rising shimmer. */
+export function revive() {
+  noise(0.7, { freq: 1500, q: 1.5, vol: 0.05, slide: 2500 });
+  [440, 554.37, 659.25, 880].forEach((f, i) => tone(f, 0.5, { vol: 0.06, slide: 30, delay: 0.1 + i * 0.12 }));
+}
+/** The War Horn: two long brass notes, a fifth apart. */
+export function horn() {
+  tone(196, 0.45, { type: 'sawtooth', vol: 0.09 });
+  tone(98, 0.45, { type: 'square', vol: 0.03 });
+  tone(293.66, 0.55, { type: 'sawtooth', vol: 0.09, delay: 0.42 });
+  tone(146.83, 0.55, { type: 'square', vol: 0.03, delay: 0.42 });
+}
+/** The Lord falls: a falling roar into a low crash, then a bright fanfare for the Clear Prize. */
+export function bossFall() {
+  tone(220, 0.8, { type: 'sawtooth', vol: 0.12, slide: -170 });
+  noise(0.9, { freq: 160, q: 0.6, vol: 0.28, type: 'lowpass', delay: 0.2 });
+  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, 0.3, { type: 'triangle', vol: 0.12, delay: 1 + i * 0.09 }));
+  [1046.5, 1568].forEach((f) => tone(f, 0.8, { vol: 0.08, delay: 1.45 }));
+}
 
 /** A round won: a rising arpeggio and a held chord. */
 export function jingle() {

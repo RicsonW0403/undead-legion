@@ -8,13 +8,20 @@
 //   with no unhandled rejection; a refunded spin plays nothing and nets zero; History replays watch-only, and an
 //   older row says "Replay not kept"; the keys; the Paytable; the top-up (and its failure); a failed load;
 // - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running "Stop · 100", Skip over the scene), and
-//   with a long line and a stop note; screenshots saved as shots/game-*.png.
+//   with a long line and a stop note; screenshots saved as shots/game-*.png. (game-line-*.png show the refund line and
+//   the error note on purpose: the check writes the longest line there is into #line. Every round that enters Feature
+//   Spin is checked for the real thing first: not refunded, and no error line.)
+// - V7.2 (rounds from tools/force-round.mjs): the Boss fight (the Lord falls) and its failure, each played to the end
+//   (sounds, balance) and held on its coffin, Boss and end beats with ?beat= (the scene state and the canvas text,
+//   shots/game-boss-*.png and game-bossfail-*.png); a V6.1 Feature Spin round watched from History plays out.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
+import { stateAt } from '../src/playback.js';
 import { S } from '../src/strings.js';
+import { findRound } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
 import { PPM, RULES } from '../server/legion-rules.ts';
 
@@ -43,6 +50,10 @@ async function open(params = '', size = PORTRAIT) {
     addEventListener('unhandledrejection', (e) => window.__rejections.push(String(e.reason?.message ?? e.reason)));
     window.__hide = false;
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__hide });
+    // Every string drawn on a canvas, so a check can tell which banners and labels the scene drew.
+    window.__texts = new Set();
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (str, ...rest) { window.__texts.add(String(str)); return fillText.call(this, str, ...rest); };
   });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15_000);
@@ -64,6 +75,10 @@ const hook = (page) => page.evaluate(() => {
     line: L.line, busy: L.busy, sounds: L.sounds.slice(), balanceShown: L.balanceShown };
 });
 const disabled = (page, sel) => page.$eval(sel, (el) => el.disabled);
+/** The "round couldn't be played" banner and the other error lines: none may show after a round that played. */
+const ERROR_LINES = [S.refunded, S.spinFailed, S.seenFailed, S.loadFailed, S.stopped.error];
+const errorBanner = (h) => (h.spin?.refunded ? 'refunded' : ERROR_LINES.find((x) => h.line.includes(x)) ?? null);
+const drawnTexts = (page) => page.evaluate(() => [...window.__texts]);
 const settled = (page, n = 1) => page.waitForFunction((n) => window.__legion.seenCount >= n && !window.__legion.playing, n);
 
 /** Runs a group of checks on a fresh page (fresh storage); a throw is a FAIL line, not the end of the run. */
@@ -165,6 +180,7 @@ await group('Feature Spin test triggers', 'speed=4', async ({ page }) => {
   check('Tier 3: the round opens on Feature Spin tier 3', h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 3
     && h.spin.events.some((e) => e.e === 'enterFeature' && e.tier === 3), JSON.stringify(h.spin.opening));
   check('Tier 3: it costs the bet like any spin', await balanceText(page) === coins(START - BET + h.spin.payout), await balanceText(page));
+  check('Tier 3: played, with no "couldn\'t be played" banner or error line', !errorBanner(h), errorBanner(h));
   await page.click('#auto-btn');
   await page.click('#auto-menu button[data-test="chest"]');
   await page.waitForFunction(() => window.__legion.playing);
@@ -174,6 +190,7 @@ await group('Feature Spin test triggers', 'speed=4', async ({ page }) => {
   const ev = h.spin.events.map((e) => e.e);
   check('From a chest: a soldier opening whose first kill drops the chest into Feature Spin', h.spin.opening?.kind === 'soldier'
     && ev.indexOf('featureChest') > ev.indexOf('kill') && ev.indexOf('kill') > 0 && ev.includes('enterFeature'), ev.slice(0, 10).join(' '));
+  check('From a chest: played, with no "couldn\'t be played" banner or error line', !errorBanner(h), errorBanner(h));
   check('Auto stays off after a test trigger', h.auto === null && await text(page, '#auto-btn') === S.auto);
 });
 
@@ -195,6 +212,7 @@ await group('auto stops on Feature Spin', `force=${BLANK},${FEATURE}&speed=4`, a
   const sv = await save(page);
   check('stopped after spin 2: exactly 2 spins saved', sv.spins.length === 2 && h.auto === null, `${sv.spins.length} spins`);
   check('spin 2 entered Feature Spin', h.spin.events.some((e) => e.e === 'enterFeature'));
+  check('spin 2 played: no "couldn\'t be played" banner or error line', !errorBanner(h), errorBanner(h));
   check('the line says "Stopped: Feature Spin"', h.line.includes(S.stopped.feature), h.line);
   check('Auto is back, Spin enabled', await text(page, '#auto-btn') === S.auto && !(await disabled(page, '#spin-btn')));
   await page.screenshot({ path: 'shots/game-auto-stopped-390x844.png' });
@@ -420,6 +438,9 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     await page.click('#skip-btn');
     await settled(page, 2);
     await page.waitForFunction(() => window.__legion.auto === null);
+    const fh = await hook(page);
+    check(`${tag}: the Feature Spin round played, with no "couldn't be played" banner or error line (before the check writes one)`,
+      fh.spin.events.some((e) => e.e === 'enterFeature') && !errorBanner(fh), errorBanner(fh) ?? 'no Feature Spin');
     // The longest line there is (a refund) with a stop note.
     await page.evaluate(([text, note]) => {
       const el = document.getElementById('line');
@@ -491,6 +512,7 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   check('tier 2: a tier-2 Feature Spin with at least its smallest soldier count (a chest can bring more)', h.spin.buy === 2 && h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 2 && soldiers >= RANGES[1].min,
     JSON.stringify({ buy: h.spin.buy, opening: h.spin.opening, soldiers }));
   check('it took the cost: 248 coins at bet 1 less the payout', await balanceText(page) === coins(START - BET * BUY.price[1] + h.spin.payout), await balanceText(page));
+  check('the bought round played: no "couldn\'t be played" banner or error line', !errorBanner(h), errorBanner(h));
   check('BUY is back once the round has settled', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));
   // History: a watched round hides BUY.
   await page.click('#hist-btn');
@@ -615,6 +637,114 @@ await group('a failed load', '', async ({ page }) => {
   await ready(page);
   check('Spin reloads: balance back, no spin played', await balanceText(page) === coins(START) && (await save(page)).spins.length === 0 && (await hook(page)).line === '',
     `${await balanceText(page)} ${(await hook(page)).line}`);
+});
+
+// ---------- V7.2: the Boss fight, its failure, and a V6.1 round watched from History ----------
+const PLAY_MS = 90_000; // a whole round at 4×, unskipped
+/** The first index of each beat named, `name+k` the k-th after it. */
+const beatIndex = (events, name) => {
+  const [e, plus] = name.split('+');
+  const i = events.findIndex((x) => x.e === e);
+  return i < 0 ? -1 : i + Number(plus ?? 0);
+};
+
+/**
+ * A forced V7.2 round (`shape` of tools/force-round.mjs) at `size`: played to the end unskipped (`ended` checks its
+ * sounds and end), then held on each beat of `beats` ({ name, texts(ev, events) → strings the canvas must draw,
+ * state(frame state, ev, events) → true }) with ?beat= in a fresh page, each shot saved as shots/game-<tag>-<name>-<size>.png.
+ */
+async function v72Round(label, tag, shape, size, ended, beats) {
+  const { events, force } = findRound(shape);
+  const sz = `${size.width}x${size.height}`;
+  await group(`${label} ${sz}`, `force=${force}&speed=4`, async ({ page }) => {
+    await page.click('#spin-btn');
+    await page.waitForFunction(() => window.__legion.playing);
+    await page.waitForFunction(() => window.__legion.seenCount >= 1 && !window.__legion.playing, null, { timeout: PLAY_MS });
+    const h = await hook(page);
+    check(`${label} ${sz}: the page played the forced round`, JSON.stringify(h.spin.events) === JSON.stringify(events), `${h.spin.events.length} events`);
+    check(`${label} ${sz}: the balance at the end is start − bet + payout`, await balanceText(page) === coins(START - BET + h.spin.payout),
+      `${await balanceText(page)}, payout ${h.spin.payout}`);
+    check(`${label} ${sz}: no "couldn't be played" banner or error line`, !errorBanner(h), errorBanner(h));
+    const end = await page.evaluate(() => window.__legion.endState);
+    check(`${label} ${sz}: it ends on the round's total`, end.total === events.at(-1).total, `${end.total} ≠ ${events.at(-1).total}`);
+    await ended(h, sz, await drawnTexts(page));
+  }, size);
+  for (const b of beats) {
+    const n = beatIndex(events, b.name);
+    await group(`${label} ${sz} held on ${b.name}`, `force=${force}&speed=4&beat=${n}`, async ({ page }) => {
+      await page.click('#spin-btn');
+      await page.waitForFunction((n) => window.__legion.paused === n, n);
+      const [state, ev] = await page.evaluate(() => window.__legion.frame);
+      const want = stateAt(events, n - 1);
+      check(`${label} ${sz} ${b.name}: held on beat ${n}, the scene state as the script folds it (coffins ${want.coffins}, boss ${want.boss?.hp ?? 'none'})`,
+        ev.e === events[n].e && JSON.stringify([state.coffins, state.legion, state.boss]) === JSON.stringify([want.coffins, want.legion, want.boss]) && b.state(state, ev, events),
+        JSON.stringify({ e: ev.e, coffins: state.coffins, legion: state.legion, boss: state.boss }));
+      const want2 = b.texts(ev, events);
+      const drawn = await drawnTexts(page);
+      const missing = want2.filter((x) => !drawn.includes(x));
+      if (want2.length) check(`${label} ${sz} ${b.name}: the canvas shows ${want2.map((x) => `"${x}"`).join(', ')}`, missing.length === 0, `missing ${missing.join(', ')}`);
+      await page.screenshot({ path: `shots/game-${tag}-${b.name.replace('+', '')}-${sz}.png` });
+    }, size);
+  }
+}
+
+const legionBanner = (ev) => (ev.count === 1 ? S.loneSoldier(ev.strength) : S.legionStrength(ev.strength));
+const lordOf = (events) => events.find((e) => e.e === 'boss');
+const COFFIN_BEATS = [
+  { name: 'legion', texts: (ev) => [legionBanner(ev)], state: (st) => st.world === 'feature' && st.coffins === 0 },
+  { name: 'legion+1', texts: () => [], state: (st, ev, events) => st.coffins === events.find((e) => e.e === 'legion').count && ev.e === 'summon' },
+  { name: 'boss', texts: (ev) => [S.undeadLord, S.lordHp(ev.hp, ev.hp)], state: (st) => st.boss === null && st.monster === null },
+];
+for (const size of [PORTRAIT, LANDSCAPE]) {
+  await v72Round('Boss fight', 'boss', 'boss', size, async (h, sz, drawn) => {
+    for (const s of ['legion', 'boss', 'bossHit', 'bossFall']) check(`Boss fight ${sz}: the ${s} sound played`, h.sounds.includes(s), h.sounds.join(' '));
+    const fall = h.spin.events.find((e) => e.e === 'bossFall');
+    check(`Boss fight ${sz}: "Undead Lord falls!" and the Clear Prize were drawn`, drawn.includes(S.lordFalls) && drawn.includes(S.clearPrize(fall.prize, fall.treasure)));
+  }, [
+    ...COFFIN_BEATS,
+    { name: 'bossHit', texts: (ev, events) => [S.undeadLord, S.lordHp(ev.bossHp, lordOf(events).hp), S.damage(ev.dmg)], state: (st, ev, events) => st.boss.hp === lordOf(events).hp },
+    { name: 'bossFall', texts: (ev) => [S.clearPrize(ev.prize, ev.treasure), S.reward(mult(ev.pay))], state: (st) => st.boss.hp === 0 },
+  ]);
+  await v72Round('bossFail', 'bossfail', 'bossFail', size, async (h, sz, drawn) => {
+    for (const s of ['boss', 'bossHit', 'bossCounter']) check(`bossFail ${sz}: the ${s} sound played`, h.sounds.includes(s), h.sounds.join(' '));
+    const exit = h.spin.events.find((e) => e.e === 'exitFeature');
+    check(`bossFail ${sz}: no bossFall, and the failure banner was drawn`, !h.sounds.includes('bossFall') && exit.cleared === false
+      && drawn.includes(S.lordSurvives(exit.bossHp, exit.bossMaxHp)), JSON.stringify(exit));
+  }, [
+    ...COFFIN_BEATS.slice(2),
+    { name: 'bossCounter', texts: (ev) => [S.damage(ev.dmg)], state: (st) => st.boss.hp > 0 },
+    { name: 'exitFeature', texts: (ev) => [S.lordSurvives(ev.bossHp, ev.bossMaxHp)], state: (st) => st.boss.hp > 0 },
+  ]);
+}
+
+await group('V6.1 replay', 'speed=4', async ({ page }) => {
+  // A V6.1 Feature Spin round (Feature Spin reels, no legion, no Boss), saved as a seen spin, watched from History.
+  const fx = JSON.parse(readFileSync(new URL('../tests/fixtures/v61-feature-round.json', import.meta.url), 'utf8'));
+  const last = fx.events.at(-1);
+  const sp = { ...fx, key: 'v61fixture', status: 'settled', createdAt: Date.now() - 60_000, normal: last.normal, feature: last.feature,
+    capped: last.capped, kills: fx.events.filter((e) => e.e === 'kill').length };
+  check('the fixture is a V6.1 Feature Spin round', fx.events.some((e) => e.e === 'enterFeature') && !fx.events.some((e) => e.e === 'legion' || e.e === 'boss')
+    && fx.events.some((e, i) => e.e === 'reels' && i > fx.events.findIndex((x) => x.e === 'enterFeature')));
+  await page.evaluate(([k, s, balance]) => localStorage.setItem(k, JSON.stringify({ v: 1, balance, nextId: s.id + 1, spins: [s] })), [SAVE_KEY, sp, START]);
+  await page.reload({ waitUntil: 'networkidle' });
+  await ready(page);
+  await page.click('#hist-btn');
+  await page.waitForSelector('.history tbody tr.tap');
+  await page.click(`.history tbody tr[data-id="${fx.id}"]`);
+  await page.waitForFunction(() => window.__legion.playing);
+  check('the V6.1 round replays watch-only', (await hook(page)).line === S.watching, (await hook(page)).line);
+  // Played out, not skipped: its Feature Spin tail (fall, takeover, exitFeature) runs through the V7.2 scene.
+  await page.waitForFunction(() => !window.__legion.playing, null, { timeout: PLAY_MS });
+  await page.waitForTimeout(300);
+  const h = await hook(page);
+  const end = await page.evaluate(() => window.__legion.endState);
+  check('the V6.1 round plays all its beats and ends on its stored total', JSON.stringify(h.spin.events) === JSON.stringify(fx.events) && end.total === fx.total
+    && h.line === S.replayEnd(mult(fx.total)), `${end?.total} ≠ ${fx.total}; ${h.line}`);
+  const drawn = await drawnTexts(page);
+  check('the V6.1 round shows no V7.2 banner (no coffins, no Boss, no failure)', !drawn.some((x) => x.startsWith('Legion Strength') || x.startsWith('Lone Soldier')
+    || x === S.undeadLord || x.startsWith('The Lord was not reached') || x.startsWith('Undead Lord survives')), drawn.filter((x) => /Lord|Legion|Lone/.test(x)).join(', '));
+  check('the V6.1 round: no "couldn\'t be played" banner or error line, no money moved', !errorBanner(h) && await balanceText(page) === coins(START), errorBanner(h));
+  await page.screenshot({ path: 'shots/game-v61-replay-390x844.png' });
 });
 
 await browser.close();

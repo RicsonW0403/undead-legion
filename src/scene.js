@@ -2,7 +2,8 @@
 //
 // SceneState = { world: 'normal'|'feature', reels: number[9] | null, featureReels: number[9] | null,
 //   soldier: SoldierView | null, queue: SoldierView[], monster: { tier, hp, maxHp, pay, protected } | null,
-//   kills: number, stage: number, streak: number, total, featureTier: 0|1|2|3, banner: string | null, paused: [] }
+//   kills: number, stage: number, streak: number, total, featureTier: 0|1|2|3, banner: string | null, paused: [],
+//   boss: { hp, maxHp, counter } | null, legion: { count, strength } | null, coffins: number }
 // kills and stage are the current world's; total is in pay units (10,000 to the bet). Any missing field takes its default
 // (src/playback.js initialState), and anything that cannot be drawn (a symbol, soldier type or tier out of range)
 // is left out rather than thrown on.
@@ -12,6 +13,16 @@
 // monster walks in, hits and counters lunge with a flash and a damage number, a kill fades with its reward, chests
 // drop and open, the forest burns into hell, a fallen soldier collapses and the next steps forward, and the round
 // ends on a total banner. prefers-reduced-motion turns off the screen shake and flashes only (beatFx).
+//
+// V7.2 Feature Spin (a `legion` beat sets state.legion; a V6.1 script has none and plays as it did): the coffins rise
+// on the platforms with the Legion Strength (or Lone Soldier) banner; each opening summon opens the next coffin and
+// raises its soldier with its type and level only. Queued soldiers show "?" for their boosts, which are revealed when
+// the soldier enters the fight (the first opening summon, each takeover). Reinforcements walk to the back of the queue
+// with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back. The Undead Lord
+// (twice a monster's height) stands on the monster's platform, kept inside the lane by its right edge; its name and
+// HP ("24,829 / 26,090", never a percentage) over its HP bar sit beside it over the walking room, as there is no room
+// above its head. It falls with "Undead Lord falls!" and the Clear Prize; a Feature Spin that fails shows why before
+// exitFeature returns to the normal world. A round capped at bossFall ends with the Lord gone (its HP is 0).
 //
 // Everything is drawn at an integer pixel scale chosen from the canvas size, with smoothing off, on a backing store of
 // CSS size × devicePixelRatio, so pixels stay crisp. Landscape: the reels on the left, the battle lane on the right.
@@ -34,6 +45,10 @@ const QUEUE_SHOWN = 2;
 const LANE_MIN = QUEUE_MARGIN + 4 * 30 + PLATFORM_W; // 160 art px: platforms 30 apart at the tightest
 const GAP_MIN = 30;
 const GAP_MAX = 46;
+const LORD = 48; // the Undead Lord's box, twice a fighter's height
+const COFFIN_W = 16;
+const COFFIN_H = 24;
+const COFFIN_LID = 'coffinLid'; // the coffin's lid alone, in the coffin's box (not a game role, so not in ASSETS)
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -52,6 +67,33 @@ function spriteTop(name) {
   if (!tops.has(name)) tops.set(name, Math.floor(Math.max(0, SPRITES[name].rows.findIndex(r => /[^.]/.test(r))) / (SPRITES[name].res ?? 1)));
   return tops.get(name);
 }
+
+/** The first and last columns of a sprite with a visible pixel (art px of a res-1 sprite), mirrored when `flip`. */
+const cols = new Map();
+function spriteCols(name, flip) {
+  const { w, rows } = SPRITES[name];
+  if (!cols.has(name)) {
+    let a = w, b = -1;
+    for (const r of rows) {
+      const m = r.match(/[^.]/);
+      if (!m) continue;
+      a = Math.min(a, m.index);
+      b = Math.max(b, r.search(/[^.]\.*$/));
+    }
+    cols.set(name, [a, b]);
+  }
+  const [a, b] = cols.get(name);
+  return flip ? [w - 1 - b, w - 1 - a] : [a, b];
+}
+
+/** For each row of a sprite, its first and last visible columns ([-1, -1] for an empty row). */
+function rowSpans(name) {
+  return SPRITES[name].rows.map(r => {
+    const m = r.match(/[^.]/);
+    return m ? [m.index, r.search(/[^.]\.*$/)] : [-1, -1];
+  });
+}
+const COFFIN_ROWS = rowSpans(ASSETS.coffin);
 
 /**
  * Where everything goes, in device pixels, for a canvas of W×H device pixels. `lineRoom` (CSS px): in portrait, a
@@ -253,6 +295,10 @@ const GLOW = ['#f0dca0', '#86b8ff', '#5cf2ff']; // summon glow by soldier type
 const CHEST_GLOW = { heal: '#6cf07a', gold: '#ffd04a', feature: '#c47aff' };
 const CHEST = 16;
 const LID_ROWS = 9; // chest rows 0..8 are the lid
+const LORD_RISE = [0.05, 0.4]; // the Undead Lord rises out of the ground
+const FALL_BANNER = 0.4; // bossFall: "Undead Lord falls!" until here, then the Clear Prize
+const FAIL_HOLD = 0.5; // a failed exitFeature: its banner holds this part of the beat before the world returns
+const REVIVE_GLOW = '#b8f4ff';
 
 /**
  * Screen shake (art px of amplitude) and white flashes (0..1) for a beat at progress t. `reduced` (the player's
@@ -265,11 +311,21 @@ export function beatFx(beat, t, reduced) {
   const struck = k >= CONTACT ? 1 - span(k, CONTACT, CONTACT + 0.18) : 0;
   switch (beat.e) {
     case 'hit':
+    case 'bossHit':
       fx.flashMonster = struck;
       if (beat.crit && k >= CONTACT && k < CONTACT + 0.3) fx.shake = 2;
       break;
     case 'counter':
+    case 'bossCounter':
       fx.flashSoldier = struck;
+      if (beat.e === 'bossCounter' && k >= CONTACT && k < CONTACT + 0.2) fx.shake = 1;
+      break;
+    case 'boss':
+      if (k >= LORD_RISE[0] && k < LORD_RISE[1]) fx.shake = 1;
+      break;
+    case 'bossFall':
+      fx.flashMonster = k < 0.2 ? 1 - k / 0.2 : 0;
+      if (k < 0.3) fx.shake = 2;
       break;
     case 'fall':
       fx.flashSoldier = k < 0.25 ? 0.8 * (1 - k / 0.25) : 0;
@@ -299,6 +355,9 @@ function normalize(raw) {
     featureTier: num(s.featureTier),
     banner: typeof s.banner === 'string' ? s.banner : null,
     paused: arr(s.paused).filter(isObj),
+    boss: isObj(s.boss) ? s.boss : null,
+    legion: isObj(s.legion) ? s.legion : null,
+    coffins: Math.max(0, Math.trunc(num(s.coffins))),
   };
 }
 
@@ -456,7 +515,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const monsterName = (m, world) => (m ? pick(ASSETS.monsters, m.tier - 1) : null);
   const walkBob = (t, moving) => (moving ? (Math.floor(t * 14) % 2) * L.s : 0);
 
-  function drawSoldierLabels(soldier, name, at, hp = soldier.hp) {
+  /** Level pips, then HP and attack; `pipsOnly` (a soldier out of its coffin, not yet in the fight) shows the pips alone. */
+  function drawSoldierLabels(soldier, name, at, hp = soldier.hp, pipsOnly = false) {
     const s = L.s;
     const cx = at.x + (FIGHTER * s) / 2;
     const lineH = Math.round(L.font * 1.35);
@@ -472,6 +532,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.fillStyle = k < num(soldier.level) ? '#ffd04a' : '#3a3444';
       ctx.fillRect(x, pipsY, pip, pip);
     }
+    if (pipsOnly) return;
     y += labelLine(cx, y, 'iconHeart', shownHp(hp), '#ffe2e2') + gap;
     labelLine(cx, y, 'iconSword', shownHp(soldier.atk), '#e2ecf6');
   }
@@ -501,7 +562,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * A soldier at `at` (+dx, dy). `rise` (0..1) brings it up out of the ground, `lying` draws it fallen on its back,
    * `labels` fades its labels (0 hides them).
    */
-  function drawSoldier(sol, at, { dx = 0, dy = 0, alpha = 1, flash = 0, labels = 1, hp, rise = 1, lying = false } = {}) {
+  function drawSoldier(sol, at, { dx = 0, dy = 0, alpha = 1, flash = 0, labels = 1, hp, rise = 1, lying = false, pipsOnly = false } = {}) {
     const name = soldierName(sol);
     if (!name) return;
     const s = L.s;
@@ -527,7 +588,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         drawSprite(ctx, name, pos.x, pos.y, s, { flash });
       }
       // Labels stay over the platform while the fighter lunges.
-      if (labels > 0) faded(labels, () => drawSoldierLabels(sol, name, at, hp ?? sol.hp));
+      if (labels > 0) faded(labels, () => drawSoldierLabels(sol, name, at, hp ?? sol.hp, pipsOnly));
     });
   }
 
@@ -618,18 +679,144 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     return { cx: x + (CHEST * s) / 2, y };
   }
 
-  function drawQueue(queue, { slots, alphas } = {}) {
+  /** The queue behind the soldier; `hidden` (a V7.2 Feature Spin) marks each soldier whose boosts are still hidden with "?". */
+  function drawQueue(queue, { slots, alphas, hidden = false } = {}) {
     for (let k = queue.length - 1; k >= 0; k--) {
       const slot = slots ? slots[k] : k;
       if (slot === null || slot > QUEUE_SHOWN - 1 + 0.999) continue;
       const a = 0.7 * clamp01(QUEUE_SHOWN - slot) * (alphas ? alphas[k] : 1);
-      drawSoldier(queue[k], queueAt(slot), { alpha: a, labels: 0 });
+      const at = queueAt(slot);
+      drawSoldier(queue[k], at, { alpha: a, labels: 0 });
+      if (hidden && !queue[k].revived && soldierName(queue[k])) hiddenMark(at, soldierName(queue[k]), a / 0.7);
     }
+  }
+  /** "?" over a queued soldier's head: its boosts are revealed when it enters the fight. */
+  function hiddenMark(at, name, alpha = 1) {
+    faded(alpha, () => text(S.boostHidden, at.x + (FIGHTER * L.s) / 2, at.y + top(name) * L.s - Math.round(L.font * 0.7),
+      { size: L.font, color: '#e0c8ff', align: 'center', weight: 900 }));
   }
   function drawQueueCount(n) {
     if (n > QUEUE_SHOWN) {
       text(`+${n - QUEUE_SHOWN}`, queueAt(0).x, L.py + (PLATFORM_H + 4) * L.s, { size: L.font, align: 'center' });
     }
+  }
+
+  // ----- V7.2: the coffins and the Undead Lord -----
+  /** Top-left device pixel of coffin i's 16×24 box, on platform i. */
+  const coffinAt = i => ({ x: L.platforms[clamp(i, 0, 4)] + ((PLATFORM_W - COFFIN_W) / 2) * L.s, y: L.py + 2 * L.s - COFFIN_H * L.s });
+  /** A coffin: `open` (0..1) slides and tilts its lid off and shows the dark inside; `rise` brings it up out of the ground. */
+  function drawCoffin(i, { open = 0, alpha = 1, rise = 1 } = {}) {
+    const s = L.s;
+    const { x, y } = coffinAt(i);
+    const dy = Math.round((1 - rise) * COFFIN_H) * s;
+    faded(alpha, () => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, L.W, y + COFFIN_H * s);
+      ctx.clip();
+      drawSprite(ctx, ASSETS.coffin, x, y + dy, s);
+      if (open > 0) {
+        // The inside: the lid's outline inset by two art px, dark, with a purple light rising out of it.
+        ctx.fillStyle = '#0b0609';
+        COFFIN_ROWS.forEach(([a, b], r) => { if (r >= 2 && r < COFFIN_H - 2 && b - a > 4) ctx.fillRect(x + (a + 2) * s, y + dy + r * s, (b - a - 3) * s, s); });
+        ctx.globalAlpha *= 0.35 * Math.sin(Math.PI * open);
+        ctx.fillStyle = '#c47aff';
+        ctx.fillRect(x + 4 * s, y + dy - 10 * s, (COFFIN_W - 8) * s, (COFFIN_H + 8) * s);
+      }
+      ctx.restore();
+      // The lid, sliding up and to the left and tipping over, fading once it is off.
+      faded(1 - span(open, 0.7, 1), () => {
+        ctx.save();
+        ctx.translate(Math.round(x - open * 9 * s), Math.round(y + dy - open * 7 * s));
+        ctx.rotate(-0.45 * open);
+        drawSprite(ctx, COFFIN_LID, 0, 0, s);
+        ctx.restore();
+      });
+    });
+  }
+  /** The closed coffins still on the lane (all but `except`, the one a beat is opening). */
+  function drawCoffins(st, except = -1) {
+    if (!st.legion) return;
+    const count = clamp(Math.trunc(num(st.legion.count)), 0, 4);
+    for (let i = Math.max(0, count - st.coffins); i < count; i++) if (i !== except) drawCoffin(i);
+  }
+
+  /**
+   * The Undead Lord's 48×48 box (device px) standing on the monster's platform, centred on it but kept inside the
+   * lane by its right edge; `left`, `right` and `top` are its art's edges (it faces left).
+   */
+  function lordBox() {
+    const s = L.s;
+    const [a, b] = spriteCols(ASSETS.boss, true);
+    const centred = L.platforms[4] + (PLATFORM_W / 2) * s - (LORD / 2) * s;
+    const x = Math.round(Math.min(centred, L.laneX + L.laneW - (b + 1) * s));
+    const y = L.py + 2 * s - LORD * s;
+    return { x, y, left: x + a * s, right: x + (b + 1) * s, top: y + top(ASSETS.boss) * s };
+  }
+  /** Name, HP as numbers and the HP bar, over the walking room beside the Lord (there is no room above its head). */
+  function drawLordLabels(boss, hp, barHp) {
+    const s = L.s;
+    const box = lordBox();
+    const size = L.font;
+    const lineH = Math.round(size * 1.35);
+    const gap = Math.max(2, Math.round(size * 0.15));
+    const barH = Math.max(3, Math.round(size * 0.35));
+    const roomL = standAt(0).x + FIGHTER * s;
+    const cx = Math.round((roomL + box.left) / 2);
+    const max = Math.max(1, num(boss.maxHp, 1));
+    const hpStr = S.lordHp(Math.max(0, Math.round(num(hp))), max);
+    const barW = clamp(Math.max(textWidth(hpStr, size), textWidth(S.undeadLord, size)) + 2 * size, 40 * s, box.left - roomL - 4 * s);
+    let y = Math.max(L.laneTop + L.hudH + gap, box.top);
+    const nameW = textWidth(S.undeadLord, size);
+    pill(cx - nameW / 2 - Math.round(size * 0.35), y, nameW + Math.round(size * 0.7), lineH, 'rgba(40, 10, 60, .8)');
+    text(S.undeadLord, cx - nameW / 2, y + lineH / 2 + 1, { size, color: '#e8c8ff' });
+    y += lineH + gap;
+    y += labelLine(cx, y, 'iconHeart', hpStr, '#ffe2e2') + gap;
+    const bx = Math.round(cx - barW / 2);
+    ctx.fillStyle = '#06040a';
+    ctx.fillRect(bx - 1, y - 1, barW + 2, barH + 2);
+    ctx.fillStyle = '#3a1418';
+    ctx.fillRect(bx, y, barW, barH);
+    ctx.fillStyle = '#b050ff';
+    ctx.fillRect(bx, y, Math.round((barW * clamp(num(barHp), 0, max)) / max), barH);
+  }
+  /** The Lord, facing left: `rise` (0..1) brings it up out of the ground (and below 1 sinks it back). */
+  function drawLord(boss, { dx = 0, alpha = 1, flash = 0, labels = 1, hp = boss.hp, barHp = hp, rise = 1 } = {}) {
+    const s = L.s;
+    const box = lordBox();
+    faded(alpha, () => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, L.W, box.y + LORD * s);
+      ctx.clip();
+      drawSprite(ctx, ASSETS.boss, box.x + dx, box.y + Math.round((1 - rise) * LORD) * s, s, { flip: true, flash });
+      ctx.restore();
+      if (labels > 0) faded(labels, () => drawLordLabels(boss, hp, barHp));
+    });
+  }
+  /** A dark purple column at the Lord's feet while it rises or falls. */
+  function lordMist(k, t) {
+    if (k <= 0) return;
+    const s = L.s;
+    const box = lordBox();
+    glow({ x: Math.round((box.left + box.right) / 2 - (FIGHTER * s) / 2), y: L.py + 2 * s - FIGHTER * s }, '#9a40ff', k, t);
+    ctx.save();
+    ctx.globalAlpha = 0.5 * k;
+    ctx.fillStyle = '#2a0a40';
+    ctx.fillRect(box.left - 4 * s, L.py - s, box.right - box.left + 8 * s, 4 * s);
+    ctx.restore();
+  }
+
+  /**
+   * A V7.2 entry reveal beside the soldier at the front: its boosts (purple-gold at ×10 or more) and its Legion
+   * Strength when it is not ×1, from part `from` of the beat.
+   */
+  function entryReveal(sol, st, t, from) {
+    const s = L.s;
+    const first = standAt(0);
+    const strength = num(sol.strength, 100);
+    const extra = strength !== 100 ? [num(st.legion?.count) === 1 ? S.loneSoldier(strength) : S.legionStrength(strength)] : [];
+    multPopups(sol, first.x + FIGHTER * s + 4 * s, first.y + 10 * s, t, pick(GLOW, sol.type) ?? GLOW[0], 'left', from, extra);
   }
 
   /** The lane: platforms, the queue, the soldier, the monster, and whatever the beat adds. Returns the HUD total. */
@@ -644,6 +831,19 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     let total = st.total;
     // On the way into Feature Spin the normal world fades; on the way out the Feature Spin world does.
     const worldFade = e === 'enterFeature' ? 1 - span(t, 0.15, 0.45) : e === 'exitFeature' ? 1 - span(t, 0.15, 0.45) : 1;
+    // A V7.2 Feature Spin (it began with a legion beat): coffins, hidden boosts, the entry reveal.
+    const legion = !!st.legion && st.world === 'feature';
+    const lord = lordBox();
+    const lordReach = Math.max(0, lord.left - first.x - FIGHTER * s + 2 * s); // a lunge at the Lord stops at its robe
+
+    // ----- the coffins -----
+    if (e === 'legion') {
+      // They rise out of the ground one after another.
+      const count = clamp(Math.trunc(num(b.count)), 0, 4);
+      for (let i = 0; i < count; i++) drawCoffin(i, { rise: easeOut(span(t, 0.05 + i * 0.08, 0.3 + i * 0.08)) });
+    } else if (legion) {
+      faded(worldFade, () => drawCoffins(st, e === 'summon' && st.coffins > 0 ? num(st.legion.count) - st.coffins : -1));
+    }
 
     // ----- the queue -----
     if (e === 'takeover') {
@@ -651,25 +851,28 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       const m = easeInOut(span(t, 0, 0.8));
       if (k >= 0) {
         const slots = st.queue.map((_, j) => (j === k ? null : j > k ? j - m : j));
-        drawQueue(st.queue, { slots });
+        drawQueue(st.queue, { slots, hidden: legion });
         drawQueueCount(st.queue.length - 1);
         const from = queueAt(Math.min(k, QUEUE_SHOWN));
         const x = snap(lerp(from.x, first.x, m));
         drawSoldier(st.queue[k], first, { dx: x - first.x, dy: -walkBob(t, m > 0 && m < 1), alpha: lerp(0.7, 1, m), labels: span(t, 0.8, 1) });
+        if (legion) entryReveal(st.queue[k], st, t, 0.35); // it enters the fight: its boosts are revealed
       } else {
-        drawQueue(st.queue);
+        drawQueue(st.queue, { hidden: legion });
         drawQueueCount(st.queue.length);
       }
     } else {
       faded(worldFade, () => {
-        drawQueue(st.queue);
-        drawQueueCount(st.queue.length + (e === 'summon' && b.queued ? 1 : 0));
+        drawQueue(st.queue, { hidden: legion });
+        drawQueueCount(st.queue.length + ((e === 'summon' && b.queued) || e === 'revive' ? 1 : 0));
       });
     }
 
     // ----- the soldier -----
     const sol = st.soldier;
-    if (e === 'summon' && isObj(b.soldier)) {
+    if (e === 'summon' && isObj(b.soldier) && legion) {
+      legionSummon(st, b, t);
+    } else if (e === 'summon' && isObj(b.soldier)) {
       const rise = easeOut(span(t, 0.05, 0.6));
       const color = pick(GLOW, b.soldier.type) ?? GLOW[0];
       const glowK = Math.sin(Math.PI * span(t, 0, 0.95));
@@ -693,7 +896,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     } else if (sol) {
       const o = { flash: fx.flashSoldier };
       if (e === 'hit') o.dx = snap(reach * lunge(t));
-      if (e === 'counter') {
+      if (e === 'bossHit') o.dx = snap(lordReach * lunge(t));
+      if (e === 'counter' || e === 'bossCounter') {
         o.hp = t < CONTACT ? sol.hp : b.soldierHp;
         if (t >= CONTACT && t < CONTACT + 0.15) o.dx = -s; // knocked back a pixel
       }
@@ -709,6 +913,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       if (e === 'enterFeature' || e === 'exitFeature') { o.alpha = worldFade; o.labels = worldFade; }
       drawSoldier(sol, first, o);
+    }
+    if (e === 'revive' && isObj(b.soldier)) {
+      // Revival: the fallen soldier rises again as a pale ghost where it fell, then walks to the back of the queue.
+      const slot = st.queue.length;
+      const to = queueAt(Math.min(slot, QUEUE_SHOWN));
+      const m = easeInOut(span(t, 0.55, 0.95));
+      glow(first, REVIVE_GLOW, Math.sin(Math.PI * span(t, 0, 0.6)), t);
+      drawSoldier(b.soldier, first, { rise: easeOut(span(t, 0.1, 0.45)), dx: snap(lerp(0, to.x - first.x, m)), dy: -walkBob(t, m > 0 && m < 1),
+        alpha: lerp(0.9, slot < QUEUE_SHOWN ? 0.7 : 0, m), labels: 0 });
     }
 
     // On the way out of Feature Spin the paused normal soldier comes back.
@@ -746,6 +959,38 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       drawMonster(mon, st.world, last, o);
     }
 
+    // ----- the Undead Lord -----
+    const boss = st.boss;
+    if (e === 'boss') {
+      const m = { hp: b.hp, maxHp: b.hp };
+      const k = span(t, LORD_RISE[0], LORD_RISE[1]);
+      lordMist(Math.sin(Math.PI * span(t, 0, 0.7)), t);
+      drawLord(m, { rise: easeOut(k), labels: span(t, LORD_RISE[1], LORD_RISE[1] + 0.1) });
+    } else if (boss && (num(boss.hp) > 0 || e === 'bossFall')) {
+      // A Lord at 0 HP has fallen: only its bossFall beat draws it (a round capped there ends with it gone).
+      const o = { flash: fx.flashMonster };
+      if (e === 'bossHit') {
+        o.hp = t < CONTACT ? boss.hp : b.bossHp;
+        o.barHp = lerp(num(boss.hp), num(b.bossHp), span(t, CONTACT, CONTACT + 0.2));
+        if (t >= CONTACT && t < CONTACT + 0.15) o.dx = s;
+      }
+      if (e === 'bossCounter') o.dx = -snap(lordReach * lunge(t));
+      if (e === 'bossFall') {
+        // It sinks back into the ground it rose from.
+        lordMist(Math.sin(Math.PI * span(t, 0, 0.6)), t);
+        o.rise = 1 - easeIn(span(t, 0.1, FALL_BANNER));
+        o.alpha = 1 - span(t, 0.25, FALL_BANNER);
+        o.labels = 1 - span(t, 0, 0.1);
+        o.hp = 0;
+      }
+      if (e === 'exitFeature') {
+        // Feature Spin failed with the Lord standing: it fades as the world changes.
+        o.alpha = 1 - span(t, 0, 0.3);
+        o.labels = 1 - span(t, 0, 0.15);
+      }
+      drawLord(boss, o);
+    }
+
     // ----- what the beat adds on top -----
     const overMonster = { x: last.x + (FIGHTER * s) / 2, y: last.y + 6 * s };
     // Damage and heal numbers float up beside the fighter's body, clear of its labels: the monster's on its left,
@@ -756,23 +1001,36 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const lineH = Math.round(L.font * 1.35);
     const aboveMonster = { x: last.x + (FIGHTER * s) / 2, y: last.y + top(monsterName(mon, st.world)) * s - 2 * s - 3 * lineH - Math.round(L.font * 0.9) };
     const aboveSoldier = { x: first.x + (FIGHTER * s) / 2, y: first.y + top(soldierName(sol)) * s - 2 * s - 3 * lineH - Math.round(L.font * 0.6) };
+    // The Lord's damage numbers rise over its chest (its labels are beside it).
+    const onLord = { x: Math.round((lord.left + lord.right) / 2), y: lord.top + 16 * s };
+    /** A hit's damage at (x, y); a crit's is larger, with `label` on top, both kept below the HUD. */
+    const damagePopup = (dmg, x, y, crit, label) => {
+      if (crit) {
+        const size = Math.round(L.font * 2.1);
+        const yy = Math.max(y, L.laneTop + L.hudH + Math.round(L.font * 1.2) + Math.round(size * 0.6) + snap(14 * s));
+        popup(label, x, yy - Math.round(L.font * 1.7), t, CONTACT, { size: Math.round(L.font * 1.2), color: '#ff8a2a' });
+        popup(S.damage(dmg), x, yy, t, CONTACT, { size, color: '#ffd04a' });
+      } else {
+        popup(S.damage(dmg), x, y, t, CONTACT);
+      }
+    };
     switch (e) {
-      case 'hit': {
-        const dmg = shownHp(b.dmg);
-        const { x, y } = aboveMonster;
-        if (b.crit) {
-          // CRIT sits on top of the number, both kept below the HUD.
-          const size = Math.round(L.font * 2.1);
-          const yy = Math.max(y, L.laneTop + L.hudH + Math.round(L.font * 1.2) + Math.round(size * 0.6) + snap(14 * s));
-          popup(S.crit, x, yy - Math.round(L.font * 1.7), t, CONTACT, { size: Math.round(L.font * 1.2), color: '#ff8a2a' });
-          popup(S.damage(dmg), x, yy, t, CONTACT, { size, color: '#ffd04a' });
-        } else {
-          popup(S.damage(dmg), x, y, t, CONTACT);
-        }
+      case 'hit':
+        damagePopup(shownHp(b.dmg), aboveMonster.x, aboveMonster.y, !!b.crit, S.crit);
+        break;
+      case 'bossHit': {
+        // The felling blow's damage is shown in full, as the event has it. A crit shows its multiple ("CRIT ×3").
+        const atk = num(sol?.atk);
+        const times = atk > 0 ? Math.round((num(b.dmg) * 10) / atk) / 10 : 0;
+        damagePopup(shownHp(b.dmg), onLord.x, onLord.y, !!b.crit, times > 1 ? S.critTimes(times) : S.crit);
         break;
       }
       case 'counter':
+      case 'bossCounter':
         popup(S.damage(shownHp(b.dmg)), aboveSoldier.x, aboveSoldier.y, t, CONTACT, { color: '#ff7a7a' });
+        break;
+      case 'bossFall':
+        total = Math.round(lerp(st.total, num(b.total, st.total), span(t, FALL_BANNER + 0.05, 0.8)));
         break;
       case 'kill':
         popup(S.reward(mult(num(b.pay))), overMonster.x, overMonster.y, t, 0.1, { size: Math.round(L.font * 1.5), color: '#ffd04a', rise: 18 });
@@ -804,22 +1062,70 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     return total;
   }
 
-  /** A Feature Spin soldier's multipliers ("HP ×4", "ATK ×2"), when it has any, popping up during its summon. */
-  function multPopups(sol, x, y, t, color, align = 'center') {
+  /**
+   * A summon in a V7.2 Feature Spin. An opening one opens the next coffin and its soldier rises out of it with its
+   * type and level only; the first goes into the fight (the entry reveal), the others walk back to the queue. A
+   * Reinforcement (no coffin left) walks in from the left to the back of the queue. Boosts stay hidden in the queue.
+   */
+  function legionSummon(st, b, t) {
+    const s = L.s;
+    const first = standAt(0);
+    const sol = st.soldier;
+    const color = pick(GLOW, b.soldier.type) ?? GLOW[0];
+    const slot = st.queue.length;
+    const queueTo = queueAt(Math.min(slot, QUEUE_SHOWN));
+    const queueAlpha = slot < QUEUE_SHOWN ? 0.7 : 0; // past the shown slots it joins the "+n" count
+    if (sol) drawSoldier(sol, first);
+    if (st.coffins > 0) {
+      const k = clamp(num(st.legion.count) - st.coffins, 0, 4);
+      const at = standAt(k);
+      drawCoffin(k, { open: easeOut(span(t, 0, 0.3)), alpha: 1 - span(t, 0.55, 0.85) });
+      glow(at, color, Math.sin(Math.PI * span(t, 0.1, 0.95)) * 0.9, t);
+      const rise = easeOut(span(t, 0.15, 0.5));
+      if (!b.queued) {
+        // Into the fight (from its coffin, on the front platform): the entry reveal.
+        const m = easeInOut(span(t, 0.5, 0.75));
+        drawSoldier(b.soldier, first, { rise, dx: snap(lerp(at.x - first.x, 0, m)), labels: span(t, 0.45, 0.55), pipsOnly: t < 0.55 });
+        entryReveal(b.soldier, st, t, 0.55);
+      } else {
+        const m = easeInOut(span(t, 0.55, 0.95));
+        const x = snap(lerp(at.x, queueTo.x, m));
+        drawSoldier(b.soldier, at, { rise, dx: x - at.x, dy: -walkBob(t, m > 0 && m < 1), alpha: lerp(1, queueAlpha, m),
+          labels: (1 - span(t, 0.5, 0.6)) * span(t, 0.35, 0.45), pipsOnly: true });
+        if (m >= 1 && queueAlpha > 0) hiddenMark(queueTo, soldierName(b.soldier));
+      }
+      return;
+    }
+    // A Reinforcement (a purple chest in Conquest, or the War Horn's): it walks in to the back of the queue.
+    const m = easeOut(span(t, 0.05, 0.85));
+    const from = Math.max(L.laneX, queueAt(QUEUE_SHOWN + 1).x);
+    const x = snap(lerp(from, queueTo.x, m));
+    drawSoldier(b.soldier, queueTo, { dx: x - queueTo.x, dy: -walkBob(t, m < 1), alpha: span(t, 0, 0.2) * (m < 1 ? 0.8 : Math.max(queueAlpha, 1 - span(t, 0.85, 1))), labels: 0 });
+    if (queueAlpha > 0) hiddenMark(queueTo, soldierName(b.soldier), span(t, 0.7, 0.85));
+  }
+
+  /**
+   * A Feature Spin soldier's multipliers ("HP ×4", "ATK ×2"), when it has any, popping up from part `from` of the
+   * beat (its summon, or in V7.2 its entry into the fight); `extra` lines (Legion Strength) follow them.
+   */
+  function multPopups(sol, x, y, t, color, align = 'center', from = 0.5, extra = []) {
     const parts = [];
     // A boost of ×10 or more is purple-gold and 1.3× larger.
     const add = (str, m) => parts.push({ str, big: m >= BIG_BOOST });
     if (num(sol.hpMult, 100) > 100) add(S.hpMult(num(sol.hpMult) / 100), num(sol.hpMult));
     if (num(sol.atkMult, 100) > 100) add(S.atkMult(num(sol.atkMult) / 100), num(sol.atkMult));
-    if (!parts.length || t < 0.5) return;
+    for (const str of extra) parts.push({ str, big: false });
+    if (!parts.length || t < from) return;
     const size = Math.round(L.font * 1.05);
     const sizeOf = p => (p.big ? Math.round(size * 1.3) : size);
     const w = Math.max(...parts.map(p => textWidth(p.str, sizeOf(p), 900)));
     // Kept inside the canvas.
     const cx = align === 'center' ? clamp(x, w / 2 + L.pad, Math.max(w / 2 + L.pad, L.W - w / 2 - L.pad)) : Math.min(x, L.W - w - L.pad);
     const line = Math.round(size * (parts.some(p => p.big) ? 1.6 : 1.25));
-    faded(span(t, 0.5, 0.6), () => {
-      parts.forEach((p, k) => text(p.str, cx, y + k * line - (align === 'center' ? (parts.length - 1) * line : 0),
+    // Centred lines grow upwards from y; left ones downwards, past the second line upwards too (kept off the platforms).
+    const y0 = align === 'center' ? y - (parts.length - 1) * line : y - Math.max(0, parts.length - 2) * line;
+    faded(span(t, from, from + 0.1), () => {
+      parts.forEach((p, k) => text(p.str, cx, y0 + k * line,
         p.big ? { size: sizeOf(p), color: '#ffd04a', stroke: '#7a2cd0', align, weight: 900 } : { size, color, align, weight: 900 }));
     });
   }
@@ -901,9 +1207,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
   }
 
+  /** A band across the lane with `str` in it, its letters made smaller if it would not fit. Returns { cy, h }. */
   function drawBanner(str, { color = '#ffe7a0', edge = 'rgba(255, 208, 74, .5)', scale = 1.6 } = {}) {
-    const size = Math.round(L.font * scale);
-    const h = Math.round(size * 2);
+    const full = Math.round(L.font * scale);
+    const h = Math.round(full * 2);
+    const size = Math.min(full, Math.floor((full * (L.laneW - 2 * L.pad)) / Math.max(1, textWidth(str, full, 900))));
     const cy = Math.round(L.laneTop + (L.py - L.laneTop) * 0.45);
     const line = Math.max(1, Math.round(L.dpr));
     ctx.fillStyle = 'rgba(6, 4, 10, .78)';
@@ -912,6 +1220,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.fillRect(L.laneX, cy - h / 2, L.laneW, line);
     ctx.fillRect(L.laneX, cy + h / 2 - line, L.laneW, line);
     text(str, L.laneX + L.laneW / 2, cy + 1, { size, align: 'center', weight: 900, color });
+    return { cy, h };
   }
 
   /** The forest burning into hell from the bottom up: hell below the fire line, flames along it. */
@@ -971,9 +1280,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (!L) resize();
     const st = normalize(state);
     const b = isObj(beat) && typeof beat.e === 'string' ? beat : null;
-    const k = Number.isFinite(t) ? clamp01(t) : 0;
+    const raw = Number.isFinite(t) ? clamp01(t) : 0;
     const e = b ? b.e : null;
-    const fx = beatFx(b, k, reduced());
+    // A V7.2 Feature Spin that failed holds its banner first: the way back to the normal world plays after it.
+    const failed = e === 'exitFeature' && b.cleared === false;
+    const k = failed ? span(raw, FAIL_HOLD, 1) : raw;
+    const fx = beatFx(b, raw, reduced());
     const back = e === 'exitFeature' && st.paused.length > 0; // returning to the paused forest
 
     ctx.save();
@@ -1024,8 +1336,49 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       faded(span(k, 0, 0.2), () => drawBanner(str, won ? { scale: 1.8 } : { scale: 1.8, color: '#b8b0a0', edge: 'rgba(160, 150, 140, .4)' }));
       if (won && !reduced()) celebrate(k);
     }
+    drawV72Banners(st, b, raw);
     if (st.banner) drawBanner(st.banner);
     ctx.restore();
+  }
+
+  /** The banners of the V7.2 beats, over the lane (each fades in and out within its beat). */
+  function drawV72Banners(st, b, t) {
+    const e = b ? b.e : null;
+    const inOut = (a = 0, z = 1) => span(t, a, a + 0.08) * (1 - span(t, z - 0.1, z));
+    const PURPLE = { color: '#f0c8ff', edge: 'rgba(200, 110, 255, .6)' };
+    switch (e) {
+      case 'legion': {
+        const strength = num(b.strength, 100);
+        faded(span(t, 0.4, 0.5), () => drawBanner(num(b.count) === 1 ? S.loneSoldier(strength) : S.legionStrength(strength), PURPLE));
+        break;
+      }
+      case 'summon':
+        if (st.legion && st.world === 'feature' && st.coffins === 0 && b.queued) faded(inOut(), () => drawBanner(S.reinforcement, PURPLE));
+        break;
+      case 'horn':
+        faded(inOut(), () => drawBanner(S.warHorn, { color: '#ffe0a0', edge: 'rgba(230, 170, 70, .6)' }));
+        break;
+      case 'revive':
+        faded(inOut(), () => drawBanner(S.revival, { color: '#d8f8ff', edge: 'rgba(160, 230, 255, .5)' }));
+        break;
+      case 'bossFall':
+        if (t < FALL_BANNER) {
+          faded(inOut(0.02, FALL_BANNER), () => drawBanner(S.lordFalls, { scale: 1.8 }));
+        } else {
+          let at = null;
+          faded(span(t, FALL_BANNER, FALL_BANNER + 0.06), () => { at = drawBanner(S.clearPrize(num(b.prize), num(b.treasure, 100))); });
+          // The pay, under the banner.
+          if (at) popup(S.reward(mult(num(b.pay))), L.laneX + L.laneW / 2, at.cy + at.h / 2 + Math.round(L.font * 1.3), t, FALL_BANNER + 0.08,
+            { size: Math.round(L.font * 1.6), color: '#ffd04a', rise: 6 });
+        }
+        break;
+      case 'exitFeature':
+        if (b.cleared === false && t < FAIL_HOLD + 0.08) {
+          const str = b.bossHp != null ? S.lordSurvives(num(b.bossHp), num(b.bossMaxHp)) : S.notReached(num(b.kills), num(b.quota));
+          faded(span(t, 0, 0.05) * (1 - span(t, FAIL_HOLD, FAIL_HOLD + 0.08)), () => drawBanner(str, { color: '#e8c0b8', edge: 'rgba(210, 90, 80, .5)' }));
+        }
+        break;
+    }
   }
 
   /** Where the reels and the lane are, in CSS px, so the page can put a line of text over free sky or ground; null before resize(). */

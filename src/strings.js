@@ -1,4 +1,5 @@
 // Every word the player sees, in one place (English only).
+import { mult } from './format.js';
 
 /** A soldier count range, { min, max }: "1–4", or "1" when they are the same. */
 const range = ({ min, max }) => (min === max ? `${min}` : `${min}–${max}`);
@@ -38,10 +39,31 @@ Object.assign(S, {
   hpMult: (x) => `HP ×${x}`,
   atkMult: (x) => `ATK ×${x}`,
   featureChest: 'Feature Spin!',
-  reinforcement: '+1 soldier',
+  reinforcement: 'Reinforcement!',
   tierBanner: (n) => `${S.feature} · Tier ${n}`,
   totalBanner: (multiplier) => `Total ${multiplier}`,
   maxWin: (multiplier) => `MAX WIN ${multiplier}`,
+});
+/** A whole number grouped by thousands: 26090 → "26,090". */
+const grouped = (n) => Math.trunc(n).toLocaleString('en');
+/** Legion Strength in hundredths, by mult(): 87 → "×0.87". */
+const strengthX = (h) => `×${mult(h * 100).slice(0, -1)}`;
+/** The Lord's Treasure in hundredths, without trailing zeros: 200 → "×2", 150 → "×1.5". */
+const treasureX = (h) => `×${h / 100}`;
+Object.assign(S, {
+  // V7.2: the coffins, the Boss fight, Revival and the War Horn (drawn on the canvas).
+  loneSoldier: (strength) => `Lone Soldier ${strengthX(strength)}`,
+  legionStrength: (strength) => `Legion Strength ${strengthX(strength)}`,
+  notReached: (kills, quota) => `The Lord was not reached · ${grouped(kills)} / ${grouped(quota)} kills`,
+  lordSurvives: (hp, max) => `Undead Lord survives · ${grouped(hp)} / ${grouped(max)} HP`,
+  lordFalls: 'Undead Lord falls!',
+  /** `prize` in pay units (by mult(), a whole multiple without ".00"), `treasure` in hundredths. */
+  clearPrize: (prize, treasure) => `Clear Prize ${mult(prize).replace(/\.00×$/, '×')} · Lord's Treasure ${treasureX(treasure)}`,
+  revival: '👻 Revival',
+  warHorn: '📯 War Horn',
+  lordHp: (hp, max) => `${grouped(hp)} / ${grouped(max)}`,
+  critTimes: (x) => `${S.crit} ×${x}`,
+  boostHidden: '?',
 });
 Object.assign(S, {
   // The page around the scene (Task 5).

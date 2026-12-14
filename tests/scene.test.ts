@@ -9,6 +9,8 @@ import { apply, initialState } from '../src/playback.js'
 import { beatFx, createScene } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
 import { drawSprite } from '../src/sprites.js'
+// @ts-expect-error plain JS module without types
+import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
 
 type Call = [string, unknown[]]
@@ -204,5 +206,145 @@ describe('game feel beats', () => {
     expect(end(PAY_UNIT * 5, PAY_UNIT)).toBeGreaterThan(end(PAY_UNIT / 2, PAY_UNIT))
     expect(end(PAY_UNIT, PAY_UNIT)).toBeGreaterThan(end(PAY_UNIT - 1, PAY_UNIT))
     expect(() => sc.render({ ...initialState(), total: 10 }, { e: 'end', total: 10, normal: 10, feature: 0, capped: false }, 0.5)).not.toThrow()
+  })
+})
+
+describe('V7.2 copy', () => {
+  it('gives the spec copy for its example values', () => {
+    expect(S.loneSoldier(163)).toBe('Lone Soldier ×1.63')
+    expect(S.legionStrength(87)).toBe('Legion Strength ×0.87')
+    expect(S.notReached(12, 35)).toBe('The Lord was not reached · 12 / 35 kills')
+    expect(S.lordSurvives(3_210, 26_090)).toBe('Undead Lord survives · 3,210 / 26,090 HP')
+    expect(S.lordFalls).toBe('Undead Lord falls!')
+    expect(S.clearPrize(1_101 * PAY_UNIT, 200)).toBe("Clear Prize 1,101× · Lord's Treasure ×2")
+    expect(S.clearPrize(217 * PAY_UNIT, 150)).toBe("Clear Prize 217× · Lord's Treasure ×1.5")
+    expect(S.revival).toBe('👻 Revival')
+    expect(S.warHorn).toBe('📯 War Horn')
+    expect(S.reinforcement).toBe('Reinforcement!')
+    expect(S.lordHp(24_829, 26_090)).toBe('24,829 / 26,090')
+    expect(S.critTimes(3)).toBe('CRIT ×3')
+  })
+})
+
+describe('V7.2 beats', () => {
+  const texts = (calls: Call[]) => calls.filter(([k]) => k === 'fillText').map(([, a]) => String(a[0]))
+  const sol = (id: number, extra: object = {}) =>
+    ({ id, type: 1, level: 2, hp: 300, atk: 120, hpMult: 400, atkMult: 200, strength: 87, revived: false, ...extra })
+  const feature = { ...initialState(), world: 'feature', featureTier: 3 }
+  const legion = { ...feature, legion: { count: 4, strength: 87 }, coffins: 4 }
+  const fighting = { ...legion, coffins: 0, soldier: sol(1), queue: [sol(2), sol(3)] }
+  const lord = { ...fighting, boss: { hp: 24_829, maxHp: 26_090, counter: 600 } }
+  const LAYOUTS = [[844, 300], [390, 640], [320, 397], [844, 293]]
+  /** The texts drawn by one render at each layout (all of them must hold the same texts). */
+  function drawn(state: object, beat: object | null, t: number) {
+    const out: string[][] = []
+    for (const [w, h] of LAYOUTS) {
+      const calls: Call[] = []
+      scene({}, w, h, calls).render(state, beat, t)
+      out.push(texts(calls))
+    }
+    return out
+  }
+  const everywhere = (state: object, beat: object | null, t: number, str: string) => drawn(state, beat, t).every((x) => x.includes(str))
+  const nowhere = (state: object, beat: object | null, t: number, str: string) => drawn(state, beat, t).every((x) => !x.includes(str))
+
+  const cases: [string, object, object][] = [
+    ['legion', feature, { e: 'legion', tier: 3, count: 4, strength: 87 }],
+    ['legion (one)', feature, { e: 'legion', tier: 1, count: 1, strength: 163 }],
+    ['opening summon', legion, { e: 'summon', world: 'feature', soldier: sol(1), queued: false }],
+    ['queued opening summon', { ...legion, coffins: 3, soldier: sol(1) }, { e: 'summon', world: 'feature', soldier: sol(2), queued: true }],
+    ['fourth coffin', { ...legion, coffins: 1, soldier: sol(1), queue: [sol(2), sol(3)] }, { e: 'summon', world: 'feature', soldier: sol(4), queued: true }],
+    ['reinforcement', fighting, { e: 'summon', world: 'feature', soldier: sol(4, { strength: 100 }), queued: true }],
+    ['takeover', { ...fighting, soldier: null }, { e: 'takeover', soldier: 2 }],
+    ['boss', { ...fighting, monster: null }, { e: 'boss', tier: 3, hp: 26_090, counter: 600 }],
+    ['bossHit', lord, { e: 'bossHit', dmg: 120, crit: false, bossHp: 24_709 }],
+    ['bossHit crit', lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }],
+    ['bossHit felling', { ...lord, boss: { hp: 50, maxHp: 26_090, counter: 600 } }, { e: 'bossHit', dmg: 360, crit: true, bossHp: 0 }],
+    ['bossCounter', lord, { e: 'bossCounter', dmg: 600, soldierHp: 0 }],
+    ['horn', lord, { e: 'horn' }],
+    ['revive', { ...lord, soldier: null }, { e: 'revive', soldier: sol(1, { hp: 150, atk: 60, revived: true }) }],
+    ['bossFall', { ...lord, boss: { hp: 0, maxHp: 26_090, counter: 600 } }, { e: 'bossFall', prize: 1_101 * PAY_UNIT, treasure: 200, pay: 2_202 * PAY_UNIT, total: 2_300 * PAY_UNIT }],
+    ['exitFeature (Lord survives)', lord, { e: 'exitFeature', cleared: false, kills: 35, quota: 35, bossHp: 3_210, bossMaxHp: 26_090 }],
+    ['exitFeature (not reached)', fighting, { e: 'exitFeature', cleared: false, kills: 12, quota: 35, bossHp: null, bossMaxHp: null }],
+  ]
+
+  it('renders each new beat at t = 0, 0.5 and 1, portrait and landscape, without throwing', () => {
+    for (const reducedMotion of [false, true]) {
+      for (const [w, h] of LAYOUTS) {
+        const sc = scene({ reducedMotion }, w, h)
+        for (const [name, state, beat] of cases) {
+          for (const t of [0, 0.5, 1]) expect(() => sc.render(state, beat, t), `${name} at ${t}, ${w}×${h}`).not.toThrow()
+          expect(() => sc.render(apply(state, beat)), `${name} after`).not.toThrow()
+        }
+      }
+    }
+  })
+
+  it('the coffins: Legion Strength or Lone Soldier at the end of the legion beat; boosts hidden until a soldier enters', () => {
+    expect(everywhere(feature, cases[0][2], 1, 'Legion Strength ×0.87')).toBe(true)
+    expect(everywhere(feature, cases[1][2], 1, 'Lone Soldier ×1.63')).toBe(true)
+    expect(nowhere(feature, cases[0][2], 0, 'Legion Strength ×0.87')).toBe(true)
+    // the first opening summon enters the fight: its boosts and Legion Strength are revealed
+    expect(everywhere(legion, cases[2][2], 0.9, 'HP ×4')).toBe(true)
+    expect(everywhere(legion, cases[2][2], 0.9, 'Legion Strength ×0.87')).toBe(true)
+    // a queued one keeps them hidden, and the queue shows "?"
+    for (const t of [0, 0.5, 0.9, 1]) expect(nowhere(cases[3][1], cases[3][2], t, 'HP ×4')).toBe(true)
+    expect(everywhere(fighting, null, 0, '?')).toBe(true)
+    // a takeover is an entry: the reveal plays
+    expect(everywhere(cases[6][1], cases[6][2], 0.8, 'HP ×4')).toBe(true)
+    // a Reinforcement: the banner, no Legion Strength
+    expect(everywhere(fighting, cases[5][2], 0.5, 'Reinforcement!')).toBe(true)
+  })
+
+  it('a V6.1 Feature Spin (no legion) shows its boosts at the summon and no "?"', () => {
+    const old = { ...feature, soldier: sol(1, { strength: undefined }), queue: [sol(2)] }
+    expect(everywhere(old, { e: 'summon', world: 'feature', soldier: sol(3), queued: true }, 0.9, 'HP ×4')).toBe(true)
+    expect(nowhere(old, null, 0, '?')).toBe(true)
+    expect(nowhere(old, { e: 'takeover', soldier: 2 }, 0.8, 'HP ×4')).toBe(true)
+  })
+
+  it('the Undead Lord: its name and HP as numbers, never a percentage; lunges, CRIT ×3', () => {
+    expect(everywhere(lord, null, 0, 'Undead Lord')).toBe(true)
+    expect(everywhere(lord, null, 0, '24,829 / 26,090')).toBe(true)
+    expect(drawn(lord, null, 0).every((x) => !x.some((s) => s.includes('%')))).toBe(true)
+    expect(everywhere(cases[7][1], cases[7][2], 1, '26,090 / 26,090')).toBe(true)
+    expect(everywhere(lord, cases[9][2], 0.5, 'CRIT ×3')).toBe(true)
+    expect(everywhere(lord, cases[9][2], 0.5, '−360')).toBe(true)
+    expect(everywhere(lord, cases[9][2], 0.5, '24,469 / 26,090')).toBe(true)
+    expect(nowhere(lord, cases[8][2], 0.5, 'CRIT ×3')).toBe(true)
+    // the felling blow's damage is shown as is, the HP at 0
+    expect(everywhere(cases[10][1], cases[10][2], 0.5, '−360')).toBe(true)
+    expect(everywhere(cases[10][1], cases[10][2], 0.5, '0 / 26,090')).toBe(true)
+    expect(everywhere(lord, cases[11][2], 0.5, '−600')).toBe(true)
+  })
+
+  it('the banners: War Horn, Revival, the Lord falling, the Clear Prize, and the failures before exitFeature', () => {
+    expect(everywhere(lord, cases[12][2], 0.5, '📯 War Horn')).toBe(true)
+    expect(everywhere(cases[13][1], cases[13][2], 0.5, '👻 Revival')).toBe(true)
+    expect(everywhere(cases[14][1], cases[14][2], 0.2, 'Undead Lord falls!')).toBe(true)
+    expect(everywhere(cases[14][1], cases[14][2], 0.7, "Clear Prize 1,101× · Lord's Treasure ×2")).toBe(true)
+    expect(everywhere(cases[15][1], cases[15][2], 0.3, 'Undead Lord survives · 3,210 / 26,090 HP')).toBe(true)
+    expect(everywhere(cases[16][1], cases[16][2], 0.3, 'The Lord was not reached · 12 / 35 kills')).toBe(true)
+    // a V6.1 exitFeature has no `cleared`: no failure banner
+    const v61 = { e: 'exitFeature' }
+    expect(drawn(fighting, v61, 0.3).every((x) => !x.some((s) => s.startsWith('The Lord') || s.startsWith('Undead Lord survives')))).toBe(true)
+  })
+
+  it('a round capped at bossFall ends with the Lord fallen, not standing', () => {
+    const end = apply(cases[14][1], cases[14][2])
+    expect(end.boss).not.toBe(null)
+    const beat = { e: 'end', total: 2_300 * PAY_UNIT, normal: 0, feature: 2_300 * PAY_UNIT, capped: true, spent: PAY_UNIT }
+    expect(nowhere(end, beat, 1, 'Undead Lord')).toBe(true)
+    expect(everywhere(end, beat, 1, 'MAX WIN 2,300.00×')).toBe(true)
+  })
+
+  it('beatFx: hits on the Lord flash it, its counter flashes the soldier, a crit shakes; reduced motion none', () => {
+    const peak = (b: any, k: 'shake' | 'flashSoldier' | 'flashMonster', reduced = false) =>
+      Math.max(...Array.from({ length: 41 }, (_, i) => beatFx(b, i / 40, reduced)[k]))
+    expect(peak(cases[8][2], 'flashMonster')).toBeGreaterThan(0)
+    expect(peak(cases[9][2], 'shake')).toBeGreaterThan(0)
+    expect(peak(cases[8][2], 'shake')).toBe(0)
+    expect(peak(cases[11][2], 'flashSoldier')).toBeGreaterThan(0)
+    for (const [, , b] of cases) for (const k of ['shake', 'flashSoldier', 'flashMonster'] as const) expect(peak(b, k, true)).toBe(0)
   })
 })

@@ -234,14 +234,31 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   }
 
   /** Sounds for the beat on screen; none for the beats a late frame passed over (only the last one started sounds). */
+  /**
+   * The sound of beat i. player.state is the state before it: in a V7.2 Feature Spin (it has a legion) an opening
+   * summon creaks its coffin open, and the big-boost bells ring when a soldier enters the fight (the first opening
+   * summon, a takeover), not when a queued soldier is summoned.
+   */
   function beatSound(i, ev, late) {
     if (late || !ev) return;
     const sec = beatMs(ev) / 1000 / player.speed;
+    const before = player.state;
+    const legion = !!before?.legion && before.world === 'feature';
+    const big = (sol) => (sol?.hpMult ?? 0) >= BIG_BOOST || (sol?.atkMult ?? 0) >= BIG_BOOST;
+    const summon = () => {
+      if (!legion) return big(ev.soldier) ? sfx.boostBig() : sfx.summon();
+      if (before.coffins > 0) sfx.coffin();
+      if (!ev.queued) return big(ev.soldier) ? sfx.boostBig() : sfx.summon(); // into the fight
+      if (before.coffins === 0) sfx.summon(); // a Reinforcement
+    };
     const play = {
-      reels: () => sfx.reels(sec), summon: () => ((ev.soldier?.hpMult ?? 0) >= BIG_BOOST || (ev.soldier?.atkMult ?? 0) >= BIG_BOOST ? sfx.boostBig() : sfx.summon()), monster: sfx.monster, hit: () => sfx.hit(!!ev.crit),
+      reels: () => sfx.reels(sec), summon, monster: sfx.monster, hit: () => sfx.hit(!!ev.crit),
       counter: sfx.counter, kill: sfx.kill, heal: () => sfx.chest('heal'), gold: () => sfx.chest('gold'),
       featureChest: () => sfx.chest('feature'), enterFeature: () => sfx.rumble(sec), fall: sfx.fall,
+      legion: sfx.monster, boss: sfx.bossAppear, bossHit: () => sfx.hit(!!ev.crit), bossCounter: sfx.bossCounter,
+      horn: sfx.horn, revive: sfx.revive, bossFall: sfx.bossFall,
     };
+    if (legion && ev.e === 'takeover' && big(before.queue.find((q) => q.id === ev.soldier))) play.takeover = sfx.boostBig;
     if (!Object.hasOwn(play, ev.e)) return;
     sounds?.push(ev.e);
     play[ev.e]();
