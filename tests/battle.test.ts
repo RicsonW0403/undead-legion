@@ -48,16 +48,19 @@ describe('createBattle', () => {
     r.battle.begin('spin', false)
     r.battle.holdBefore(BOSS)
     r.run(3000)
-    // Manual keeps the player held, now for the first Strike, with a fresh 8 s
-    expect(r.battle.choose('manual')).toBe(false)
-    expect(r.battle.view).toEqual({ phase: 'strike', mode: 'manual', leftMs: STRIKE_MS })
-    expect(STRIKE_MS).toBe(8000)
-    expect(r.battle.strike()).toBe(true)
+    // Manual releases the boss beat at once (the Lord appears); no Strike is pending until the first bossHit
+    expect(r.battle.choose('manual')).toBe(true)
     expect(r.battle.view).toEqual({ phase: 'none', mode: 'manual', leftMs: 0 })
-    expect(r.battle.strike()).toBe(false) // nothing pending
+    expect(r.battle.strike()).toBe(false) // nothing pending: a Strike never only raises the Lord
     expect(r.battle.holdBefore({ e: 'summon', soldier: { id: 4 }, queued: true })).toBe(false)
     // beats play between holds: a new hold starts its own 8 s from when it opens
     r.wait(5000)
+    expect(r.battle.holdBefore(HIT)).toBe(true)
+    expect(r.battle.view).toEqual({ phase: 'strike', mode: 'manual', leftMs: STRIKE_MS })
+    expect(STRIKE_MS).toBe(8000)
+    expect(r.battle.strike()).toBe(true) // the first Strike lands the first hit
+    expect(r.battle.view).toEqual({ phase: 'none', mode: 'manual', leftMs: 0 })
+    expect(r.battle.strike()).toBe(false)
     expect(r.battle.holdBefore(HIT)).toBe(true)
     expect(r.battle.view).toEqual({ phase: 'strike', mode: 'manual', leftMs: STRIKE_MS })
     expect(r.battle.strike()).toBe(true)
@@ -92,8 +95,7 @@ describe('createBattle', () => {
     expect(r.battle.holdBefore(HIT)).toBe(false)
     expect(r.battle.holdBefore(BOSS)).toBe(true)
     expect(r.battle.view).toEqual({ phase: 'choosing', mode: null, leftMs: CHOICE_MS })
-    expect(r.battle.choose('manual')).toBe(false)
-    expect(r.battle.strike()).toBe(true)
+    expect(r.battle.choose('manual')).toBe(true)
     expect(r.battle.holdBefore(HIT)).toBe(true)
     r.battle.strike()
     // and a third after a Manual one: never remembered
@@ -152,7 +154,8 @@ describe('createBattle', () => {
     r.battle.tick()
     expect(r.battle.view.leftMs).toBe(10_000)
     // and the same for a Strike
-    r.battle.choose('manual')
+    expect(r.battle.choose('manual')).toBe(true)
+    expect(r.battle.holdBefore(HIT)).toBe(true)
     r.run(3000)
     r.hide(true)
     r.battle.tick()
@@ -174,6 +177,8 @@ describe('createBattle', () => {
     r.battle.begin('spin', false)
     r.battle.holdBefore(BOSS)
     r.battle.choose('manual')
+    r.battle.holdBefore(HIT)
+    expect(r.battle.view.phase).toBe('strike')
     r.battle.end()
     expect(r.battle.view).toEqual({ phase: 'none', mode: null, leftMs: 0 })
     expect(r.battle.strike()).toBe(false)

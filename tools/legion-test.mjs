@@ -14,7 +14,9 @@
 // - V7.2 (rounds from tools/force-round.mjs): the Boss fight (the Lord falls) and its failure, each played to the end
 //   (sounds, balance) and held on its coffin, Boss and end beats with ?beat= (the scene state and the canvas text,
 //   shots/game-boss-*.png and game-bossfail-*.png); a V6.1 Feature Spin round watched from History plays out.
-//   A round played through picks Auto Battle in the dialog before each Boss fight (playThrough), and checks it came.
+//   Every group but the Manual Battle ones runs with the harness's auto-picker (open(…, { autoBattle })): an init script
+//   that clicks ⚙ Auto Battle whenever the dialog shows and records where it asked (window.__battleAsked), so no round
+//   that reaches the Lord unskipped waits on the dialog; the played V7.2 rounds check it asked on each boss beat.
 // - Auto / Manual Battle (the boss round at 4×): the dialog before the Lord rises, Manual Battle's Strike (Space, Enter,
 //   a tap), Skip while held, Auto Battle, an Auto run (no dialog), a reload mid-fight (asked again), the tab hidden
 //   during the choice, the 15 s default (the battle clock moved ahead: __legion.advanceBattle); the dialog placed over
@@ -47,8 +49,25 @@ const WIN = 'opening:0';
 const FEATURE = featureForce(RULES, 1);
 const BLANK = `opening:${PPM - 1}`;
 
-async function open(params = '', size = PORTRAIT) {
+async function open(params = '', size = PORTRAIT, { autoBattle = true } = {}) {
   const ctx = await browser.newContext({ viewport: size });
+  // The harness's auto-picker (not the product's): each frame, if the Auto / Manual Battle dialog shows, record where
+  // the round is held and click ⚙ Auto Battle.
+  if (autoBattle) {
+    await ctx.addInitScript(() => {
+      window.__battleAsked = [];
+      const pick = () => {
+        const d = document.getElementById('battle-dialog');
+        const L = window.__legion;
+        if (d && L && !d.hidden) {
+          window.__battleAsked.push({ index: L.index, beat: L.frame[1]?.e, t: L.frame[2], held: L.held, shown: d.getClientRects().length > 0 });
+          document.getElementById('battle-auto').click();
+        }
+        requestAnimationFrame(pick);
+      };
+      requestAnimationFrame(pick);
+    });
+  }
   // Records unhandled rejections, and lets a check pretend the tab is hidden (document.hidden from window.__hide).
   await ctx.addInitScript(() => {
     window.__rejections = [];
@@ -88,30 +107,20 @@ const settled = (page, n = 1) => page.waitForFunction((n) => window.__legion.see
 /** Whether the Auto / Manual Battle dialog shows. */
 const dialogShown = (page) => page.$eval('#battle-dialog', (el) => !el.hidden && el.getClientRects().length > 0);
 /**
- * Waits until n rounds have settled, picking ⚙ Auto Battle each time the dialog asks before a Boss fight. Returns each
- * time it asked: { index, beat (the held beat's event name), t, held, shown (the dialog visible) }.
+ * Waits (up to `timeout`) until n rounds have settled, the auto-picker answering the dialog. Returns each time it
+ * asked on this page: { index, beat (the held beat's event name), t, held, shown (the dialog visible) }.
  */
 async function playThrough(page, n = 1, timeout = 90_000) {
-  const asked = [];
-  const stop = Date.now() + timeout;
-  for (;;) {
-    const s = await page.evaluate((n) => {
-      const L = window.__legion;
-      return { done: L.seenCount >= n && !L.playing, choosing: L.battle.phase === 'choosing', held: L.held, index: L.index, beat: L.frame[1]?.e, t: L.frame[2] };
-    }, n);
-    if (s.done) return asked;
-    if (s.choosing) {
-      asked.push({ index: s.index, beat: s.beat, t: s.t, held: s.held, shown: await dialogShown(page) });
-      await page.click('#battle-auto');
-    }
-    if (Date.now() > stop) throw new Error(`the round did not settle in ${timeout} ms (beat ${s.index})`);
-    await page.waitForTimeout(50);
-  }
+  await page.waitForFunction((n) => window.__legion.seenCount >= n && !window.__legion.playing, n, { timeout });
+  return page.evaluate(() => (window.__battleAsked ?? []).slice());
 }
 
-/** Runs a group of checks on a fresh page (fresh storage); a throw is a FAIL line, not the end of the run. */
-async function group(name, params, fn, size) {
-  const o = await open(params, size);
+/**
+ * Runs a group of checks on a fresh page (fresh storage); a throw is a FAIL line, not the end of the run.
+ * `autoBattle` false: no auto-picker (the groups that check the dialog themselves).
+ */
+async function group(name, params, fn, size, { autoBattle = true } = {}) {
+  const o = await open(params, size, { autoBattle });
   try { await fn(o); } catch (e) { check(name, false, e.message.split('\n')[0]); }
   const rejections = await o.page.evaluate(() => window.__rejections).catch(() => []);
   check(`${name}: no page errors or unhandled rejections`, !o.errors.length && !rejections.length, [...o.errors, ...rejections].join('; '));
@@ -814,29 +823,28 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   b = await battleOf(page);
   check('1. the choice holds the round whatever the speed (4×)', b.held && b.index === BOSS_AT && b.phase === 'choosing', JSON.stringify(b));
 
-  // 2. Manual Battle: Spin is Strike ⚔ with its seconds; Auto and Buy off; the round held for the first Strike
+  // 2. Manual Battle: the Lord appears at once; the round then holds before the first bossHit, Spin is Strike ⚔ with
+  // its seconds, Auto and Buy off
   await page.click('#battle-manual');
+  await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(0));
   await page.waitForTimeout(600);
   b = await battleOf(page);
+  let h = await hook(page);
   let sb = await spinBtn(page);
   check('2. Manual Battle: Spin reads "Strike ⚔" with its seconds and is enabled, Auto and Buy are disabled, the dialog closed',
     sb.name === S.strike && sb.price === S.strikeLeft(8) && !sb.disabled && await disabled(page, '#auto-btn') && await disabled(page, '#buy-btn') && !(await dialogShown(page)),
     JSON.stringify(sb));
-  check('2. Manual Battle holds the round (on the boss beat, a Strike pending)', b.held && b.index === BOSS_AT && b.phase === 'strike' && b.mode === 'manual', JSON.stringify(b));
+  check('2. Manual Battle lets the Lord appear at once, then holds the round before the first bossHit (a Strike pending)',
+    b.held && b.index === bossHitAt(0) && b.phase === 'strike' && b.mode === 'manual' && h.sounds.includes('boss') && !h.sounds.includes('bossHit')
+    && (await drawnTexts(page)).includes(S.undeadLord), JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
 
-  // 3. Space releases one Strike: the Lord rises and the round holds again before the first bossHit; Enter the next
+  // 3. Space releases one Strike: it lands the first hit, and the round holds again before the next bossHit
   await page.keyboard.press('Space');
-  await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(0));
-  await page.waitForTimeout(300);
-  b = await battleOf(page);
-  let h = await hook(page);
-  check('3. Space releases one Strike: the boss beat plays, then the round holds before the first bossHit',
-    b.held && b.index === bossHitAt(0) && b.phase === 'strike' && h.sounds.includes('boss') && !h.sounds.includes('bossHit'), JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
-  await page.keyboard.press('Enter');
   await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(1));
+  b = await battleOf(page);
   h = await hook(page);
-  check('3. Enter releases the next Strike: one bossHit, then held before the next', h.sounds.filter((x) => x === 'bossHit').length === 1 && (await battleOf(page)).phase === 'strike',
-    h.sounds.slice(-4).join(' '));
+  check('3. Space releases one Strike: one bossHit lands, then the round holds before the next', b.held && b.phase === 'strike'
+    && h.sounds.filter((x) => x === 'bossHit').length === 1, JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
 
   // 4. Skip while a Strike is pending: the round ends at once, everything closes, Spin is Spin again
   await page.click('#skip-btn');
@@ -878,14 +886,13 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
     JSON.stringify(auto));
   await page.waitForFunction(() => !window.__legion.playing && !window.__legion.busy);
   if ((await hook(page)).auto) await page.click('#auto-btn'); // (Auto stops on a Feature Spin round by itself)
-}, PORTRAIT);
+}, PORTRAIT, { autoBattle: false });
 
 await group('Manual Battle: a reload mid-fight, the tab hidden, the 15 s default', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
   await page.click('#spin-btn');
   await askedAtBoss(page);
   const id = (await hook(page)).spin.id;
   await page.click('#battle-manual');
-  await page.keyboard.press('Space');
   await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(0));
   // 7. A reload while a Strike is pending: the unseen round replays from the start and asks again
   await page.reload({ waitUntil: 'networkidle' });
@@ -916,7 +923,7 @@ await group('Manual Battle: a reload mid-fight, the tab hidden, the 15 s default
   const h = await hook(page);
   check('8. the countdown runs down and 15 s with no choice picks Auto Battle', /^Auto Battle in (9|10) s$/.test(left) && b.mode === 'auto' && b.phase === 'none'
     && rest.held === 0 && rest.dialog === 0 && h.sounds.includes('bossFall') && h.seen === id, JSON.stringify({ left, b, rest }));
-}, PORTRAIT);
+}, PORTRAIT, { autoBattle: false });
 
 for (const size of [{ width: 320, height: 568 }, LANDSCAPE]) {
   const sz = `${size.width}x${size.height}`;
@@ -927,24 +934,27 @@ for (const size of [{ width: 320, height: 568 }, LANDSCAPE]) {
     check(`${sz}: the dialog sits over the lane, inside the scene, clear of Skip`, placed.length === 0, placed.join('; '));
     if (sz === '320x568') await page.screenshot({ path: `shots/game-battle-dialog-${sz}.png` });
     await page.click('#battle-manual');
-    await page.waitForTimeout(300);
+    await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(0));
     const sb = await spinBtn(page);
     const layout = await layoutProblems(page);
     check(`${sz}: Strike ⚔ fits on the Spin button, nothing overflows`, sb.name === S.strike && !sb.disabled && layout.length === 0, `${JSON.stringify(sb)} ${layout.join('; ')}`);
     if (sz === '844x390') await page.screenshot({ path: `shots/game-strike-${sz}.png` });
-    // a tap on the canvas strikes too
-    await page.click('#scene', { position: { x: 40, y: 40 } });
-    await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(0));
-    check(`${sz}: a tap on the scene releases one Strike`, (await battleOf(page)).phase === 'strike');
+    // a tap on the canvas (320x568) or Enter (844x390) strikes too: one bossHit, then held before the next
+    if (sz === '320x568') await page.click('#scene', { position: { x: 40, y: 40 } });
+    else await page.keyboard.press('Enter');
+    await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(1));
+    const hits = (await hook(page)).sounds.filter((x) => x === 'bossHit').length;
+    check(`${sz}: ${sz === '320x568' ? 'a tap on the scene' : 'Enter'} releases one Strike (one bossHit lands)`, (await battleOf(page)).phase === 'strike' && hits === 1, `${hits} bossHit`);
     // a click on Strike ⚔ itself: one Strike, and the button (disabled while the beat plays) keeps no focus, so S still skips
     await page.click('#spin-btn');
-    await page.waitForFunction((i) => window.__legion.index > i, bossHitAt(0));
+    await page.waitForFunction((i) => window.__legion.index > i, bossHitAt(1));
     const focus = await page.evaluate(() => document.activeElement?.id ?? '');
-    check(`${sz}: a click on Strike ⚔ releases one Strike and leaves no focus on the button`, (await hook(page)).sounds.includes('bossHit') && focus !== 'spin-btn', focus);
+    check(`${sz}: a click on Strike ⚔ releases one Strike and leaves no focus on the button`,
+      (await hook(page)).sounds.filter((x) => x === 'bossHit').length === 2 && focus !== 'spin-btn', focus);
     await page.keyboard.press('s');
     await settled(page, 1);
     check(`${sz}: S (Skip) right after a clicked Strike ends the round`, (await battleOf(page)).phase === 'none' && (await spinBtn(page)).name === S.spin);
-  }, size);
+  }, size, { autoBattle: false });
 }
 
 await group('V6.1 replay', 'speed=4', async ({ page }) => {

@@ -33,9 +33,10 @@
 // History replays a recent round watch-only: no balance change, no seen, no money.
 //
 // Auto / Manual Battle (src/battle.js): the player holds before each `boss` beat while the dialog over the lane is
-// open (15 s, then Auto Battle), and in Manual Battle before each Strike (Spin reads "Strike ⚔" with its seconds; Auto
-// and Buy are off; Space, Enter and a tap on the canvas strike too, 8 s, then it goes on). The holds are real time
-// whatever the speed, and count only while the page is visible. They pace the round; they never change it.
+// open (15 s, then Auto Battle; either choice lets the Lord appear), and in Manual Battle before each bossHit until a
+// Strike (Spin reads "Strike ⚔" with its seconds; Auto and Buy are off; Space, Enter and a tap on the canvas strike
+// too; 8 s, then it goes on). The holds are real time whatever the speed, and count only while the page is visible.
+// They pace the round; they never change it.
 import { createBattle } from './battle.js';
 import { coins } from './format.js';
 import { openHistory } from './history.js';

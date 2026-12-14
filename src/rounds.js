@@ -467,7 +467,7 @@ export function createRounds({
     player.skip();
     draw();
   }
-  /** Auto Battle or Manual Battle, while the choice is open: Auto Battle goes on at once, Manual at the first Strike. */
+  /** Auto Battle or Manual Battle, while the choice is open: either releases the boss beat at once (the Lord appears). */
   function chooseBattle(mode) {
     if (!player.playing) return false;
     const go = battle.choose(mode);

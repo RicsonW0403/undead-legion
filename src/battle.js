@@ -3,7 +3,8 @@
 //
 // Before each `boss` event the player holds while the choice is open (the Lord not yet shown), for up to CHOICE_MS;
 // no choice is Auto Battle. Every Boss fight asks again, a second one in the same round too, and nothing is
-// remembered. Manual Battle holds before the Lord rises and before each `bossHit` until a Strike, or STRIKE_MS. A
+// remembered. Either choice releases the boss beat at once (the Lord appears); Manual Battle then holds before each
+// `bossHit` of that fight until a Strike, or STRIKE_MS, so every Strike lands a hit. A
 // round watched from History, or one Auto spin started, is Auto Battle from the start and never holds.
 //
 // The deadlines are real time, whatever the playback speed, and count only while the page is visible: tick() counts
@@ -63,16 +64,15 @@ export function createBattle({ now, hidden }) {
       }
       return false;
     },
-    /** The player's choice: true releases the player now (Auto Battle); Manual keeps it held for the first Strike. */
+    /**
+     * The player's choice, while it is open: true releases the boss beat now, either way (the Lord appears). In Manual
+     * Battle each bossHit of this fight then waits for a Strike.
+     */
     choose(m) {
       if (phase !== 'choosing' || (m !== 'auto' && m !== 'manual')) return false;
       mode = m;
-      if (m === 'auto') {
-        close();
-        return true;
-      }
-      open('strike', STRIKE_MS);
-      return false;
+      close();
+      return true;
     },
     /** A Strike: true when a pending Strike is released. */
     strike() {

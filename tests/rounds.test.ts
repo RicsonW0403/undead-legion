@@ -784,7 +784,9 @@ describe('Auto Battle and Manual Battle', () => {
       expect(battle.view.phase).toBe('choosing')
       expect(g.game.spinAllowed()).toBe(false)
       if (manual) {
-        g.game.chooseBattle('manual')
+        g.game.chooseBattle('manual') // the Lord appears at once; the first bossHit waits for a Strike
+        expect(g.player.held).toBe(false)
+        reach({ e: 'bossHit' })
         expect(g.player.held).toBe(true)
         expect(battle.view.phase).toBe('strike')
       }
@@ -805,7 +807,7 @@ describe('Auto Battle and Manual Battle', () => {
     }
   })
 
-  it('chooseBattle and strike release the held player; Auto Battle at once, Manual at the Strike', async () => {
+  it('chooseBattle and strike release the held player: either choice at once, then each bossHit at its Strike in Manual', async () => {
     const { b, g, battle, reach } = rig()
     b.next.push({ spin: bossRound(7), balance: 99_900 }, { spin: bossRound(8), balance: 99_800 })
     await g.game.load()
@@ -822,14 +824,18 @@ describe('Auto Battle and Manual Battle', () => {
     await g.game.spin()
     reach(BOSS)
     g.game.chooseBattle('manual')
-    expect(g.player.releases).toBe(1)
-    expect(g.game.strike()).toBe(true)
+    expect(g.player.releases).toBe(2)
+    expect(g.player.held).toBe(false)
+    expect(g.game.strike()).toBe(false) // no Strike before the first bossHit
     expect(g.player.releases).toBe(2)
     reach({ e: 'bossHit' })
     expect(g.player.held).toBe(true)
     expect(g.game.strike()).toBe(true)
     expect(g.player.releases).toBe(3)
     expect(g.game.strike()).toBe(false)
+    reach({ e: 'bossHit' })
+    expect(g.game.strike()).toBe(true)
+    expect(g.player.releases).toBe(4)
     g.player.finish()
     await flush()
     expect(battle.view.phase).toBe('none')
