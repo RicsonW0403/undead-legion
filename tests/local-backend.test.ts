@@ -21,9 +21,9 @@ function memStorage(initial: Record<string, string> = {}) {
 const noEvents = ({ events: _e, ...rest }: Record<string, unknown>) => rest
 const spinIn = (bet = 100) => ({ key: 'k-' + Math.random().toString(36).slice(2, 10), bet })
 const save = (o: object) => JSON.stringify({ v: 1, balance: START, nextId: 1, spins: [], ...o })
-/** A Footman L1 that kills the protected 43-pay monster in one hit, then dies to a tier-5 monster; no crits. */
+/** A Infantry L1 that kills the protected 43-pay monster in one hit, then dies to a tier-5 monster; no crits. */
 const FOOTMAN = 'opening:0,protected:0,tier:800000,config:0,crit:999999,crit:999999'
-const footmanBackend = (storage = memStorage()) =>
+const infantryBackend = (storage = memStorage()) =>
   createLocalBackend({ storage, rules: QUIET, draw: forcedDraw(FOOTMAN, () => 0), reelDraw: () => 0 })
 
 it('starts with 1,000,000 demo coins and the sheet rules', async () => {
@@ -32,8 +32,8 @@ it('starts with 1,000,000 demo coins and the sheet rules', async () => {
   expect(me.rules).toEqual(RULES)
 })
 
-it('a Footman L1 that dies after one kill pays 43 at bet 100, settled with events, and is unseen until seen', async () => {
-  const b = footmanBackend()
+it('a Infantry L1 that dies after one kill pays 43 at bet 100, settled with events, and is unseen until seen', async () => {
+  const b = infantryBackend()
   const r = await b.spin(spinIn(100))
   expect(r.balance).toBe(START - 100 + 43)
   expect(r.spin).toMatchObject({ bet: 100, total: 4_300, normal: 4_300, feature: 0, kills: 1, payout: 43, status: 'settled', refunded: false, seenAt: null })
@@ -51,7 +51,7 @@ it('a Footman L1 that dies after one kill pays 43 at bet 100, settled with event
 })
 
 it('the same key twice is one spin and one debit', async () => {
-  const b = footmanBackend()
+  const b = infantryBackend()
   const input = spinIn()
   const a = await b.spin(input)
   const c = await b.spin(input)
@@ -69,14 +69,14 @@ it('refuses a bet that is not a step, a bad key, and a bet it cannot afford, lea
 })
 
 it('an unknown spin id is no_spin', async () => {
-  const b = footmanBackend()
+  const b = infantryBackend()
   await expect(b.getSpin(9)).rejects.toMatchObject({ code: 'no_spin' })
   await expect(b.seen(9)).rejects.toMatchObject({ code: 'no_spin' })
 })
 
 it('a reload keeps last and unseen unchanged', async () => {
   const storage = memStorage()
-  const r = await footmanBackend(storage).spin(spinIn())
+  const r = await infantryBackend(storage).spin(spinIn())
   const me = await createLocalBackend({ storage }).me()
   expect(me.last).toEqual(noEvents(r.spin))
   expect(me.unseen).toEqual(r.spin)

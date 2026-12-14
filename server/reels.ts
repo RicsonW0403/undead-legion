@@ -1,15 +1,15 @@
 // The Undead Legion reels (design R13): a 3x3 grid laid out after the round's result is drawn. The result's
-// symbol shows 3-5 (L1), 6-8 (L2) or 9 (L3) times, Feature Spin tier T shows T + 2 orbs, and every other
+// symbol shows 3-5 (L1), 6-8 (L2) or 9 (L3) times, Feature Spin tier T shows T + 2 crystals, and every other
 // symbol shows at most twice. Every draw is labelled 'reel'.
 import type { Draw } from './legion-rules.ts'
 
-export const SYMBOLS = ['footman', 'armoured', 'deathKnight', 'orb', 'skull', 'tombstone'] as const
+export const SYMBOLS = ['infantry', 'heavyArmour', 'knight', 'crystal', 'skull', 'tombstone'] as const
 export type ReelResult =
   | { kind: 'soldier'; type: 0 | 1 | 2; level: 1 | 2 | 3 }
   | { kind: 'feature'; tier: 1 | 2 | 3 }
   | { kind: 'blank' }
 
-const ORB = 3
+const CRYSTAL = 3
 
 /** 9 symbol indexes, row-major, showing `result`. */
 export function layoutReels(result: ReelResult, draw: Draw): number[] {
@@ -19,7 +19,7 @@ export function layoutReels(result: ReelResult, draw: Draw): number[] {
     main = result.type
     count = result.level === 3 ? 9 : result.level === 2 ? 6 + draw(3, 'reel') : 3 + draw(3, 'reel')
   } else if (result.kind === 'feature') {
-    main = ORB
+    main = CRYSTAL
     count = result.tier + 2
   }
   const cells: number[] = []
@@ -55,10 +55,10 @@ export function readReels(cells: number[]): ReelResult {
   if (wins.length === 0) return { kind: 'blank' }
   const s = wins[0]
   const n = shown[s]
-  if (s === ORB) {
+  if (s === CRYSTAL) {
     if (n > 5) throw bad()
     return { kind: 'feature', tier: (n - 2) as 1 | 2 | 3 }
   }
-  if (s > ORB) throw bad()
+  if (s > CRYSTAL) throw bad()
   return { kind: 'soldier', type: s as 0 | 1 | 2, level: n <= 5 ? 1 : n <= 8 ? 2 : 3 }
 }

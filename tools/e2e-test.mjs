@@ -1,6 +1,6 @@
 // Server mode end to end inside a stand-in games site, without the real one: a throwaway Postgres, a stand-in
 // platform wallet (tests/fake-platform.ts) behind a stand-in hub origin, the real Undead Legion server on the built
-// dist/ with PLATFORM_URL = that hub origin and a forced draw (ApiOptions.draw: Footman L1 kills the protected
+// dist/ with PLATFORM_URL = that hub origin and a forced draw (ApiOptions.draw: Infantry L1 kills the protected
 // 43-pay monster once, then dies), and Chromium opening the hub page, which iframes <game>/?launch=<token> and records
 // the game's messages (Contract 2). Server mode has no test hook, so everything is read from the DOM, the stand-in
 // platform and the database. Cases:
@@ -41,7 +41,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${srv.address().port}`)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// The draw: Footman L1 opens, kills the protected monsters (the first one of the table, each paid with the soldier's
+// The draw: Infantry L1 opens, kills the protected monsters (the first one of the table, each paid with the soldier's
 // streak), then dies to a tier 5 one (no chests, no crit). The win comes from the rules.
 const WIN = { opening: [0], protected: Array(RULES.protectedKills.normal).fill(0), heal: [PPM - 1], gold: [PPM - 1], featureChest: [PPM - 1], tier: [800_000], config: [0], crit: [PPM - 1] };
 const BET = 100;

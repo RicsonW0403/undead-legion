@@ -29,7 +29,7 @@ const BET = 100;
 const SAVE_KEY = 'undead-legion-local-v2';
 const PORTRAIT = { width: 390, height: 844 };
 const LANDSCAPE = { width: 844, height: 390 };
-// Openings (rules.opening walked in order): 0 is Footman L1 (its first monster is always one it kills in one hit, so
+// Openings (rules.opening walked in order): 0 is Infantry L1 (its first monster is always one it kills in one hit, so
 // the round wins); Feature Spin tier 1 follows the soldier bands (featureForce); the last ppm is blank (pays nothing).
 const WIN = 'opening:0';
 const FEATURE = featureForce(RULES, 1);
@@ -100,7 +100,7 @@ await group('forced win', `force=${WIN}&speed=2`, async ({ page }) => {
   await settled(page);
   const h = await hook(page);
   const payout = h.spin.payout;
-  check('the round wins (Footman L1 opening)', payout > 0 && h.spin.opening?.kind === 'soldier', JSON.stringify(h.spin.opening));
+  check('the round wins (Infantry L1 opening)', payout > 0 && h.spin.opening?.kind === 'soldier', JSON.stringify(h.spin.opening));
   check(`while playing (${samples.length} frames) the balance shows start − bet and WIN the placeholder`,
     samples.length > 20 && samples.every((x) => x.bal === coins(START - BET) && x.win === S.placeholder),
     JSON.stringify(samples.find((x) => x.bal !== coins(START - BET) || x.win !== S.placeholder)));

@@ -54,7 +54,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage full or blocked: not saved */ } },
 };
 
-// A level-2 Armoured against a tier-3 monster, with the reels showing six Armoured symbols (?scene=).
+// A level-2 Heavy Armour against a tier-3 monster, with the reels showing six Heavy Armour symbols (?scene=).
 const REELS = [1, 4, 1, 1, 0, 1, 5, 1, 1];
 const SAMPLES = {
   forest: {
@@ -62,7 +62,7 @@ const SAMPLES = {
     soldier: { id: 1, type: 1, level: 2, hp: 200, atk: 220, hpMult: 100, atkMult: 100 },
     monster: { tier: 3, hp: 80, maxHp: 300, pay: 17_200, protected: false },
   },
-  // Feature Spin tier 3: three soldiers with their multipliers, one fighting and two queued, against a tier-3 demon.
+  // Feature Spin tier 3: three soldiers with their multipliers, one fighting and two queued, against a tier-3 monster.
   hell: {
     world: 'feature', reels: REELS, kills: 2, stage: 1, total: 125_000, featureTier: 3, banner: null,
     soldier: { id: 2, type: 1, level: 2, hp: 800, atk: 440, hpMult: 400, atkMult: 200 },

@@ -159,6 +159,14 @@ describe('paytableRows', () => {
     expect(p.monsters[0].normal[0]).toEqual({ hp: 50, pay: '0.43×' })
     expect(p.monsters[4].feature[4]).toEqual({ hp: 923, pay: '10.17×' })
   })
+  it('names a monster per tier from S.monsters, the same in both modes, and the soldiers and the Lord', () => {
+    expect(S.monsters).toEqual(['Skeleton Soldier', 'Rotting Corpse', 'Ghoul', 'Death Knight', 'Lich King'])
+    expect(p.monsters.map((t: { tier: number }) => S.monsters[t.tier - 1])).toEqual(S.monsters)
+    expect(S.soldiers).toEqual(['Infantry', 'Heavy Armour', 'Knight'])
+    expect(S.undeadLord).toBe('Undead Lord')
+    expect(S).not.toHaveProperty('beasts')
+    expect(S).not.toHaveProperty('demons')
+  })
   it('has the chests: heal, gold and a Feature Spin chest of 0.29%', () => {
     expect(p.chests.heal.chance).toBe('20.00%')
     expect(p.chests.heal.values[0]).toEqual({ value: 50, chance: '50.00%' })
@@ -225,7 +233,7 @@ describe('featureForce: the local-mode Feature Spin test triggers', () => {
   })
   it('forces the start of each tier band, and the strongest soldier with a chest on its first kill', () => {
     expect([1, 2, 3].map((k) => featureForce(V59, k))).toEqual(['opening:300000', 'opening:301500', 'opening:302500'])
-    // Death Knight L3 (attack 390) is the last soldier band, starting at 300,000 - 200.
+    // Knight L3 (attack 390) is the last soldier band, starting at 300,000 - 200.
     expect(featureForce(V59, 'chest')).toBe('opening:299800,featureChest:0')
   })
   it('every trigger makes the engine play that Feature Spin, whatever the other draws (seeds 1-300)', () => {

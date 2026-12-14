@@ -18,7 +18,7 @@ let keys = 0
 const newKey = () => `key-${Date.now().toString(36)}-${++keys}`
 
 type Plan = Parameters<typeof forced>[0]
-/** Footman L1 opens, kills the protected 43-pay monster, then dies to the 520-HP one: total 43. */
+/** Infantry L1 opens, kills the protected 43-pay monster, then dies to the 520-HP one: total 43. */
 const WIN43: Plan = { opening: [0], protected: [0], heal: [PPM - 1], gold: [PPM - 1], featureChest: [PPM - 1], tier: [800_000], config: [0], crit: [PPM - 1] }
 /** Plays the same, but the first two kills (43 each) and a third reach a cap of 100. */
 const CAP: Plan = { opening: [0], protected: [0], tier: [0, 0], config: [0, 0] }
@@ -436,7 +436,7 @@ describe('the player API', () => {
 })
 
 describe('a round that cannot be played is refunded', () => {
-  /** Valid rules whose round never ends: a Footman of 100,000 HP with attack 1 heals 10,000 per kill of a 141-HP monster. */
+  /** Valid rules whose round never ends: a Infantry of 100,000 HP with attack 1 heals 10,000 per kill of a 141-HP monster. */
   const endless = (r: Rules) => {
     r.opening.soldier = [[PPM, 0, 0], [0, 0, 0], [0, 0, 0]]
     r.opening.feature = [0, 0, 0]

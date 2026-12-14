@@ -8,7 +8,7 @@ import { esc, openModal } from './ui.js';
 
 const time = (ms) => new Date(ms).toLocaleString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-/** The opening as words: "Footman L1", "Feature Spin T2", "Blank", or the placeholder; "Buy · Feature Spin T2" for a buy of that tier. */
+/** The opening as words: "Infantry L1", "Feature Spin T2", "Blank", or the placeholder; "Buy · Feature Spin T2" for a buy of that tier. */
 export function openingText(o, buy = null) {
   if (buy != null) return S.buyOpening(buy);
   if (!o) return S.placeholder;

@@ -55,7 +55,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 
 ## The game
 
-- **One soldier per spin.** The reels decide the opening: a soldier (Footman, Armoured or Death Knight, level 1 to 3),
+- **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
 - **The soldier fights alone.** It attacks first; a monster whose HP is at most the attack dies at once. Otherwise
   every attack has an 8.00% chance to crit and kill; if it does not, the monster loses HP and hits back with the HP it
@@ -70,7 +70,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   Feature Spin). From stage 6 monster HP and rewards grow 1.30× per stage, without limit.
 - **Chests**, rolled on every kill in this order: green (heal, 25.00%: +60 to +400 HP, no cap), gold (17.90%: the
   kill's reward ×2, ×3, ×5, ×10, ×25 or ×50) and purple (Feature Spin, 0.1085%; 0.60% inside Feature Spin).
-- **Feature Spin** is a hell world with demons. It summons 1, 2 or 3 soldiers by tier (tier 1, 2 or 3; 3, 4 or 5 orbs;
+- **Feature Spin** is a hell world of the same undead monsters. It summons 1, 2 or 3 soldiers by tier (tier 1, 2 or 3; 3, 4 or 5 crystals;
   `featureSoldiers.perTier`, `[1, 2, 3]`), with boosted HP and attack and its own reels. Each soldier's boost (×2 to ×12)
   is drawn from its tier's own row of weights, so higher tiers boost more. A purple chest inside
   Feature Spin adds one more soldier to a queue; when one dies the next takes over the same monster. When the last one falls, the normal world resumes with a fresh monster if the Feature Spin
@@ -104,7 +104,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   "Streak N" from the 2nd kill. A ×10 or ×12 boost pops up purple-gold with a stronger chime. Entering Feature Spin
   lasts longer at higher tiers (2.0, 2.6, 3.2 s at 1×), and each soldier rises from a burst of hellfire. A round that
   wins less than it cost has no celebration, jingle or win line (just "Won back X").
-- **Scenes.** The normal world is a forest with beasts; Feature Spin is hell with demons. All art is original pixel
+- **Scenes.** The normal world is a forest and Feature Spin is hell, both with the same undead monsters. All art is original pixel
   art drawn in code (`src/sprites.js`) behind an asset manifest (`src/assets.js`).
 
 ### Tables
@@ -116,18 +116,18 @@ game shows them for the live rules.
 
 | Opening | L1 | L2 | L3 |
 |---|---|---|---|
-| Footman | 8.74% | 3.12% | 0.62% |
-| Armoured | 5.08% | 1.82% | 0.36% |
-| Death Knight | 2.07% | 0.74% | 0.15% |
+| Infantry | 8.74% | 3.12% | 0.62% |
+| Heavy Armour | 5.08% | 1.82% | 0.36% |
+| Knight | 2.07% | 0.74% | 0.15% |
 | Feature Spin tier 1 / 2 / 3 | 0.0585% | 0.0243% | 0.0072% |
 
 Blank: 77.21%. A soldier opening is 22.70% of spins and a Feature Spin opening 0.09%.
 
 | Soldier | HP | Attack L1 / L2 / L3 |
 |---|---|---|
-| Footman | 180 | 60 / 140 / 250 |
-| Armoured | 320 | 110 / 210 / 320 |
-| Death Knight | 480 | 160 / 260 / 400 |
+| Infantry | 180 | 60 / 140 / 250 |
+| Heavy Armour | 320 | 110 / 210 / 320 |
+| Knight | 480 | 160 / 260 / 400 |
 
 | Monster tier | Normal HP / reward (×) | Feature Spin HP / reward (×) |
 |---|---|---|

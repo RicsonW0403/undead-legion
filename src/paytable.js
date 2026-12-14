@@ -27,8 +27,8 @@ export function openPaytable(rules) {
     <table class="pt">${head(S.ptSoldierCols)}<tbody>
       ${p.soldiers.map((s) => tr([S.soldiers[s.type], s.hp, ...s.atk])).join('')}
     </tbody></table>
-    ${monsters(S.ptMonsters, S.beasts, p.monsters, 'normal')}
-    ${monsters(S.ptDemons, S.demons, p.monsters, 'feature')}
+    ${monsters(S.ptMonsters, S.monsters, p.monsters, 'normal')}
+    ${monsters(S.ptDemons, S.monsters, p.monsters, 'feature')}
     <h4>${esc(S.ptChests)}</h4>
     <ul class="chests">
       <li class="heal"><b>${esc(S.ptHeal(p.chests.heal.chance))}</b><span>${list(p.chests.heal.values, S.ptHealValue)}</span></li>

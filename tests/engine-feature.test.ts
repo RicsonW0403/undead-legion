@@ -37,7 +37,7 @@ const MANY = withRules(QUIET, (r) => { r.featureSoldiers.count = [[PPM, 0, 0, 0]
 /** QUIET with the table's Feature Spin chest odds back on: heal and gold stay off. */
 const FEAT = withRules(QUIET, (r) => { r.chests.featurePpm = { ...V59.chests.featurePpm } })
 
-/** A Footman L1 drawn with HP x2 and attack x2: HP 200, attack 100. */
+/** A Infantry L1 drawn with HP x2 and attack x2: HP 200, attack 100. */
 const FOOTMAN_L1_X2 = { soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] }
 
 /**
@@ -209,11 +209,11 @@ describe('playRound, Feature Spin', () => {
     expect(ev[1]).toEqual({ e: 'enterFeature', tier: 3 })
     expect(ev[2]).toEqual({ e: 'legion', tier: 3, count: 3, strength: 100 })
     expect(of(ev, 'summon').slice(0, 3)).toEqual([
-      // Footman L1: HP 100 x 2, attack 50 x 4.
+      // Infantry L1: HP 100 x 2, attack 50 x 4.
       { e: 'summon', world: 'feature', queued: false, soldier: { id: 1, type: 0, level: 1, hp: 200, atk: 200, hpMult: 200, atkMult: 400, strength: 100, revived: false } },
-      // Armoured L2: HP 200 x 4, attack 220 x 6.
+      // Heavy Armour L2: HP 200 x 4, attack 220 x 6.
       { e: 'summon', world: 'feature', queued: true, soldier: { id: 2, type: 1, level: 2, hp: 800, atk: 1320, hpMult: 400, atkMult: 600, strength: 100, revived: false } },
-      // Death Knight L3: HP 300 x 8, attack 390 x 8.
+      // Knight L3: HP 300 x 8, attack 390 x 8.
       { e: 'summon', world: 'feature', queued: true, soldier: { id: 3, type: 2, level: 3, hp: 2400, atk: 3120, hpMult: 800, atkMult: 800, strength: 100, revived: false } },
     ])
     expect(ev.filter((x) => x.e === 'reels')).toHaveLength(1)
@@ -221,7 +221,7 @@ describe('playRound, Feature Spin', () => {
     expect(of(ev, 'takeover')).toEqual([{ e: 'takeover', soldier: 2 }, { e: 'takeover', soldier: 3 }])
   })
 
-  it('the neutral rules (every count row [PPM, 0, 0, 0]) make a direct tier 3 summon one soldier, with the opening still showing 5 orbs', () => {
+  it('the neutral rules (every count row [PPM, 0, 0, 0]) make a direct tier 3 summon one soldier, with the opening still showing 5 crystals', () => {
     expect(QUIET.featureSoldiers.count).toEqual([[PPM, 0, 0, 0], [PPM, 0, 0, 0], [PPM, 0, 0, 0]])
     const { res, ev } = play(QUIET, { opening: [TIER[2]], soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] })
     expect(res.opening).toEqual({ kind: 'feature', tier: 3 })
@@ -234,7 +234,7 @@ describe('playRound, Feature Spin', () => {
   })
 
   it('the first 5 Feature Spin monsters are protected within the attack, at stage 1; the 6th is not, at stage 2 (5)', () => {
-    // Footman L2 x2 / x2: HP 200, attack 280. The top protected value picks index 5 (HP 270).
+    // Infantry L2 x2 / x2: HP 200, attack 280. The top protected value picks index 5 (HP 270).
     const { res, ev, log } = play(QUIET, { opening: [TIER[0]], soldierType: [0], soldierLevel: [600_000], hpMult: [0], atkMult: [0] })
     const ms = of(ev, 'monster')
     expect(ms).toHaveLength(6)
@@ -265,7 +265,7 @@ describe('playRound, Feature Spin', () => {
   })
 
   it('protection checks the current soldier: after a takeover, the next monster is within the new attack (5)', () => {
-    // Footman L1 attack 30 x 2 = 60 has no legal config (the lowest is 75), so the first monster is a normal draw.
+    // Infantry L1 attack 30 x 2 = 60 has no legal config (the lowest is 75), so the first monster is a normal draw.
     const rules = withRules(MANY, (r) => { r.soldiers[0].atk[0] = 30 })
     const { ev, log } = play(rules, {
       opening: [TIER[1]], soldierType: [0, 0], soldierLevel: [0, 600_000], hpMult: [0, 0], atkMult: [0, 0],
@@ -280,7 +280,7 @@ describe('playRound, Feature Spin', () => {
       { e: 'counter', dmg: 105, soldierHp: -70 },
       { e: 'fall', soldier: 1 },
       { e: 'takeover', soldier: 2 },
-      // Soldier 2, Footman L2 attack 140 x 2 = 280, kills the 105 left; the next monster is protected within 280.
+      // Soldier 2, Infantry L2 attack 140 x 2 = 280, kills the 105 left; the next monster is protected within 280.
       { e: 'hit', dmg: 280, crit: false, monsterHp: 0 },
       { e: 'kill', pay: 19_200, total: 19_200, streak: 1, mult: 100 },
       { e: 'monster', world: 'feature', stage: 1, tier: 2, config: 5, hp: 270, pay: 14_200, protected: true },
@@ -288,7 +288,7 @@ describe('playRound, Feature Spin', () => {
   })
 
   it('a chest in the normal world enters Feature Spin; when it empties the normal soldier meets a monster of its own stage (R4, R7)', () => {
-    // Footman L1 (HP 100, attack 50) kills six 50-HP monsters: normal kills 6, stage 3. The 6th drops the chest.
+    // Infantry L1 (HP 100, attack 50) kills six 50-HP monsters: normal kills 6, stage 3. The 6th drops the chest.
     // Feature Spin kills 5 (stage 2 at the normal length 3) and the round's 11 kills (stage 4) must not be used.
     const { res, ev, log } = play(FEAT, {
       opening: [0], protected: [0, 0, 0, 0, 0, 0], tier: [0, 0, 0, 0, 0], config: [0, 0, 0, 0, 0],
@@ -403,7 +403,7 @@ describe('V6.1 mechanics: streak, tier boosts, purple chest by world, bought rou
   })
 
   it('a takeover starts the new soldier at kill 1; the normal soldier keeps its count across Feature Spin', () => {
-    // Normal Footman L3: kills 1 and 2 (protected), the 2nd drops a chest into a tier 2 Feature Spin of two soldiers.
+    // Normal Infantry L3: kills 1 and 2 (protected), the 2nd drops a chest into a tier 2 Feature Spin of two soldiers.
     // Soldier 1 kills one protected monster, then meets a 345-HP one it cannot kill and falls. Soldier 2 (attack x8) kills it
     // and falls to the next. The normal soldier resumes and its 3rd kill is its streak 3.
     const r = withRules(MANY, (x) => { x.chests.featurePpm = { normal: 100_000, feature: 0 }; x.protectedKills = { normal: 2, feature: 1 } })
@@ -443,7 +443,7 @@ describe('V6.1 mechanics: streak, tier boosts, purple chest by world, bought rou
     expect(rb.reinforcements).toBe(1)
   })
 
-  it('a buy of tier T skips the opening draw, shows T + 2 orbs and brings T soldiers from its count row; end.spent = price × PAY_UNIT', () => {
+  it('a buy of tier T skips the opening draw, shows T + 2 crystals and brings T soldiers from its count row; end.spent = price × PAY_UNIT', () => {
     for (const tier of [1, 2, 3] as const) {
       const draw = forced({ soldierType: [0, 0, 0], soldierLevel: [0, 0, 0], hpMult: [0, 0, 0], atkMult: [0, 0, 0] }, HIGH)
       const res = playRound(MANY, draw, { record: true, reelDraw: seededDraw(5), buy: tier })
@@ -860,7 +860,7 @@ describe('V7.2: Conquest, the Boss fight, Revival and the War Horn', () => {
   })
 
   it('a chest-entered Feature Spin returns to the paused normal soldier after the Lord falls', () => {
-    // Normal Footman L3 (HP 100, attack 250) kills a 50-HP monster; its purple chest enters a tier 1 Feature Spin, cleared at once.
+    // Normal Infantry L3 (HP 100, attack 250) kills a 50-HP monster; its purple chest enters a tier 1 Feature Spin, cleared at once.
     const rules = withRules(BOSSY, (r) => { r.chests.featurePpm = { normal: PPM, feature: 0 }; r.boss.hp = [400, 400, 400] })
     const { res, ev } = play(rules, {
       opening: [openingDraw(rules, { kind: 'soldier', type: 0, level: 3 })], protected: [0], featureTier: [0], ...INFANTRY_X4, treasure: [treasureDraw(rules, 100)],

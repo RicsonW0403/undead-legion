@@ -36,7 +36,7 @@ describe('reels', () => {
     expect(seen[3] + seen[4] + seen[5]).toBe(3000)
   })
 
-  it('shows orbs T + 2 times for Feature Spin tier T', () => {
+  it('shows crystals T + 2 times for Feature Spin tier T', () => {
     for (const tier of [1, 2, 3] as const) expect(counts(layoutReels({ kind: 'feature', tier }, seededDraw(7)))[3]).toBe(tier + 2)
   })
 

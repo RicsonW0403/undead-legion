@@ -453,7 +453,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /** Where queued soldier k stands (k may be fractional while the queue shuffles forward). */
   const queueAt = k => ({ x: Math.round(standAt(0).x - (k + 1) * L.queueStep * L.s), y: standAt(0).y });
   const soldierName = sol => (sol ? pick(ASSETS.soldiers, sol.type) : null);
-  const monsterName = (m, world) => (m ? pick(world === 'feature' ? ASSETS.demons : ASSETS.beasts, m.tier - 1) : null);
+  const monsterName = (m, world) => (m ? pick(ASSETS.monsters, m.tier - 1) : null);
   const walkBob = (t, moving) => (moving ? (Math.floor(t * 14) % 2) * L.s : 0);
 
   function drawSoldierLabels(soldier, name, at, hp = soldier.hp) {

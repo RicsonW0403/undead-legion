@@ -48,7 +48,7 @@ describe('sprites', () => {
 
   it('every name in the asset manifest is a sprite', () => {
     const all = names(ASSETS)
-    expect(all.length).toBe(3 + 5 + 5 + 6 + 3 + 1)
+    expect(all.length).toBe(3 + 5 + 1 + 1 + 6 + 3 + 1)
     for (const n of all) expect(SPRITES, n).toHaveProperty(n)
   })
 
@@ -58,8 +58,28 @@ describe('sprites', () => {
 
   it('fighters fill a 24×24 box (soldiers as 48×48 at res 2), symbols and chests are 16×16, the platform 32×8', () => {
     for (const n of ASSETS.soldiers) expect([SPRITES[n].w, SPRITES[n].h, SPRITES[n].res], n).toEqual([48, 48, 2])
-    for (const n of [...ASSETS.beasts, ...ASSETS.demons]) expect([SPRITES[n].w, SPRITES[n].h, SPRITES[n].res ?? 1], n).toEqual([24, 24, 1])
+    for (const n of ASSETS.monsters) expect([SPRITES[n].w, SPRITES[n].h, SPRITES[n].res ?? 1], n).toEqual([24, 24, 1])
     for (const n of [...ASSETS.symbols, ...Object.values(ASSETS.chests) as string[]]) expect([SPRITES[n].w, SPRITES[n].h], n).toEqual([16, 16])
     expect([SPRITES[ASSETS.platform].w, SPRITES[ASSETS.platform].h]).toEqual([32, 8])
+  })
+
+  it('keeps no sprite of the old roster or the old soldier and symbol names', () => {
+    const old = 'slime wolf boar treant bear imp hellhound fiend wraith pitLord footman armoured symOrb symFootman symArmoured symDeathKnight'.split(' ')
+    for (const n of old) expect(SPRITES, n).not.toHaveProperty(n)
+  })
+
+  it('draws the Undead Lord at least twice a monster\'s height, and has a coffin and its lid', () => {
+    const lord = SPRITES[ASSETS.boss]
+    expect(lord.h / (lord.res ?? 1)).toBeGreaterThanOrEqual(2 * 24)
+    expect(SPRITES).toHaveProperty(ASSETS.coffin)
+    expect(SPRITES).toHaveProperty('coffinLid')
+  })
+
+  it('names the V7.2 soldiers, monsters and symbols', () => {
+    expect(ASSETS.soldiers).toEqual(['infantry', 'heavyArmour', 'knight'])
+    expect(ASSETS.monsters).toEqual(['skeletonSoldier', 'rottingCorpse', 'ghoul', 'deathKnight', 'lichKing'])
+    expect(ASSETS.symbols).toEqual(['symInfantry', 'symHeavyArmour', 'symKnight', 'symCrystal', 'symSkull', 'symTombstone'])
+    expect(ASSETS.boss).toBe('undeadLord')
+    expect(ASSETS.coffin).toBe('coffin')
   })
 })

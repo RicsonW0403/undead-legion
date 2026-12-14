@@ -9,7 +9,7 @@
 // fromForm(fields) → a new rules object. It never touches the rules toForm read.
 import { PPM } from '../server/legion-rules.ts';
 
-const TYPES = ['Footman', 'Armoured', 'Death Knight'];
+const TYPES = ['Infantry', 'Heavy Armour', 'Knight'];
 const LEVELS = ['Level 1', 'Level 2', 'Level 3'];
 const TIERS = ['Tier 1', 'Tier 2', 'Tier 3', 'Tier 4', 'Tier 5'];
 
