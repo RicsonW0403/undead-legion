@@ -122,8 +122,7 @@ describe('simulate under the shipped rules', () => {
     for (const tier of [1, 2, 3] as const) {
       const b = simulate(RULES, 200_000, 3, [RULES.maxWin], undefined, { buy: tier }).buyStats!
       expect(b.price).toBe(RULES.buyFeature.price[tier - 1])
-      // V7.2's Boss fight (and its Clear Prize) comes with Task 2; until then a bought Feature Spin only has its Conquest pays.
-      expect(b.rtp).toBeGreaterThan(0.5)
+      expect(b.rtp).toBeGreaterThan(0.85)
       expect(b.rtp).toBeLessThan(1.05)
     }
   })

@@ -627,7 +627,10 @@ describe('Buy Feature', () => {
     expect(t.fake.moves[0]).toMatchObject({ kind: 'debit', amount: priceOf(3) })
   })
 
-  /** Valid rules whose round never ends (the same degenerate rules as the refund tests below). */
+  /**
+   * Valid rules whose round never ends (the same degenerate rules as the refund tests below). A bought Feature Spin is endless too:
+   * its Conquest quota, the largest checkRules allows, is not reached before MAX_EXCHANGES.
+   */
   const endless = (r: Rules) => {
     r.opening.soldier = [[PPM, 0, 0], [0, 0, 0], [0, 0, 0]]
     r.opening.feature = [0, 0, 0]
@@ -642,6 +645,7 @@ describe('Buy Feature', () => {
     for (const h of r.chests.heal) h.value = 10_000
     r.chests.goldPpm = 0
     r.chests.featurePpm = { normal: 0, feature: 0 }
+    r.boss.quota = [100_000, 100_000, 100_000]
     r.maxWin = 10_000_000
   }
 

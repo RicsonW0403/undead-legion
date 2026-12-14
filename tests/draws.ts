@@ -1,6 +1,6 @@
 // Test draws: forced values per label (falling back to a seeded draw), a log of every label drawn, and QUIET,
 // the rules with no chests so random heals and gold never change a test's script.
-import { PPM, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
+import { PPM, RULES, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
 import type { ReelResult } from '../server/reels.ts'
 
 export function forced(plan: Partial<Record<Label, number[]>>, fallback: Draw = seededDraw(1)): Draw & { left(): Partial<Record<Label, number[]>>; log: Label[] } {
@@ -175,6 +175,11 @@ export const QUIET: Rules = structuredClone(V59)
 QUIET.chests.healPpm = 0
 QUIET.chests.goldPpm = 0
 QUIET.chests.featurePpm = { normal: 0, feature: 0 }
+
+/** QUIET with the shipped Boss fight (Undead Lord HP and counter, Clear Prize, Lord's Treasure, War Horn) and Revival, but a Conquest quota of 2 kills, so the Boss fight comes at once. */
+export const BOSSY: Rules = structuredClone(QUIET)
+BOSSY.boss = { ...structuredClone(RULES.boss), quota: [2, 2, 2] }
+BOSSY.revival = structuredClone(RULES.revival)
 
 /** The first opening draw of `result`'s band under `rules`: the bands are walked soldier[type][level], feature[tier], blank. */
 export function openingDraw(rules: Rules, result: ReelResult): number {

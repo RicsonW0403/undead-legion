@@ -65,7 +65,7 @@ describe('worlds', () => {
     { e: 'hit', dmg: 30, crit: false, monsterHp: 50 },
     { e: 'fall', soldier: 2 },
     { e: 'takeover', soldier: 3 },
-    { e: 'exitFeature' },
+    { e: 'exitFeature', cleared: false, kills: 0, quota: 25, bossHp: null, bossMaxHp: null },
     { e: 'end', total: 9_900, normal: 1_000, feature: 8_900, capped: false, spent: PAY_UNIT },
   ]
   it('enterFeature starts a fresh world', () => {

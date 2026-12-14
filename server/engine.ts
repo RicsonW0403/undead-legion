@@ -3,6 +3,8 @@
 // reel layout, which uses `opts.reelDraw` and only when recording, so recording never changes the round.
 // The worlds live on a stack: the normal world at the bottom (absent when the round opened on Feature Spin),
 // a Feature Spin world pushed on top of it. Only the top world plays; popping it resumes the one below.
+// A Feature Spin world plays Conquest (monsters, as V6.1) until its kills reach the tier's quota, then the Boss fight
+// with the Undead Lord; it ends when the Lord falls (cleared) or when no soldier is left.
 import { MAX_EXCHANGES, PAY_UNIT, PPM, pickWeighted, roundHalfUp, scaledMonster, stageOf, tierWeights, type Draw, type Rules } from './legion-rules.ts'
 import { layoutReels, type ReelResult } from './reels.ts'
 
@@ -21,8 +23,14 @@ export type RoundEvent =
   | { e: 'enterFeature'; tier: 1 | 2 | 3 }
   | { e: 'legion'; tier: 1 | 2 | 3; count: number; strength: number }    // right after enterFeature: the coffins; strength in hundredths
   | { e: 'fall'; soldier: number }
+  | { e: 'revive'; soldier: SoldierView }                               // right after its fall: the revived soldier, now at the back of the queue
   | { e: 'takeover'; soldier: number }
-  | { e: 'exitFeature' }
+  | { e: 'boss'; tier: 1 | 2 | 3; hp: number; counter: number }         // the quota is reached (after that kill's chests): the Undead Lord appears
+  | { e: 'horn' }                                                       // the War Horn: followed by the Reinforcement's queued summon
+  | { e: 'bossHit'; dmg: number; crit: boolean; bossHp: number }       // bossHp after the hit (0 when the Lord falls)
+  | { e: 'bossCounter'; dmg: number; soldierHp: number }
+  | { e: 'bossFall'; prize: number; treasure: number; pay: number; total: number } // prize: the Clear Prize in pay units; treasure in hundredths; pay actually added (cap-truncated)
+  | { e: 'exitFeature'; cleared: boolean; kills: number; quota: number; bossHp: number | null; bossMaxHp: number | null } // bossHp and bossMaxHp null when the Lord was never reached
   | { e: 'end'; total: number; normal: number; feature: number; capped: boolean; spent: number } // spent: the round's cost in pay units
 
 /** Totals are in pay units (PAY_UNIT = one bet). */
@@ -30,17 +38,34 @@ export interface RoundResult {
   total: number; normal: number; feature: number; capped: boolean
   /** The bought Feature Spin tier, or null for a spin. */
   buy: 1 | 2 | 3 | null
-  opening: ReelResult; kills: number; featureEntries: number; reinforcements: number
+  opening: ReelResult; kills: number; featureEntries: number
+  /** Purple-chest Reinforcements in Feature Spin (War Horn ones are counted in `horns`). */
+  reinforcements: number
+  /** One per Feature Spin entry, in order: its tier, its opening soldier count, and whether the Undead Lord fell. */
+  features: { tier: 1 | 2 | 3; count: number; cleared: boolean }[]
+  revivals: number; horns: number
   /** null unless recording. */
   events: RoundEvent[] | null
 }
 
-/** A soldier in play: its view as summoned, its current HP and its own kill count (the streak). */
-interface Soldier { view: SoldierView; hp: number; kills: number }
+/** A soldier in play: its current view, its current HP and its own kill count (the streak). `summonHp` is the HP it was summoned with (Legion Strength included, heals excluded), kept for Revival. */
+interface Soldier { view: SoldierView; hp: number; kills: number; summonHp: number }
 /** A monster in play: `hp` is its current HP, `pay` its stage-scaled reward. */
 interface Foe { hp: number; pay: number }
-/** One world's state. `kills` drives its stage and protection (R4, R5). */
-interface WorldState { kind: World; tier: 1 | 2 | 3; kills: number; soldier: Soldier | null; queue: Soldier[]; monster: Foe | null }
+/**
+ * One world's state. `kills` drives its stage and protection (R4, R5). A Feature Spin world is in Conquest or the Boss fight; `bossHp` is the
+ * Undead Lord's HP once it has appeared, else null. The normal world stays in 'conquest' and never meets the Lord.
+ */
+interface WorldState { kind: World; tier: 1 | 2 | 3; kills: number; soldier: Soldier | null; queue: Soldier[]; monster: Foe | null; phase: 'conquest' | 'boss'; bossHp: number | null }
+
+/**
+ * Reading (n), PROVISIONAL until the reference JS settles it: in Conquest a purple chest rolls only on kills before the quota is
+ * reached, so the kill that reaches it (already counted in `kills`) rolls none. The normal world always rolls. Flipping the reading
+ * (a purple chest on the quota kill too) is the one-line change `kills <= quota` here.
+ */
+function rollsPurpleChest(rules: Rules, w: WorldState): boolean {
+  return w.kind === 'normal' || w.kills < rules.boss.quota[w.tier - 1]
+}
 
 export { MAX_EXCHANGES }
 
@@ -89,6 +114,9 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   let nextId = 1
   let featureEntries = 0
   let reinforcements = 0
+  let revivals = 0
+  let horns = 0
+  const features: RoundResult['features'] = []
   const stack: WorldState[] = []
 
   /** Adds up to `amount` to the round and to `world`'s subtotal, stopping at the cap (R10). Returns what was paid. */
@@ -115,7 +143,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   if (opening.kind === 'soldier') {
     const base = rules.soldiers[opening.type]
     const view: SoldierView = { id: nextId++, type: opening.type, level: opening.level, hp: base.hp, atk: base.atk[opening.level - 1], hpMult: 100, atkMult: 100, strength: 100, revived: false }
-    stack.push({ kind: 'normal', tier: 1, kills: 0, soldier: { view, hp: view.hp, kills: 0 }, queue: [], monster: null })
+    stack.push({ kind: 'normal', tier: 1, kills: 0, soldier: { view, hp: view.hp, kills: 0, summonHp: view.hp }, queue: [], monster: null, phase: 'conquest', bossHp: null })
     emit({ e: 'summon', world: 'normal', soldier: view, queued: false })
   } else if (opening.kind === 'feature') {
     enterFeatureFromOpening(opening.tier)
@@ -129,6 +157,10 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     if (++exchanges > MAX_EXCHANGES) throw new Error('round too long')
     const w = stack[stack.length - 1]
     const soldier = w.soldier!
+    if (w.phase === 'boss') {
+      bossTurn(w, soldier)
+      continue
+    }
     if (!w.monster) w.monster = spawn(w, soldier)
     const foe = w.monster
     const atk = soldier.view.atk
@@ -170,11 +202,59 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
       emit({ e: 'gold', mult, extra, total })
       if (done) break
     }
-    if (draw(PPM, 'featureChest') < rules.chests.featurePpm[w.kind]) featureChestHit(w)
+    if (rollsPurpleChest(rules, w) && draw(PPM, 'featureChest') < rules.chests.featurePpm[w.kind]) featureChestHit(w)
+    if (w.kind === 'feature' && w.kills >= rules.boss.quota[w.tier - 1]) startBossFight(w)
   }
 
   emit({ e: 'end', total, normal: sub.normal, feature: sub.feature, capped, spent })
-  return { total, normal: sub.normal, feature: sub.feature, capped, buy, opening, kills, featureEntries, reinforcements, events }
+  return { total, normal: sub.normal, feature: sub.feature, capped, buy, opening, kills, featureEntries, reinforcements, features, revivals, horns, events }
+
+  /** Conquest's quota is reached: the Undead Lord appears at full HP; no monster is left on the lane. */
+  function startBossFight(w: WorldState): void {
+    w.phase = 'boss'
+    w.bossHp = rules.boss.hp[w.tier - 1]
+    w.monster = null
+    emit({ e: 'boss', tier: w.tier, hp: w.bossHp, counter: rules.boss.counter[w.tier - 1] })
+  }
+
+  /**
+   * One Boss fight turn: the War Horn roll (every turn, the first included: reading p), the soldier's strike with its own crit roll
+   * (a crit does attack × critMult / 100, rounded half up), then the Lord's Treasure if the Lord falls, else the Lord's counter.
+   */
+  function bossTurn(w: WorldState, soldier: Soldier): void {
+    if (draw(PPM, 'horn') < rules.boss.hornPpm) {
+      emit({ e: 'horn' })
+      w.queue.push(summonFeatureSoldier(true, w.tier, 100))
+      horns++
+    }
+    const crit = draw(PPM, 'bossCrit') < rules.critPpm
+    const dmg = crit ? roundHalfUp(BigInt(soldier.view.atk) * BigInt(rules.boss.critMult), 100n) : soldier.view.atk
+    w.bossHp = Math.max(0, w.bossHp! - dmg)
+    emit({ e: 'bossHit', dmg, crit, bossHp: w.bossHp })
+    if (w.bossHp === 0) {
+      bossFell(w)
+      return
+    }
+    const counter = rules.boss.counter[w.tier - 1]
+    soldier.hp -= counter
+    emit({ e: 'bossCounter', dmg: counter, soldierHp: soldier.hp })
+    if (soldier.hp <= 0) soldierFell(w, soldier)
+  }
+
+  /**
+   * The Undead Lord fell: the Lord's Treasure t multiplies the tier's Clear Prize, and the round is paid prize × t (the cap applies).
+   * Feature Spin ends, cleared, and the paused normal world resumes; at the cap the round ends here, with no exitFeature.
+   */
+  function bossFell(w: WorldState): void {
+    const treasure = rules.boss.treasure[pickWeighted(rules.boss.treasure.map((x) => x.weight), draw(PPM, 'treasure'))].value
+    // Exact: the prize in units is a multiple of 100, so prize × treasure / 100 is whole.
+    const prize = rules.boss.prize[w.tier - 1] * PAY_UNIT / 100
+    const paid = pay(w.kind, prize * treasure / 100)
+    features[features.length - 1].cleared = true
+    emit({ e: 'bossFall', prize, treasure, pay: paid, total })
+    if (done) return
+    leaveFeature(w, true)
+  }
 
   /** R5: a new monster for world `w`, protected while its kills are below the protected count and a config is legal. */
   function spawn(w: WorldState, soldier: Soldier): Foe {
@@ -197,12 +277,12 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     return { hp: m.hp, pay: m.pay }
   }
 
-  /** The current soldier of `w` died: in the normal world the round ends (R9); in Feature Spin, R8. */
+  /** The current soldier of `w` died: in the normal world the round ends (R9); in Feature Spin, Revival then R8. */
   function soldierFell(w: WorldState, soldier: Soldier): void {
     emit({ e: 'fall', soldier: soldier.view.id })
     w.soldier = null
     if (w.kind === 'normal') done = true
-    else featureSoldierFell(w)
+    else featureSoldierFell(w, soldier)
   }
 
   /** The opening drew Feature Spin tier `tier` (R1, R4): no normal world, so the round ends with this world. */
@@ -231,9 +311,10 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     const count = pickWeighted(rules.featureSoldiers.count[tier - 1], draw(PPM, 'soldierCount')) + 1
     const strength = rules.featureSoldiers.strength[tier - 1][count - 1]
     emit({ e: 'legion', tier, count, strength })
+    features.push({ tier, count, cleared: false })
     const soldiers: Soldier[] = []
     for (let i = 0; i < count; i++) soldiers.push(summonFeatureSoldier(i > 0, tier, strength))
-    stack.push({ kind: 'feature', tier, kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null })
+    stack.push({ kind: 'feature', tier, kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null, phase: 'conquest', bossHp: null })
   }
 
   /**
@@ -256,21 +337,41 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     }
     const view: SoldierView = { id: nextId++, type, level, hp, atk, hpMult, atkMult, strength, revived: false }
     emit({ e: 'summon', world: 'feature', soldier: view, queued })
-    return { view, hp: view.hp, kills: 0 }
+    return { view, hp: view.hp, kills: 0, summonHp: view.hp }
   }
 
   /**
-   * A Feature Spin soldier died (R8): the next queued soldier takes over the same monster at its remaining HP.
-   * With none left the world ends (R4): the paused normal world resumes, or with no normal world the round ends.
+   * A Feature Spin soldier died (R8), in either phase. A soldier never revived rolls Revival (reading o): it comes back at the back of
+   * the queue with hpPct of its summoned HP and atkPct of its attack, at least 1 each, streak 0 (reading s), and no attack floor.
+   * Then the next queued soldier takes over the same monster at its remaining HP (reading q), or the Lord in the Boss fight.
+   * With none left Feature Spin ends, not cleared.
    */
-  function featureSoldierFell(w: WorldState): void {
+  function featureSoldierFell(w: WorldState, fallen: Soldier): void {
+    if (!fallen.view.revived && draw(PPM, 'revive') < rules.revival.ppm) {
+      // A new view: the fallen soldier's earlier events keep theirs.
+      const view: SoldierView = {
+        ...fallen.view,
+        hp: Math.max(1, roundHalfUp(BigInt(fallen.summonHp) * BigInt(rules.revival.hpPct), 100n)),
+        atk: Math.max(1, roundHalfUp(BigInt(fallen.view.atk) * BigInt(rules.revival.atkPct), 100n)),
+        revived: true,
+      }
+      emit({ e: 'revive', soldier: view })
+      w.queue.push({ view, hp: view.hp, kills: 0, summonHp: fallen.summonHp })
+      revivals++
+    }
     const next = w.queue.shift()
     if (next) {
       w.soldier = next
       emit({ e: 'takeover', soldier: next.view.id })
       return
     }
-    emit({ e: 'exitFeature' })
+    leaveFeature(w, false)
+  }
+
+  /** Feature Spin `w` ends, cleared or not (R4): the paused normal world resumes, or with no normal world the round ends. */
+  function leaveFeature(w: WorldState, cleared: boolean): void {
+    const bossMaxHp = w.bossHp === null ? null : rules.boss.hp[w.tier - 1]
+    emit({ e: 'exitFeature', cleared, kills: w.kills, quota: rules.boss.quota[w.tier - 1], bossHp: w.bossHp, bossMaxHp })
     stack.pop()
     if (stack.length === 0) done = true
   }

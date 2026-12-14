@@ -125,8 +125,8 @@ describe('scene beats', () => {
         }
       }
     }
-    expect([...seen].sort()).toEqual(['counter', 'end', 'enterFeature', 'exitFeature', 'fall', 'featureChest', 'gold',
-      'heal', 'hit', 'kill', 'legion', 'monster', 'reels', 'summon', 'takeover'])
+    expect([...seen].sort()).toEqual(['boss', 'bossCounter', 'bossHit', 'counter', 'end', 'enterFeature', 'exitFeature', 'fall', 'featureChest', 'gold',
+      'heal', 'hit', 'kill', 'legion', 'monster', 'reels', 'revive', 'summon', 'takeover'])
   })
 })
 
