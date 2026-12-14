@@ -66,7 +66,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   when there is one.
 - **Kill streak.** A soldier's kills in a row multiply each kill's reward: ×1.00, ×1.00, ×1.10, ×1.25, ×1.50, then
   ×2.00 from the 6th kill on (`streak`, in hundredths). The streak multiplies a gold chest's payout too. It resets
-  when the soldier dies, and a paused normal world keeps its soldier's count during Feature Spin.
+  when a soldier dies for good (a revived Feature Spin soldier keeps it), and a paused normal world keeps its soldier's count during Feature Spin.
 - **Kills and stages.** Each kill pays the monster's reward at once. Stage = ⌊kills ÷ 3⌋ + 1 in the normal world (÷ 5 in
   Feature Spin). From stage 6 monster HP and rewards grow 1.30× per stage, without limit.
 - **Chests**, rolled on every kill in this order: green (heal, 25.00%: +60 to +400 HP, no cap), gold (17.90%: the
