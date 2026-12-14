@@ -76,8 +76,6 @@ export function toForm(rules) {
   };
   fs.multWeights.forEach((row, t) => row.forEach((v, k) => add(`featureSoldiers.multWeights.${t}.${k}`, `Tier ${t + 1} boost ${k + 1} chance`, v, 'ppm',
     { section: fsec, table: 'fsMultWeights', row: `Tier ${t + 1}`, col: boostCol(k), sum: `fsMultWeights${t}` })));
-  fs.perTier.forEach((n, k) => add(`featureSoldiers.perTier.${k}`, `Soldiers per Feature Spin tier ${k + 1}`, n, 'int',
-    { section: fsec, table: 'fsPerTier', row: 'Soldiers per Feature Spin tier', col: TIERS[k] }));
   rules.featureTierFromChest.forEach((v, k) => add(`featureTierFromChest.${k}`, `Feature chest gives tier ${k + 1}`, v, 'ppm',
     { section: fsec, table: 'fsTier', row: 'Tier from a purple chest', col: TIERS[k], sum: 'fsTier' }));
 
@@ -128,7 +126,7 @@ function setPath(root, path, value) {
 }
 
 export function fromForm(fields) {
-  const rules = { schema: 2 }; // the page never edits it
+  const rules = { schema: 3 }; // the page never edits it
   for (const f of fields) setPath(rules, f.path, f.unit === 'bool' ? f.value !== 0 : f.value);
   return rules;
 }

@@ -203,13 +203,13 @@ export function placeLine(layout) {
 
 /**
  * The Buy Feature dialog: a row per tier (soldiers, price in bets, cost in coins) with a Buy button, disabled when the
- * balance can't cover it, then the note. `buy` = { prices, bet, balance, perTier } in cents; onBuy(tier, price) runs after the
+ * balance can't cover it, then the note. `buy` = { prices, bet, balance, ranges } in cents, `ranges` the { min, max } soldiers of tier 1, 2, 3; onBuy(tier, price) runs after the
  * dialog has closed, with the price (× the bet) the row showed.
  */
-export function openBuy({ prices, bet, balance, perTier }, onBuy) {
+export function openBuy({ prices, bet, balance, ranges }, onBuy) {
   const rows = prices.map((price, k) => {
     const cost = bet * price;
-    return `<li class="buy-row"><span class="buy-tier">${esc(S.buyTier(k + 1, perTier[k]))}</span><span class="buy-price">${esc(S.buyPrice(price))}</span>`
+    return `<li class="buy-row"><span class="buy-tier">${esc(S.buyTier(k + 1, ranges[k]))}</span><span class="buy-price">${esc(S.buyPrice(price))}</span>`
       + `<span class="buy-cost">${esc(S.buyCost(coins(cost)))}</span><button class="buy-go" data-tier="${k + 1}"${balance == null || balance < cost ? ' disabled' : ''}>${esc(S.buy)}</button></li>`;
   }).join('');
   const body = openModal(S.buyTitle, `<ul class="buy-list">${rows}</ul><p class="rules-text">${esc(S.buyNote)}</p>`);

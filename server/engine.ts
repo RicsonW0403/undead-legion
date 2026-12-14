@@ -3,13 +3,13 @@
 // reel layout, which uses `opts.reelDraw` and only when recording, so recording never changes the round.
 // The worlds live on a stack: the normal world at the bottom (absent when the round opened on Feature Spin),
 // a Feature Spin world pushed on top of it. Only the top world plays; popping it resumes the one below.
-import { MAX_EXCHANGES, PAY_UNIT, PPM, pickWeighted, scaledMonster, stageOf, tierWeights, type Draw, type Rules } from './legion-rules.ts'
+import { MAX_EXCHANGES, PAY_UNIT, PPM, pickWeighted, roundHalfUp, scaledMonster, stageOf, tierWeights, type Draw, type Rules } from './legion-rules.ts'
 import { layoutReels, type ReelResult } from './reels.ts'
 
 export type World = 'normal' | 'feature'
-export interface SoldierView { id: number; type: 0 | 1 | 2; level: 1 | 2 | 3; hp: number; atk: number; hpMult: number; atkMult: number } // mults 100 = none; id counts from 1 per round
+export interface SoldierView { id: number; type: 0 | 1 | 2; level: 1 | 2 | 3; hp: number; atk: number; hpMult: number; atkMult: number; strength: number; revived: boolean } // mults and strength 100 = none; hp and atk are final; id counts from 1 per round
 export type RoundEvent =
-  | { e: 'reels'; world: World; cells: number[] }                      // one 3×3 spin shown (opening, or a Feature Spin soldier's)
+  | { e: 'reels'; world: World; cells: number[] }                      // the opening's 3×3 spin shown
   | { e: 'summon'; world: World; soldier: SoldierView; queued: boolean } // queued: waits in the Feature Spin queue
   | { e: 'monster'; world: World; stage: number; tier: number; config: number; hp: number; pay: number; protected: boolean }
   | { e: 'hit'; dmg: number; crit: boolean; monsterHp: number }          // monsterHp after the hit (0 on a kill)
@@ -17,8 +17,9 @@ export type RoundEvent =
   | { e: 'kill'; pay: number; total: number; streak: number; mult: number } // pay actually added (cap-truncated); streak: the soldier's kill count, mult: the streak multiplier in hundredths
   | { e: 'heal'; amount: number; soldierHp: number }
   | { e: 'gold'; mult: number; extra: number; total: number }
-  | { e: 'featureChest'; world: World }                                 // followed by enterFeature (normal) or reels+summon (feature)
+  | { e: 'featureChest'; world: World }                                 // followed by enterFeature (normal) or a queued summon (feature)
   | { e: 'enterFeature'; tier: 1 | 2 | 3 }
+  | { e: 'legion'; tier: 1 | 2 | 3; count: number; strength: number }    // right after enterFeature: the coffins; strength in hundredths
   | { e: 'fall'; soldier: number }
   | { e: 'takeover'; soldier: number }
   | { e: 'exitFeature' }
@@ -113,7 +114,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
 
   if (opening.kind === 'soldier') {
     const base = rules.soldiers[opening.type]
-    const view: SoldierView = { id: nextId++, type: opening.type, level: opening.level, hp: base.hp, atk: base.atk[opening.level - 1], hpMult: 100, atkMult: 100 }
+    const view: SoldierView = { id: nextId++, type: opening.type, level: opening.level, hp: base.hp, atk: base.atk[opening.level - 1], hpMult: 100, atkMult: 100, strength: 100, revived: false }
     stack.push({ kind: 'normal', tier: 1, kills: 0, soldier: { view, hp: view.hp, kills: 0 }, queue: [], monster: null })
     emit({ e: 'summon', world: 'normal', soldier: view, queued: false })
   } else if (opening.kind === 'feature') {
@@ -218,22 +219,28 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     if (w.kind === 'normal') {
       enterFeature((pickWeighted(rules.featureTierFromChest, draw(PPM, 'featureTier')) + 1) as 1 | 2 | 3)
     } else {
-      w.queue.push(summonFeatureSoldier(true, w.tier))
+      w.queue.push(summonFeatureSoldier(true, w.tier, 100))
       reinforcements++
     }
   }
 
-  /** R4: a fresh Feature Spin world (kills 0) of tier T on top of the stack: T soldiers, the first fighting. */
+  /** R4: a fresh Feature Spin world (kills 0) of tier T on top of the stack: N soldiers drawn from the tier's count, each with its Legion Strength, the first fighting. */
   function enterFeature(tier: 1 | 2 | 3): void {
     featureEntries++
     emit({ e: 'enterFeature', tier })
+    const count = pickWeighted(rules.featureSoldiers.count[tier - 1], draw(PPM, 'soldierCount')) + 1
+    const strength = rules.featureSoldiers.strength[tier - 1][count - 1]
+    emit({ e: 'legion', tier, count, strength })
     const soldiers: Soldier[] = []
-    for (let i = 0; i < rules.featureSoldiers.perTier[tier - 1]; i++) soldiers.push(summonFeatureSoldier(i > 0, tier))
+    for (let i = 0; i < count; i++) soldiers.push(summonFeatureSoldier(i > 0, tier, strength))
     stack.push({ kind: 'feature', tier, kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null })
   }
 
-  /** R3: a Feature Spin soldier drawn as type, level, HP multiplier, attack multiplier, each shown on its own reel. */
-  function summonFeatureSoldier(queued: boolean, tier: 1 | 2 | 3): Soldier {
+  /**
+   * R3: a Feature Spin soldier drawn as type, level, HP multiplier, attack multiplier. Attack has a floor before Legion
+   * Strength (reading r); an opening soldier takes `strength` (100 for a Reinforcement), rounded half up.
+   */
+  function summonFeatureSoldier(queued: boolean, tier: 1 | 2 | 3, strength: number): Soldier {
     const fs = rules.featureSoldiers
     const type = pickWeighted(fs.type, draw(PPM, 'soldierType')) as 0 | 1 | 2
     const level = (pickWeighted(fs.level, draw(PPM, 'soldierLevel')) + 1) as 1 | 2 | 3
@@ -241,8 +248,13 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     const atkMult = fs.multValues[pickWeighted(fs.multWeights[tier - 1], draw(PPM, 'atkMult'))]
     const base = rules.soldiers[type]
     // Exact: checkRules keeps the multipliers whole multiples of 100 (reading g).
-    const view: SoldierView = { id: nextId++, type, level, hp: base.hp * hpMult / 100, atk: base.atk[level - 1] * atkMult / 100, hpMult, atkMult }
-    if (record) emit({ e: 'reels', world: 'feature', cells: layoutReels({ kind: 'soldier', type, level }, reelDraw!) })
+    let hp = base.hp * hpMult / 100
+    let atk = Math.max(fs.minAtk, base.atk[level - 1] * atkMult / 100)
+    if (strength !== 100) {
+      hp = roundHalfUp(BigInt(hp) * BigInt(strength), 100n)
+      atk = roundHalfUp(BigInt(atk) * BigInt(strength), 100n)
+    }
+    const view: SoldierView = { id: nextId++, type, level, hp, atk, hpMult, atkMult, strength, revived: false }
     emit({ e: 'summon', world: 'feature', soldier: view, queued })
     return { view, hp: view.hp, kills: 0 }
   }

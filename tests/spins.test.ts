@@ -75,6 +75,7 @@ const saveRules = async (t: Awaited<ReturnType<typeof setup>>, edit: (r: Rules) 
   edit(rules)
   // checkRules refuses a monster that pays more than maxWin, so tests with a tiny maxWin cap the pays too.
   for (const m of [...rules.monsters.normal, ...rules.monsters.feature]) m.pay = Math.min(m.pay, rules.maxWin)
+  rules.boss.prize = rules.boss.prize.map((p) => Math.min(p, rules.maxWin))
   const live = await t.rules.live()
   await t.rules.save(rules, live.version, 'test')
 }
@@ -335,13 +336,24 @@ describe('rules changed by an admin', () => {
   })
 })
 
-describe('rules saved with a perTier', () => {
-  it('the store keeps featureSoldiers.perTier through save and live', async () => {
+describe('rules saved with V7.2 fields', () => {
+  it('the store keeps featureSoldiers.count and strength, boss and revival through save and live', async () => {
     const t = await setup({ balance: 10_000 })
-    await saveRules(t, (r) => { r.featureSoldiers.perTier = [2, 2, 4] })
-    expect((await t.rules.live()).rules.featureSoldiers.perTier).toEqual([2, 2, 4])
+    const edit = (r: Rules) => {
+      r.featureSoldiers.count = [[0, 1_000_000, 0, 0], [0, 0, 1_000_000, 0], [0, 0, 0, 1_000_000]]
+      r.featureSoldiers.strength[0][1] = 90
+      r.boss.quota = [2, 3, 4]
+      r.revival.ppm = 250_000
+    }
+    await saveRules(t, edit)
+    const live = (await t.rules.live()).rules
+    expect(live.featureSoldiers.count[2]).toEqual([0, 0, 0, 1_000_000])
+    expect(live.featureSoldiers.strength[0][1]).toBe(90)
+    expect(live.boss.quota).toEqual([2, 3, 4])
+    expect(live.revival.ppm).toBe(250_000)
     const [row] = await t.sql<{ rules: Rules }[]>`select rules from legion_rules_revisions_v2 order by version desc limit 1`
-    expect(row.rules.featureSoldiers.perTier).toEqual([2, 2, 4])
+    expect(row.rules.boss.quota).toEqual([2, 3, 4])
+    expect(row.rules.featureSoldiers.count[1]).toEqual([0, 0, 1_000_000, 0])
   })
 })
 
@@ -373,8 +385,8 @@ describe('a spin held on the wallet keeps its snapshot (Review Focus 4)', () => 
       expect(t.fake.balance(t.playerId)).toBe(9_943)
       const [{ rules }] = await t.sql<{ rules: Rules & { revisionId: number | null } }[]>`select rules from legion_spins_v2 where id = ${id}`
       expect(rules.revisionId).toBe(v59Revision)
-      expect(rules.maxWin).toBe(RULES.maxWin)
-      expect(rules.betSteps).toEqual(RULES.betSteps)
+      expect(rules.maxWin).toBe(V59.maxWin)
+      expect(rules.betSteps).toEqual(V59.betSteps)
     })
   }
 })
@@ -504,14 +516,18 @@ describe('Buy Feature', () => {
     saveRules(t, (r) => { r.buyFeature = { enabled, price: price ?? r.buyFeature.price } }, RULES)
   const priceOf = (tier: number, bet = 100) => bet * RULES.buyFeature.price[tier - 1]
 
-  it('a buy of tier 2 at bet 100 debits its cost once and plays a tier-2 Feature Spin with 2 soldiers', async () => {
+  it('a buy of tier 2 at bet 100 debits its cost once and plays a tier-2 Feature Spin with its drawn count of soldiers', async () => {
     const t = await setup({ balance: 100_000, shipped: true })
     const cost = priceOf(2)
     expect(cost).toBe(24_800)
     const r = await t.spin({}, { buy: 2 })
     expect(r.status).toBe(200)
     expect(r.json.spin).toMatchObject({ bet: 100, buy: 2, cost, opening: { kind: 'feature', tier: 2 }, refunded: false })
-    expect(r.json.spin.events.filter((e: { e: string }) => e.e === 'summon')).toHaveLength(RULES.featureSoldiers.perTier[1])
+    const legion = r.json.spin.events.find((e: { e: string }) => e.e === 'legion')
+    expect(legion).toMatchObject({ tier: 2, strength: RULES.featureSoldiers.strength[1][legion.count - 1] })
+    expect(legion.count).toBeGreaterThanOrEqual(1)
+    expect(legion.count).toBeLessThanOrEqual(4)
+    expect(r.json.spin.events.filter((e: { e: string }) => e.e === 'summon').length).toBeGreaterThanOrEqual(legion.count)
     expect(r.json.spin.events.find((e: { e: string }) => e.e === 'end').spent).toBe(RULES.buyFeature.price[1] * PAY_UNIT)
     const ref = await refOf(t.sql, r.json.spin.id)
     expect(t.fake.moves[0]).toEqual({ kind: 'debit', txId: `bet:${ref}`, amount: cost })

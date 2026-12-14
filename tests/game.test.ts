@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { V59 } from './draws.ts'
 // @ts-expect-error plain JS module without types
-import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRows, percent, stepBet, validBet } from '../src/game.js'
+import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRows, percent, soldierRange, stepBet, validBet } from '../src/game.js'
 // @ts-expect-error plain JS module without types
 import { forcedDraw } from '../src/local-backend.js'
 import { playRound } from '../server/engine.ts'
-import { RULES, seededDraw } from '../server/legion-rules.ts'
+import { PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 
@@ -177,21 +177,16 @@ describe('paytableRows', () => {
 describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
   const withFs = (fs: Record<string, unknown>) => ({ ...V59, featureSoldiers: { ...V59.featureSoldiers, ...fs } })
   const featureLine = (rules: typeof V59) => S.ptRuleLines(paytableRows(rules)).find((l: string) => l.startsWith(`${S.feature} is`))
-  it('the shipped rules: each Feature Spin brings one soldier, HP and attack ×2 to ×8', () => {
+  it('the neutral rules: each Feature Spin brings one soldier, HP and attack ×2 to ×8', () => {
     const p = paytableRows(V59)
-    expect(p.perTier).toEqual([1, 1, 1])
+    expect(p.soldierRanges).toEqual([{ min: 1, max: 1 }, { min: 1, max: 1 }, { min: 1, max: 1 }])
     expect(p.featureMultRange).toEqual({ min: 2, max: 8 })
     expect(featureLine(V59)).toContain('Each Feature Spin brings one soldier (HP and attack ×2 to ×8)')
   })
-  it('perTier [1, 2, 3]: tier 1/2/3 brings 1/2/3 soldiers', () => {
-    expect(featureLine(withFs({ perTier: [1, 2, 3] }))).toContain('Tier 1/2/3 brings 1/2/3 soldiers (HP and attack ×2 to ×8)')
-  })
-  it('perTier [1, 1, 1]: each Feature Spin brings one soldier', () => {
-    const rules = withFs({ perTier: [1, 1, 1] })
-    expect(paytableRows(rules).perTier).toEqual([1, 1, 1])
-    const line = featureLine(rules)
-    expect(line).toContain('Each Feature Spin brings one soldier (HP and attack ×2 to ×8)')
-    expect(line).not.toContain('Tier 1/2/3')
+  it('count rows with several nonzero weights: tier 1/2/3 brings 1–3/1–4/1–4 soldiers', () => {
+    const rules = withFs({ count: RULES.featureSoldiers.count })
+    expect(paytableRows(rules).soldierRanges).toEqual([{ min: 1, max: 3 }, { min: 1, max: 4 }, { min: 1, max: 4 }])
+    expect(featureLine(rules)).toContain('Tier 1/2/3 brings 1–3/1–4/1–4 soldiers (HP and attack ×2 to ×8)')
   })
   it('the multiplier range follows featureSoldiers.multValues', () => {
     const rules = withFs({ multValues: [300, 1250], multWeights: [[500_000, 500_000], [500_000, 500_000], [500_000, 500_000]] })
@@ -206,6 +201,21 @@ describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
   it('the cap: the payment that reaches it ends the round, a kill or a gold chest', () => {
     const cap = S.ptRuleLines(paytableRows(V59)).find((l: string) => l.startsWith('A round pays at most'))
     expect(cap).toBe('A round pays at most 10,000.00× the bet; the payment that reaches it (a kill or a gold chest) ends the round.')
+  })
+})
+
+
+describe('soldierRange', () => {
+  it('RULES gives 1–3, 1–4, 1–4', () => {
+    expect([1, 2, 3].map((t) => soldierRange(RULES, t))).toEqual([{ min: 1, max: 3 }, { min: 1, max: 4 }, { min: 1, max: 4 }])
+  })
+  it('is the smallest and largest N with a nonzero weight, whatever lies between', () => {
+    const rules = { ...V59, featureSoldiers: { ...V59.featureSoldiers, count: [[0, 500_000, 0, 500_000], [PPM, 0, 0, 0], [0, 0, PPM, 0]] } }
+    expect([1, 2, 3].map((t) => soldierRange(rules, t))).toEqual([{ min: 2, max: 4 }, { min: 1, max: 1 }, { min: 3, max: 3 }])
+  })
+  it('the Buy Feature dialog row reads "Tier 3 · 1–4 soldiers"', () => {
+    expect(S.buyTier(3, soldierRange(RULES, 3))).toBe('Tier 3 · 1–4 soldiers')
+    expect(S.buyTier(1, { min: 1, max: 1 })).toBe('Tier 1 · 1 soldier')
   })
 })
 

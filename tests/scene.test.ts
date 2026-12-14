@@ -126,7 +126,7 @@ describe('scene beats', () => {
       }
     }
     expect([...seen].sort()).toEqual(['counter', 'end', 'enterFeature', 'exitFeature', 'fall', 'featureChest', 'gold',
-      'heal', 'hit', 'kill', 'monster', 'reels', 'summon', 'takeover'])
+      'heal', 'hit', 'kill', 'legion', 'monster', 'reels', 'summon', 'takeover'])
   })
 })
 

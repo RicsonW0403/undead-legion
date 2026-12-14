@@ -39,7 +39,7 @@ describe('playRound, normal world', () => {
   it('summons the opening soldier with its type, level, HP and attack and no boost', () => {
     const { res, ev } = play(QUIET, { opening: [openingDraw(V59, { kind: 'soldier', type: 0, level: 2 })], protected: [0], ...KILLER, crit: [PPM - 1] })
     expect(res.opening).toEqual({ kind: 'soldier', type: 0, level: 2 })
-    expect(ev[1]).toEqual({ e: 'summon', world: 'normal', queued: false, soldier: { id: 1, type: 0, level: 2, hp: 100, atk: 140, hpMult: 100, atkMult: 100 } })
+    expect(ev[1]).toEqual({ e: 'summon', world: 'normal', queued: false, soldier: { id: 1, type: 0, level: 2, hp: 100, atk: 140, hpMult: 100, atkMult: 100, strength: 100, revived: false } })
   })
 
   it('the protected first monster is the one config a Footman L1 kills in one hit, with no crit draw (R5, h)', () => {

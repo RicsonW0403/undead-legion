@@ -43,7 +43,7 @@ export function openPaytable(rules) {
       ${p.featureBoosts.tiers.map((row, k) => tr([S.ptTier(k + 1), ...row])).join('')}
     </tbody></table>
     ${p.buy ? `<h4>${esc(S.buyTitle)}</h4>${p.buy.enabled
-      ? `<table class="pt">${head(S.ptBuyCols)}<tbody>${p.buy.prices.map((x, k) => tr([S.ptTier(k + 1), p.perTier[k], S.ptPrice(x)])).join('')}</tbody></table>
+      ? `<table class="pt">${head(S.ptBuyCols)}<tbody>${p.buy.prices.map((x, k) => tr([S.ptTier(k + 1), S.ptCount(p.soldierRanges[k]), S.ptPrice(x)])).join('')}</tbody></table>
     <p class="rules-text">${esc(S.buyNote)}</p>`
       : `<p class="rules-text">${esc(S.ptBuyOff)}</p>`}` : ''}
     <h4>${esc(S.ptRules)}</h4>

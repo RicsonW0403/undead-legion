@@ -15,7 +15,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
 import { S } from '../src/strings.js';
-import { featureForce, percent } from '../src/game.js';
+import { featureForce, percent, soldierRange } from '../src/game.js';
 import { PPM, RULES } from '../server/legion-rules.ts';
 
 const base = process.argv[2] ?? 'http://localhost:5178';
@@ -441,7 +441,7 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
 // ---------- Buy Feature: BUY beside Spin in the bottom panel, its dialog, buying, and the rules switching it off ----------
 const RULES_KEY = 'undead-legion-test-rules-v2';
 const BUY = RULES.buyFeature;
-const PER_TIER = RULES.featureSoldiers.perTier;
+const RANGES = [1, 2, 3].map((t) => soldierRange(RULES, t));
 const visible = (page, sel) => page.$eval(sel, (el) => el.getClientRects().length > 0 && !el.closest('[hidden]')).catch(() => false);
 /** BUY's box in the bottom panel: inside the viewport, at least 44px tall, right after Spin on its row, overlapping neither Spin nor anything else. */
 const buyBox = (page) => page.$eval('#buy-btn', (el) => {
@@ -477,7 +477,7 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   await page.waitForSelector('#modal:not([hidden]) .buy-row');
   const rows = await page.$$eval('.buy-row', (rs) => rs.map((r) => [r.querySelector('.buy-tier').textContent, r.querySelector('.buy-price').textContent, r.querySelector('.buy-cost').textContent]));
   check('the dialog lists the three tiers at their price and cost at bet 1', JSON.stringify(rows)
-    === JSON.stringify(BUY.price.map((p, k) => [S.buyTier(k + 1, PER_TIER[k]), S.buyPrice(p), S.buyCost(coins(BET * p))])), JSON.stringify(rows));
+    === JSON.stringify(BUY.price.map((p, k) => [S.buyTier(k + 1, RANGES[k]), S.buyPrice(p), S.buyCost(coins(BET * p))])), JSON.stringify(rows));
   check('the dialog shows the title and the note', await text(page, '#modal-title') === S.buyTitle && (await text(page, '#modal .modal-body')).includes(S.buyNote));
   await page.screenshot({ path: 'shots/game-buy-390x844.png' });
   await page.click('.buy-go[data-tier="2"]');
@@ -488,7 +488,7 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   await settled(page, 1);
   const h = await hook(page);
   const soldiers = h.spin.events.filter((e) => e.e === 'summon').length;
-  check('tier 2: a tier-2 Feature Spin with at least 2 soldiers (a chest can bring more)', h.spin.buy === 2 && h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 2 && soldiers >= PER_TIER[1],
+  check('tier 2: a tier-2 Feature Spin with at least its smallest soldier count (a chest can bring more)', h.spin.buy === 2 && h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 2 && soldiers >= RANGES[1].min,
     JSON.stringify({ buy: h.spin.buy, opening: h.spin.opening, soldiers }));
   check('it took the cost: 248 coins at bet 1 less the payout', await balanceText(page) === coins(START - BET * BUY.price[1] + h.spin.payout), await balanceText(page));
   check('BUY is back once the round has settled', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));

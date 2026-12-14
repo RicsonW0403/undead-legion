@@ -1,7 +1,7 @@
 {
  "notes": {
-  "source": "Undead_Legion_V6.1_Feature强化版_含售价.pdf (Undead Legion V6.1 · Feature 强化版, 5 pages, 2026-12-11), as restated in docs/superpowers/specs/2026-12-11-undead-legion-v61-design.md. Units: probabilities in ppm (1/1,000,000), round money in pay units (1/10,000 of the bet), multipliers and pays in hundredths of the bet, HP and attack in integer points.",
-  "soldierTypes": "index 0 Footman, 1 Armoured, 2 Death Knight; opening.soldier[type][level-1]; opening.feature[tier-1]",
+  "source": "Undead_Legion_V7.2_完整游戏逻辑.pdf (Undead Legion V7.2 · 完整游戏逻辑, 4 pages, the merged V7.1 + V7.2 rules) with Undead_Legion_V7.1至V7.2_改动清单.pdf, as restated in docs/superpowers/specs/2026-12-12-undead-legion-v72-design.md. Units: probabilities in ppm (1/1,000,000), round money in pay units (1/10,000 of the bet), multipliers, pays, Legion Strength and prizes in hundredths of the bet, HP, attack, quota and counter in integer points.",
+  "soldierTypes": "index 0 Infantry, 1 Heavy Armour, 2 Knight; opening.soldier[type][level-1]; opening.feature[tier-1]; featureSoldiers.count and strength [tier-1][n-1]",
   "stageMultipliers": {
    "6": 130,
    "7": 169,
@@ -10,24 +10,29 @@
    "10": 371
   },
   "targets": {
-   "rtpTotal": 94.89,
-   "rtpNormal": 66.38,
-   "rtpFeature": 28.51,
+   "rtpTotal": 94.81,
+   "rtpNormal": 66.4,
+   "rtpFeature": 28.4,
    "buyMean": [
-    90.1,
+    90,
     235,
-    486.3
+    484.5
    ],
    "buyRtp": [
-    94.9,
     94.7,
-    94.8
+    94.7,
+    94.6
+   ],
+   "clear": [
+    17.8,
+    19.1,
+    19.4
    ]
   }
  },
  "rules": {
-  "schema": 2,
-  "maxWin": 1000000,
+  "schema": 3,
+  "maxWin": 500000,
   "betSteps": [
    100,
    200,
@@ -137,11 +142,98 @@
      90000
     ]
    ],
-   "perTier": [
-    1,
-    2,
-    3
-   ]
+   "count": [
+    [
+     700000,
+     250000,
+     50000,
+     0
+    ],
+    [
+     200000,
+     450000,
+     300000,
+     50000
+    ],
+    [
+     50000,
+     250000,
+     450000,
+     250000
+    ]
+   ],
+   "strength": [
+    [
+     113,
+     84,
+     71,
+     100
+    ],
+    [
+     141,
+     105,
+     88,
+     76
+    ],
+    [
+     163,
+     120,
+     99,
+     87
+    ]
+   ],
+   "minAtk": 100
+  },
+  "boss": {
+   "quota": [
+    15,
+    25,
+    35
+   ],
+   "hp": [
+    4320,
+    9890,
+    26090
+   ],
+   "counter": [
+    300,
+    450,
+    600
+   ],
+   "prize": [
+    21700,
+    53200,
+    110100
+   ],
+   "treasure": [
+    {
+     "value": 100,
+     "weight": 600000
+    },
+    {
+     "value": 150,
+     "weight": 240000
+    },
+    {
+     "value": 200,
+     "weight": 100000
+    },
+    {
+     "value": 300,
+     "weight": 50000
+    },
+    {
+     "value": 500,
+     "weight": 10000
+    }
+   ],
+   "critMult": 300,
+   "hornPpm": 30000
+  },
+  "revival": {
+   "ppm": 150000,
+   "hpPct": 50,
+   "atkPct": 50
   },
   "featureTierFromChest": [
    650000,
@@ -335,127 +427,127 @@
     {
      "tier": 1,
      "hp": 75,
-     "pay": 33
+     "pay": 27
     },
     {
      "tier": 1,
      "hp": 113,
-     "pay": 50
+     "pay": 41
     },
     {
      "tier": 1,
      "hp": 188,
-     "pay": 82
+     "pay": 67
     },
     {
      "tier": 1,
      "hp": 195,
-     "pay": 85
+     "pay": 70
     },
     {
      "tier": 1,
      "hp": 225,
-     "pay": 99
+     "pay": 81
     },
     {
      "tier": 2,
      "hp": 270,
-     "pay": 118
+     "pay": 97
     },
     {
      "tier": 2,
      "hp": 300,
-     "pay": 132
+     "pay": 108
     },
     {
      "tier": 2,
      "hp": 315,
-     "pay": 138
+     "pay": 113
     },
     {
      "tier": 2,
      "hp": 338,
-     "pay": 148
+     "pay": 121
     },
     {
      "tier": 2,
      "hp": 345,
-     "pay": 151
+     "pay": 124
     },
     {
      "tier": 3,
      "hp": 450,
-     "pay": 197
+     "pay": 162
     },
     {
      "tier": 3,
      "hp": 480,
-     "pay": 210
+     "pay": 172
     },
     {
      "tier": 3,
      "hp": 518,
-     "pay": 227
+     "pay": 186
     },
     {
      "tier": 3,
      "hp": 540,
-     "pay": 237
+     "pay": 194
     },
     {
      "tier": 3,
      "hp": 578,
-     "pay": 253
+     "pay": 207
     },
     {
      "tier": 4,
      "hp": 600,
-     "pay": 263
+     "pay": 216
     },
     {
      "tier": 4,
      "hp": 638,
-     "pay": 280
+     "pay": 230
     },
     {
      "tier": 4,
      "hp": 675,
-     "pay": 296
+     "pay": 243
     },
     {
      "tier": 4,
      "hp": 713,
-     "pay": 313
+     "pay": 257
     },
     {
      "tier": 4,
      "hp": 750,
-     "pay": 329
+     "pay": 270
     },
     {
      "tier": 5,
      "hp": 780,
-     "pay": 342
+     "pay": 280
     },
     {
      "tier": 5,
      "hp": 818,
-     "pay": 359
+     "pay": 294
     },
     {
      "tier": 5,
      "hp": 855,
-     "pay": 375
+     "pay": 307
     },
     {
      "tier": 5,
      "hp": 885,
-     "pay": 388
+     "pay": 318
     },
     {
      "tier": 5,
      "hp": 923,
-     "pay": 405
+     "pay": 332
     }
    ]
   },
@@ -520,7 +612,7 @@
    "price": [
     95,
     248,
-    513
+    512
    ]
   }
  }

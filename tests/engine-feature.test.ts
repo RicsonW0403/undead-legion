@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkRules, PAY_UNIT, PPM, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
+import { checkRules, PAY_UNIT, PPM, RULES, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type RoundResult } from '../server/engine.ts'
 import { readReels } from '../server/reels.ts'
 import { forced, openingDraw, QUIET, V59 } from './draws.ts'
@@ -31,8 +31,8 @@ const startOf = (i: number) => BANDS.slice(0, i).reduce((a, b) => a + b, 0)
 const TIER = [startOf(9), startOf(10), startOf(11)]
 const BLANK = startOf(12)
 
-/** QUIET with a Feature Spin of tier T bringing T soldiers, to test the queue and takeovers from the opening. */
-const MANY = withRules(QUIET, (r) => { r.featureSoldiers.perTier = [1, 2, 3] })
+/** QUIET with a Feature Spin of tier T bringing T soldiers (the soldier count row is certain), to test the queue and takeovers from the opening. */
+const MANY = withRules(QUIET, (r) => { r.featureSoldiers.count = [[PPM, 0, 0, 0], [0, PPM, 0, 0], [0, 0, PPM, 0]] })
 
 /** QUIET with the table's Feature Spin chest odds back on: heal and gold stay off. */
 const FEAT = withRules(QUIET, (r) => { r.chests.featurePpm = { ...V59.chests.featurePpm } })
@@ -41,7 +41,7 @@ const FEAT = withRules(QUIET, (r) => { r.chests.featurePpm = { ...V59.chests.fea
 const FOOTMAN_L1_X2 = { soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] }
 
 /**
- * Checks every invariant a recorded round must hold: one `reels` first and one `end` last that matches the
+ * Checks every invariant a recorded round must hold: one `reels` first (the opening's, the only one) and one `end` last that matches the
  * result, totals non-decreasing up to the cap, Feature Spin entries and exits alternating (open only at a capped
  * end), each payment in the subtotal of the world on top, monsters only in the world on top, takeovers in queue order (FIFO), protected monsters within the current soldier's attack, every Feature
  * Spin soldier shown on its own reel, and the counts in the result matching the events.
@@ -79,14 +79,13 @@ function checkRound(rules: Rules, res: RoundResult) {
         worlds.push({ kind: 'normal', queue: [] })
         current.normal = x.soldier.atk
       } else {
-        const reels = ev[i - 1] as Extract<RoundEvent, { e: 'reels' }>
-        expect(reels).toMatchObject({ e: 'reels', world: 'feature' })
-        expect(readReels(reels.cells)).toEqual({ kind: 'soldier', type: x.soldier.type, level: x.soldier.level })
-        expect(x.queued).toBe(ev[i - 2].e !== 'enterFeature')
+        expect(x.queued).toBe(ev[i - 1].e !== 'legion')
+        expect(x.soldier.strength === 100 || ev.slice(0, i).some((y) => y.e === 'legion' && y.strength === x.soldier.strength)).toBe(true)
         if (!x.queued) current.feature = x.soldier.atk
         else top().queue.push(x.soldier.id)
       }
     } else if (x.e === 'enterFeature') {
+      expect(ev[i + 1]).toMatchObject({ e: 'legion', tier: x.tier })
       flips += 'E'
       worlds.push({ kind: 'feature', queue: [] })
     } else if (x.e === 'exitFeature') {
@@ -109,7 +108,8 @@ function checkRound(rules: Rules, res: RoundResult) {
   expect(of(ev, 'kill')).toHaveLength(res.kills)
   expect(of(ev, 'enterFeature')).toHaveLength(res.featureEntries)
   expect(of(ev, 'featureChest').filter((x) => x.world === 'feature')).toHaveLength(res.reinforcements)
-  expect(of(ev, 'reels')).toHaveLength(1 + of(ev, 'summon').filter((x) => x.world === 'feature').length)
+  expect(of(ev, 'reels')).toHaveLength(1)
+  expect(of(ev, 'legion')).toHaveLength(res.featureEntries)
 }
 
 describe('playRound, Feature Spin', () => {
@@ -133,34 +133,31 @@ describe('playRound, Feature Spin', () => {
     expect(play(QUIET, { opening: [BLANK] }).res.opening).toEqual({ kind: 'blank' })
   })
 
-  it('a direct tier 3 summons three boosted soldiers, each on its own reel, the first fighting (R3, R4, g)', () => {
+  it('a direct tier 3 draws its count (3), then summons three boosted soldiers with no reels event, the first fighting (R3, R4, g)', () => {
     const { res, ev, log } = play(MANY, {
       opening: [TIER[2]],
       soldierType: [0, 600_000, 900_000], soldierLevel: [0, 600_000, 900_000], hpMult: [0, 600_000, 950_000], atkMult: [600_000, 850_000, 950_000],
     })
     expect(res.opening).toEqual({ kind: 'feature', tier: 3 })
-    expect(log.slice(0, 13)).toEqual(['opening', ...Array(3).fill(['soldierType', 'soldierLevel', 'hpMult', 'atkMult']).flat()])
-    expect(ev.slice(0, 8).map((x) => x.e)).toEqual(['reels', 'enterFeature', 'reels', 'summon', 'reels', 'summon', 'reels', 'summon'])
+    expect(log.slice(0, 14)).toEqual(['opening', 'soldierCount', ...Array(3).fill(['soldierType', 'soldierLevel', 'hpMult', 'atkMult']).flat()])
+    expect(ev.slice(0, 6).map((x) => x.e)).toEqual(['reels', 'enterFeature', 'legion', 'summon', 'summon', 'summon'])
     expect(ev[1]).toEqual({ e: 'enterFeature', tier: 3 })
+    expect(ev[2]).toEqual({ e: 'legion', tier: 3, count: 3, strength: 100 })
     expect(of(ev, 'summon').slice(0, 3)).toEqual([
       // Footman L1: HP 100 x 2, attack 50 x 4.
-      { e: 'summon', world: 'feature', queued: false, soldier: { id: 1, type: 0, level: 1, hp: 200, atk: 200, hpMult: 200, atkMult: 400 } },
+      { e: 'summon', world: 'feature', queued: false, soldier: { id: 1, type: 0, level: 1, hp: 200, atk: 200, hpMult: 200, atkMult: 400, strength: 100, revived: false } },
       // Armoured L2: HP 200 x 4, attack 220 x 6.
-      { e: 'summon', world: 'feature', queued: true, soldier: { id: 2, type: 1, level: 2, hp: 800, atk: 1320, hpMult: 400, atkMult: 600 } },
+      { e: 'summon', world: 'feature', queued: true, soldier: { id: 2, type: 1, level: 2, hp: 800, atk: 1320, hpMult: 400, atkMult: 600, strength: 100, revived: false } },
       // Death Knight L3: HP 300 x 8, attack 390 x 8.
-      { e: 'summon', world: 'feature', queued: true, soldier: { id: 3, type: 2, level: 3, hp: 2400, atk: 3120, hpMult: 800, atkMult: 800 } },
+      { e: 'summon', world: 'feature', queued: true, soldier: { id: 3, type: 2, level: 3, hp: 2400, atk: 3120, hpMult: 800, atkMult: 800, strength: 100, revived: false } },
     ])
-    for (const i of [2, 4, 6]) {
-      const s = (ev[i + 1] as Extract<RoundEvent, { e: 'summon' }>).soldier
-      expect(ev[i]).toMatchObject({ e: 'reels', world: 'feature' })
-      expect(readReels((ev[i] as Extract<RoundEvent, { e: 'reels' }>).cells)).toEqual({ kind: 'soldier', type: s.type, level: s.level })
-    }
+    expect(ev.filter((x) => x.e === 'reels')).toHaveLength(1)
     expect(of(ev, 'monster')[0].world).toBe('feature')
     expect(of(ev, 'takeover')).toEqual([{ e: 'takeover', soldier: 2 }, { e: 'takeover', soldier: 3 }])
   })
 
-  it('the shipped rules (perTier [1,1,1]) make a direct tier 3 summon one soldier, with the opening still showing 5 orbs', () => {
-    expect(QUIET.featureSoldiers.perTier).toEqual([1, 1, 1])
+  it('the neutral rules (every count row [PPM, 0, 0, 0]) make a direct tier 3 summon one soldier, with the opening still showing 5 orbs', () => {
+    expect(QUIET.featureSoldiers.count).toEqual([[PPM, 0, 0, 0], [PPM, 0, 0, 0], [PPM, 0, 0, 0]])
     const { res, ev } = play(QUIET, { opening: [TIER[2]], soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0] })
     expect(res.opening).toEqual({ kind: 'feature', tier: 3 })
     expect(of(ev, 'summon')).toHaveLength(1)
@@ -234,12 +231,13 @@ describe('playRound, Feature Spin', () => {
     })
     const c = ev.findIndex((x) => x.e === 'featureChest')
     expect(ev[c - 1]).toEqual({ e: 'kill', pay: 4_300, total: 25_800, streak: 6, mult: 100 })
-    expect(ev.slice(c, c + 4).map((x) => x.e)).toEqual(['featureChest', 'enterFeature', 'reels', 'summon'])
+    expect(ev.slice(c, c + 4).map((x) => x.e)).toEqual(['featureChest', 'enterFeature', 'legion', 'summon'])
     expect(ev[c]).toEqual({ e: 'featureChest', world: 'normal' })
     expect(ev[c + 1]).toEqual({ e: 'enterFeature', tier: 1 })
-    expect(ev[c + 3]).toEqual({ e: 'summon', world: 'feature', queued: false, soldier: { id: 2, type: 0, level: 1, hp: 200, atk: 100, hpMult: 200, atkMult: 200 } })
+    expect(ev[c + 2]).toEqual({ e: 'legion', tier: 1, count: 1, strength: 100 })
+    expect(ev[c + 3]).toEqual({ e: 'summon', world: 'feature', queued: false, soldier: { id: 2, type: 0, level: 1, hp: 200, atk: 100, hpMult: 200, atkMult: 200, strength: 100, revived: false } })
     const f = log.indexOf('featureTier')
-    expect(log.slice(f - 1, f + 5)).toEqual(['featureChest', 'featureTier', 'soldierType', 'soldierLevel', 'hpMult', 'atkMult'])
+    expect(log.slice(f - 1, f + 6)).toEqual(['featureChest', 'featureTier', 'soldierCount', 'soldierType', 'soldierLevel', 'hpMult', 'atkMult'])
     const x = ev.findIndex((e) => e.e === 'exitFeature')
     expect(ev.slice(x - 1)).toEqual([
       { e: 'fall', soldier: 2 },
@@ -260,13 +258,11 @@ describe('playRound, Feature Spin', () => {
       opening: [TIER[0]], featureChest: [0], soldierType: [0, 0], soldierLevel: [0, 0], hpMult: [0, 0], atkMult: [0, 0],
     })
     const k = ev.findIndex((x) => x.e === 'kill')
-    expect(ev.slice(k, k + 4)).toEqual([
+    expect(ev.slice(k, k + 3)).toEqual([
       { e: 'kill', pay: 6_400, total: 6_400, streak: 1, mult: 100 },
       { e: 'featureChest', world: 'feature' },
-      ev[k + 2],
-      { e: 'summon', world: 'feature', queued: true, soldier: { id: 2, type: 0, level: 1, hp: 200, atk: 100, hpMult: 200, atkMult: 200 } },
+      { e: 'summon', world: 'feature', queued: true, soldier: { id: 2, type: 0, level: 1, hp: 200, atk: 100, hpMult: 200, atkMult: 200, strength: 100, revived: false } },
     ])
-    expect(ev[k + 2]).toMatchObject({ e: 'reels', world: 'feature' })
     expect(log).not.toContain('featureTier')
     const f = log.indexOf('featureChest')
     expect(log.slice(f, f + 5)).toEqual(['featureChest', 'soldierType', 'soldierLevel', 'hpMult', 'atkMult'])
@@ -382,19 +378,19 @@ describe('V6.1 mechanics: streak, tier boosts, purple chest by world, bought rou
     expect(rb.reinforcements).toBe(1)
   })
 
-  it('a buy of tier T skips the opening draw, shows T + 2 orbs and brings perTier[T-1] soldiers; end.spent = price × PAY_UNIT', () => {
+  it('a buy of tier T skips the opening draw, shows T + 2 orbs and brings T soldiers from its count row; end.spent = price × PAY_UNIT', () => {
     for (const tier of [1, 2, 3] as const) {
       const draw = forced({ soldierType: [0, 0, 0], soldierLevel: [0, 0, 0], hpMult: [0, 0, 0], atkMult: [0, 0, 0] }, HIGH)
       const res = playRound(MANY, draw, { record: true, reelDraw: seededDraw(5), buy: tier })
       checkRound(MANY, res)
       const ev = res.events!
       expect(draw.log).not.toContain('opening')
-      expect(draw.log[0]).toBe('soldierType')
+      expect(draw.log.slice(0, 2)).toEqual(['soldierCount', 'soldierType'])
       expect(res.buy).toBe(tier)
       expect(res.opening).toEqual({ kind: 'feature', tier })
       expect((ev[0] as Extract<RoundEvent, { e: 'reels' }>).cells.filter((c) => c === 3)).toHaveLength(tier + 2)
       expect(readReels((ev[0] as Extract<RoundEvent, { e: 'reels' }>).cells)).toEqual({ kind: 'feature', tier })
-      expect(of(ev, 'summon')).toHaveLength(MANY.featureSoldiers.perTier[tier - 1])
+      expect(of(ev, 'summon')).toHaveLength(tier)
       expect(ev[ev.length - 1]).toMatchObject({ e: 'end', spent: MANY.buyFeature.price[tier - 1] * PAY_UNIT })
     }
     expect(playRound(QUIET, seededDraw(3)).buy).toBeNull()
@@ -409,6 +405,107 @@ describe('V6.1 mechanics: streak, tier boosts, purple chest by world, bought rou
     const ev = res.events!
     expect(ev[ev.length - 1]).toEqual({ e: 'end', total: cap, normal: 0, feature: cap, capped: true, spent: r.buyFeature.price[0] * PAY_UNIT })
     expect(of(ev, 'exitFeature')).toEqual([])
+  })
+})
+
+/** QUIET with the shipped soldiers, boosts, soldier counts, Legion Strength and attack floor (the V7.2 Feature Spin soldier tables). */
+const V72 = withRules(QUIET, (r) => {
+  const fs = structuredClone(RULES.featureSoldiers)
+  r.soldiers = structuredClone(RULES.soldiers)
+  r.featureSoldiers = fs
+})
+const sumTo = (row: number[], n: number) => row.slice(0, n).reduce((a, b) => a + b, 0)
+
+describe('V7.2: the soldier count and Legion Strength of a Feature Spin entry (R3, R4)', () => {
+  it('a tier-3 Feature Spin draws 4 soldiers and gives each opening soldier Legion Strength x0.87', () => {
+    // The count draw at the start of the 4th band picks N = 4. Infantry L1 (HP 180, attack 60), boosts x4 / x4 (multWeights[2] index 1).
+    const { ev, log } = play(V72, {
+      opening: [TIER[2]], soldierCount: [sumTo(RULES.featureSoldiers.count[2], 3)],
+      soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0],
+    })
+    expect(log.slice(0, 3)).toEqual(['opening', 'soldierCount', 'soldierType'])
+    expect(ev.slice(1, 3)).toEqual([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 4, strength: 87 }])
+    const summons = of(ev, 'summon')
+    expect(summons.map((x) => x.queued)).toEqual([false, true, true, true])
+    expect(summons[0].soldier).toMatchObject({ hp: 626, atk: 209, hpMult: 400, atkMult: 400, strength: 87, revived: false })
+    for (const x of summons) expect(x.soldier.strength).toBe(87)
+    expect(ev.some((x) => x.e === 'reels' && x.world === 'feature')).toBe(false)
+  })
+
+  it('the count draw picks the first row index whose cumulative weight is above it', () => {
+    for (const tier of [1, 2, 3] as const) {
+      const row = RULES.featureSoldiers.count[tier - 1]
+      for (let n = 1; n <= 4; n++) {
+        if (row[n - 1] === 0) continue
+        for (const d of [sumTo(row, n - 1), sumTo(row, n) - 1]) {
+          const { ev } = play(V72, { opening: [TIER[tier - 1]], soldierCount: [d] })
+          expect(of(ev, 'legion')[0]).toEqual({ e: 'legion', tier, count: n, strength: RULES.featureSoldiers.strength[tier - 1][n - 1] })
+          expect(of(ev, 'summon').filter((x) => x.world === 'feature')).toHaveLength(n)
+        }
+      }
+    }
+  })
+
+  it('the attack floor applies before Legion Strength: minAtk 300 makes an attack of 240 into 300, then x0.87 = 261', () => {
+    const rules = withRules(V72, (r) => { r.featureSoldiers.minAtk = 300 })
+    const { ev } = play(rules, {
+      opening: [TIER[2]], soldierCount: [sumTo(RULES.featureSoldiers.count[2], 3)],
+      soldierType: [0], soldierLevel: [0], hpMult: [0], atkMult: [0],
+    })
+    expect(of(ev, 'summon')[0].soldier).toMatchObject({ atk: 261, atkMult: 400, strength: 87 })
+  })
+
+  it('a purple-chest Reinforcement takes no Legion Strength (strength 100, HP = base x boost)', () => {
+    const rules = withRules(V72, (r) => { r.chests.featurePpm = { normal: 0, feature: PPM } })
+    const { res, ev } = play(rules, {
+      opening: [TIER[0]], soldierCount: [0], featureChest: [0],
+      soldierType: [0, 0], soldierLevel: [0, 0], hpMult: [0, 0], atkMult: [0, 0],
+    })
+    expect(res.reinforcements).toBeGreaterThanOrEqual(1)
+    const [first, reinforcement] = of(ev, 'summon')
+    // Tier 1, N = 1: Lone Soldier x1.13. Infantry L1 x2 / x2: HP 360, attack 120.
+    expect(first.soldier).toMatchObject({ hp: 407, atk: 136, strength: 113 })
+    expect(reinforcement).toMatchObject({ queued: true, soldier: { hp: 360, atk: 120, hpMult: 200, atkMult: 200, strength: 100, revived: false } })
+  })
+
+  it('every Feature Spin entry (reels, chest, buy) emits legion with the drawn count', () => {
+    const rules = withRules(V72, (r) => { r.chests.featurePpm = { normal: PPM, feature: 0 } })
+    const reels = play(V72, { opening: [TIER[1]], soldierCount: [sumTo(RULES.featureSoldiers.count[1], 1)] })
+    expect(of(reels.ev, 'legion')).toEqual([{ e: 'legion', tier: 2, count: 2, strength: 105 }])
+    const chest = play(rules, {
+      opening: [0], featureChest: [0], featureTier: [0], soldierCount: [sumTo(RULES.featureSoldiers.count[0], 1)],
+    })
+    const c = chest.ev.findIndex((x) => x.e === 'enterFeature')
+    expect(chest.ev.slice(c - 1, c + 2)).toMatchObject([{ e: 'featureChest', world: 'normal' }, { e: 'enterFeature', tier: 1 }, { e: 'legion', tier: 1, count: 2, strength: 84 }])
+    for (const tier of [1, 2, 3] as const) {
+      const draw = forced({ soldierCount: [sumTo(RULES.featureSoldiers.count[tier - 1], 1)] }, HIGH)
+      const res = playRound(V72, draw, { record: true, reelDraw: seededDraw(5), buy: tier })
+      checkRound(V72, res)
+      expect(of(res.events!, 'legion')).toEqual([{ e: 'legion', tier, count: 2, strength: RULES.featureSoldiers.strength[tier - 1][1] }])
+      expect(draw.log.slice(0, 2)).toEqual(['soldierCount', 'soldierType'])
+    }
+  })
+
+  it('draws the count even when its row has one weight', () => {
+    const { log } = play(QUIET, { opening: [TIER[0]] })
+    expect(log.filter((l) => l === 'soldierCount')).toHaveLength(1)
+  })
+
+  it('holds the event invariants with the shipped counts, strengths and boosts (seeds 1-500)', () => {
+    const rules = withRules(V72, (r) => {
+      r.opening = structuredClone(RULES.opening)
+      r.opening.feature = [100_000, 100_000, 100_000]
+      r.opening.blank = PPM - r.opening.soldier.flat().reduce((a, b) => a + b, 0) - 300_000
+      r.chests.featurePpm = { normal: 50_000, feature: 50_000 }
+    })
+    expect(checkRules(rules)).toEqual([])
+    let entries = 0
+    for (let seed = 1; seed <= 500; seed++) {
+      const res = playRound(rules, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) })
+      checkRound(rules, res)
+      entries += res.featureEntries
+    }
+    expect(entries).toBeGreaterThan(100)
   })
 })
 

@@ -1,6 +1,6 @@
 // Test draws: forced values per label (falling back to a seeded draw), a log of every label drawn, and QUIET,
 // the rules with no chests so random heals and gold never change a test's script.
-import { seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
+import { PPM, seededDraw, type Draw, type Label, type Rules } from '../server/legion-rules.ts'
 import type { ReelResult } from '../server/reels.ts'
 
 export function forced(plan: Partial<Record<Label, number[]>>, fallback: Draw = seededDraw(1)): Draw & { left(): Partial<Record<Label, number[]>>; log: Label[] } {
@@ -25,9 +25,9 @@ export function forced(plan: Partial<Record<Label, number[]>>, fallback: Draw = 
   return Object.assign(draw, { left, log })
 }
 
-/** The V5.9-R2 tables with neutral V6.1 mechanics (one soldier per Feature Spin, flat boosts, no streak, 5% crit, 1 protected normal kill, 0.29% purple chest): the frozen fixture for tests that assert V5.9 figures. */
+/** The V5.9-R2 tables with neutral V6.1 and V7.2 mechanics (one soldier per Feature Spin, Legion Strength 100, no attack floor, a Boss quota that is never reached, no Revival or War Horn, flat boosts, no streak, 5% crit, 1 protected normal kill, 0.29% purple chest): the frozen fixture for tests that assert V5.9 figures. */
 export const V59: Rules = {
-  schema: 2,
+  schema: 3,
   maxWin: 1000000,
   betSteps: [100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500],
   opening: {
@@ -62,8 +62,20 @@ export const V59: Rules = {
       [600000, 250000, 100000, 50000],
       [600000, 250000, 100000, 50000],
     ],
-    perTier: [1, 1, 1],
+    count: [[PPM, 0, 0, 0], [PPM, 0, 0, 0], [PPM, 0, 0, 0]],
+    strength: [[100, 100, 100, 100], [100, 100, 100, 100], [100, 100, 100, 100]],
+    minAtk: 0,
   },
+  boss: {
+    quota: [100_000, 100_000, 100_000],
+    hp: [1000, 1000, 1000],
+    counter: [100, 100, 100],
+    prize: [10000, 10000, 10000],
+    treasure: [{ value: 100, weight: PPM }],
+    critMult: 300,
+    hornPpm: 0,
+  },
+  revival: { ppm: 0, hpPct: 50, atkPct: 50 },
   featureTierFromChest: [500000, 350000, 150000],
   critPpm: 50000,
   protectedKills: { normal: 1, feature: 5 },

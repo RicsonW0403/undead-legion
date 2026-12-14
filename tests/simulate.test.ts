@@ -102,7 +102,7 @@ describe('simulate', () => {
   })
 })
 
-describe('simulate under the V6.1 rules', () => {
+describe('simulate under the shipped rules', () => {
   const N = 1_000_000
   const s = simulate(RULES, N, 7)
   const c = s.byCap[0]
@@ -113,7 +113,7 @@ describe('simulate under the V6.1 rules', () => {
     expect(Math.abs(s.openings.feature - feature * N)).toBeLessThan(100)
     expect(s.openings.blank + s.openings.soldier + s.openings.feature).toBe(N)
   })
-  it('returns about the PDF\'s 94.89% in total, within a loose band for 1M rounds (the full run is in docs/rtp)', () => {
+  it('returns about the PDF\'s 94.81% in total, within a loose band for 1M rounds (the full run is in docs/rtp)', () => {
     expect(c.rtp).toBeGreaterThan(0.9)
     expect(c.rtp).toBeLessThan(1)
     expect(Math.abs(c.rtpNormal + c.rtpFeature - c.rtp)).toBeLessThan(1e-9)
@@ -122,7 +122,8 @@ describe('simulate under the V6.1 rules', () => {
     for (const tier of [1, 2, 3] as const) {
       const b = simulate(RULES, 200_000, 3, [RULES.maxWin], undefined, { buy: tier }).buyStats!
       expect(b.price).toBe(RULES.buyFeature.price[tier - 1])
-      expect(b.rtp).toBeGreaterThan(0.85)
+      // V7.2's Boss fight (and its Clear Prize) comes with Task 2; until then a bought Feature Spin only has its Conquest pays.
+      expect(b.rtp).toBeGreaterThan(0.5)
       expect(b.rtp).toBeLessThan(1.05)
     }
   })

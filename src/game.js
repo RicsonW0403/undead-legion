@@ -90,6 +90,16 @@ const times = (h) => `×${Math.floor(h / 100)}.${String(h % 100).padStart(2, '0'
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 /**
+ * The smallest and largest number of opening soldiers a Feature Spin of `tier` (1-3) can bring: the lowest and highest N
+ * whose `count` weight is above zero.
+ */
+export function soldierRange(rules, tier) {
+  const row = rules.featureSoldiers.count[tier - 1];
+  const ns = row.map((w, i) => (w > 0 ? i + 1 : 0)).filter((n) => n > 0);
+  return { min: Math.min(...ns), max: Math.max(...ns) };
+}
+
+/**
  * The paytable's numbers, formatted:
  * - soldiers: [{ type, hp, atk: [L1, L2, L3], odds: [L1, L2, L3] }] (the opening's chance of each soldier and level);
  * - featureOpening: [tier 1, 2, 3], blank: the chance of an empty opening;
@@ -100,7 +110,7 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * - streak: the kill streak's multipliers by kill count ("×1.10"); featureBoosts: { values: ["×2" …], tiers: [per tier, per
  *   value: its chance, or "—" for none] }; buy: { enabled, prices: [×bet for tier 1, 2, 3] } or null without Buy Feature;
  * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength;
- * - perTier: the soldiers a Feature Spin of tier 1, 2, 3 brings; featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
+ * - soldierRanges: [{ min, max }] the soldiers a Feature Spin of tier 1, 2, 3 can bring; featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
  */
 export function paytableRows(rules) {
   const tiers = [1, 2, 3, 4, 5];
@@ -130,7 +140,7 @@ export function paytableRows(rules) {
       tiers: rules.featureSoldiers.multWeights.map((row) => row.map((w) => (w === 0 ? '—' : percent(w)))),
     },
     buy: rules.buyFeature ? { enabled: rules.buyFeature.enabled === true, prices: rules.buyFeature.price.slice() } : null,
-    perTier: rules.featureSoldiers.perTier.slice(),
+    soldierRanges: [1, 2, 3].map((t) => soldierRange(rules, t)),
     featureMultRange: {
       min: Math.min(...rules.featureSoldiers.multValues) / 100,
       max: Math.max(...rules.featureSoldiers.multValues) / 100,

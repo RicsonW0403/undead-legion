@@ -1,4 +1,4 @@
-// The Undead Legion rules shared by the server, the page and the tools: the V6.1 tables as one rules
+// The Undead Legion rules shared by the server, the page and the tools: the V7.2 tables as one rules
 // object, the stage multipliers, weighted picks, the rule checks and a seeded random source.
 // All units are integers (design "Units"): probabilities in ppm out of 1,000,000, pays and multipliers in
 // hundredths of the bet, round money in pay units (PAY_UNIT per bet), HP and attack in points, money in cents.
@@ -12,6 +12,7 @@ export const MAX_EXCHANGES = 100_000
 
 export type Label = 'opening' | 'featureTier' | 'soldierType' | 'soldierLevel' | 'hpMult' | 'atkMult'
   | 'protected' | 'tier' | 'config' | 'crit' | 'heal' | 'healAmount' | 'gold' | 'goldMult' | 'featureChest' | 'reel'
+  | 'soldierCount' | 'bossCrit' | 'treasure' | 'revive' | 'horn'
 /** A uniform integer in [0, n). */
 export type Draw = (n: number, label: Label) => number
 /** `weight` is in ppm. */
@@ -19,15 +20,24 @@ export interface Weighted { value: number; weight: number }
 /** `tier` 1..5; `pay` in hundredths of the bet (a kill pays `pay` × 100 pay units). */
 export interface Monster { tier: number; hp: number; pay: number }
 export interface Rules {
-  schema: 2
+  schema: 3
+  /** In hundredths of the bet: 500,000 is 5,000×. */
   maxWin: number
   betSteps: number[]
   /** soldier[type 0..2][level-1], feature[tier-1], blank; ppm. */
   opening: { soldier: number[][]; feature: number[]; blank: number }
-  /** Index = type: 0 Footman, 1 Armoured, 2 Death Knight. */
+  /** Index = type: 0 Infantry, 1 Heavy Armour, 2 Knight. */
   soldiers: { hp: number; atk: number[] }[]
-  /** `multValues`: the HP and attack boosts in hundredths; `multWeights[tier - 1][i]`: ppm of `multValues[i]` in a Feature Spin of that tier; `perTier`: how many soldiers a Feature Spin of tier 1, 2, 3 summons. */
-  featureSoldiers: { type: number[]; level: number[]; multValues: number[]; multWeights: number[][]; perTier: number[] }
+  /**
+   * `multValues`: the HP and attack boosts in hundredths; `multWeights[tier - 1][i]`: ppm of `multValues[i]` in a Feature Spin of that tier.
+   * `count[tier - 1][n - 1]`: ppm of n = 1..4 opening soldiers; `strength[tier - 1][n - 1]`: Legion Strength in hundredths (113 = ×1.13);
+   * `minAtk`: the attack floor in points, applied before Legion Strength.
+   */
+  featureSoldiers: { type: number[]; level: number[]; multValues: number[]; multWeights: number[][]; count: number[][]; strength: number[][]; minAtk: number }
+  /** The Boss fight, tiers 1..3: Conquest `quota` kills, the Undead Lord's `hp` and `counter` (points), the Clear Prize `prize` and Lord's Treasure `treasure` (hundredths, weights ppm); `critMult` in hundredths; `hornPpm`: the War Horn chance per turn. */
+  boss: { quota: number[]; hp: number[]; counter: number[]; prize: number[]; treasure: Weighted[]; critMult: number; hornPpm: number }
+  /** Revival: the ppm chance, and the percent of summoned HP and of attack a revived soldier keeps. */
+  revival: { ppm: number; hpPct: number; atkPct: number }
   featureTierFromChest: number[]
   critPpm: number
   protectedKills: { normal: number; feature: number }
@@ -46,8 +56,8 @@ export interface Rules {
 }
 
 export const RULES: Rules = {
-  schema: 2,
-  maxWin: 1_000_000,
+  schema: 3,
+  maxWin: 500_000,
   betSteps: [100, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 2500],
   opening: {
     soldier: [
@@ -81,8 +91,34 @@ export const RULES: Rules = {
       [260000, 400000, 220000, 90000, 30000, 0],
       [0, 110000, 350000, 300000, 150000, 90000],
     ],
-    perTier: [1, 2, 3],
+    count: [
+      [700000, 250000, 50000, 0],
+      [200000, 450000, 300000, 50000],
+      [50000, 250000, 450000, 250000],
+    ],
+    strength: [
+      [113, 84, 71, 100],
+      [141, 105, 88, 76],
+      [163, 120, 99, 87],
+    ],
+    minAtk: 100,
   },
+  boss: {
+    quota: [15, 25, 35],
+    hp: [4320, 9890, 26090],
+    counter: [300, 450, 600],
+    prize: [21700, 53200, 110100],
+    treasure: [
+      { value: 100, weight: 600000 },
+      { value: 150, weight: 240000 },
+      { value: 200, weight: 100000 },
+      { value: 300, weight: 50000 },
+      { value: 500, weight: 10000 },
+    ],
+    critMult: 300,
+    hornPpm: 30000,
+  },
+  revival: { ppm: 150000, hpPct: 50, atkPct: 50 },
   featureTierFromChest: [650000, 270000, 80000],
   critPpm: 80_000,
   protectedKills: { normal: 2, feature: 5 },
@@ -125,31 +161,31 @@ export const RULES: Rules = {
       { tier: 5, hp: 615, pay: 103 },
     ],
     feature: [
-      { tier: 1, hp: 75, pay: 33 },
-      { tier: 1, hp: 113, pay: 50 },
-      { tier: 1, hp: 188, pay: 82 },
-      { tier: 1, hp: 195, pay: 85 },
-      { tier: 1, hp: 225, pay: 99 },
-      { tier: 2, hp: 270, pay: 118 },
-      { tier: 2, hp: 300, pay: 132 },
-      { tier: 2, hp: 315, pay: 138 },
-      { tier: 2, hp: 338, pay: 148 },
-      { tier: 2, hp: 345, pay: 151 },
-      { tier: 3, hp: 450, pay: 197 },
-      { tier: 3, hp: 480, pay: 210 },
-      { tier: 3, hp: 518, pay: 227 },
-      { tier: 3, hp: 540, pay: 237 },
-      { tier: 3, hp: 578, pay: 253 },
-      { tier: 4, hp: 600, pay: 263 },
-      { tier: 4, hp: 638, pay: 280 },
-      { tier: 4, hp: 675, pay: 296 },
-      { tier: 4, hp: 713, pay: 313 },
-      { tier: 4, hp: 750, pay: 329 },
-      { tier: 5, hp: 780, pay: 342 },
-      { tier: 5, hp: 818, pay: 359 },
-      { tier: 5, hp: 855, pay: 375 },
-      { tier: 5, hp: 885, pay: 388 },
-      { tier: 5, hp: 923, pay: 405 },
+      { tier: 1, hp: 75, pay: 27 },
+      { tier: 1, hp: 113, pay: 41 },
+      { tier: 1, hp: 188, pay: 67 },
+      { tier: 1, hp: 195, pay: 70 },
+      { tier: 1, hp: 225, pay: 81 },
+      { tier: 2, hp: 270, pay: 97 },
+      { tier: 2, hp: 300, pay: 108 },
+      { tier: 2, hp: 315, pay: 113 },
+      { tier: 2, hp: 338, pay: 121 },
+      { tier: 2, hp: 345, pay: 124 },
+      { tier: 3, hp: 450, pay: 162 },
+      { tier: 3, hp: 480, pay: 172 },
+      { tier: 3, hp: 518, pay: 186 },
+      { tier: 3, hp: 540, pay: 194 },
+      { tier: 3, hp: 578, pay: 207 },
+      { tier: 4, hp: 600, pay: 216 },
+      { tier: 4, hp: 638, pay: 230 },
+      { tier: 4, hp: 675, pay: 243 },
+      { tier: 4, hp: 713, pay: 257 },
+      { tier: 4, hp: 750, pay: 270 },
+      { tier: 5, hp: 780, pay: 280 },
+      { tier: 5, hp: 818, pay: 294 },
+      { tier: 5, hp: 855, pay: 307 },
+      { tier: 5, hp: 885, pay: 318 },
+      { tier: 5, hp: 923, pay: 332 },
     ],
   },
   chests: {
@@ -172,7 +208,7 @@ export const RULES: Rules = {
     ],
     featurePpm: { normal: 1_085, feature: 6_000 },
   },
-  buyFeature: { enabled: true, price: [95, 248, 513] },
+  buyFeature: { enabled: true, price: [95, 248, 512] },
 }
 
 const MAX_TOTAL = 2 ** 48
@@ -187,6 +223,13 @@ const MAX_GOLD_MULT = 100_000
 const MAX_MONSTER_HP = 1_000_000
 const MAX_GROWTH = 1_000
 const MAX_KILLS_TO_CAP = 100_000
+const MAX_STRENGTH = 1_000
+const MAX_MIN_ATK = 100_000
+const MAX_QUOTA = 100_000
+const MAX_BOSS_HP = 10_000_000
+const MAX_COUNTER = 1_000_000
+const MAX_CRIT_MULT = 10_000
+const MAX_TREASURE = 100_000
 
 /** round(num / den) with halves rounding up, for non-negative integers. */
 export function roundHalfUp(num: bigint, den: bigint): number {
@@ -272,7 +315,7 @@ export function checkRules(rules: unknown): string[] {
   const errs: string[] = []
   if (!isObj(rules)) return ['rules must be an object']
   const r = rules as Record<string, any>
-  if (r.schema !== 2) errs.push('schema must be 2')
+  if (r.schema !== 3) errs.push('schema must be 3')
   const ppmSum = (name: string, a: unknown, len: number) => {
     if (!isIntArr(a, len) || a.some((x) => x < 0)) errs.push(`${name} must be ${len} non-negative integers`)
     else if (a.reduce((x, y) => x + y, 0) !== PPM) errs.push(`${name} must sum to ${PPM}`)
@@ -332,7 +375,12 @@ export function checkRules(rules: unknown): string[] {
       || !fs.multWeights.every((row: unknown) => isIntArr(row, mv.length) && row.every((x: number) => x >= 0) && row.reduce((a: number, b: number) => a + b, 0) === PPM)) {
       errs.push(`featureSoldiers.multWeights must have one row per tier, each as long as multValues and summing to ${PPM}`)
     }
-    if (!isIntArr(fs.perTier, 3) || fs.perTier.some((n: number) => n < 1 || n > 10)) errs.push('featureSoldiers.perTier must be 3 integers from 1 to 10')
+    if (!Array.isArray(fs.count) || fs.count.length !== 3) errs.push('featureSoldiers.count must have one row per tier')
+    else fs.count.forEach((row: unknown, i: number) => ppmSum(`featureSoldiers.count[${i}]`, row, 4))
+    if (!Array.isArray(fs.strength) || fs.strength.length !== 3 || !fs.strength.every((row: unknown) => isIntArr(row, 4) && row.every((x: number) => x >= 1 && x <= MAX_STRENGTH))) {
+      errs.push(`featureSoldiers.strength must have one row per tier of 4 integers from 1 to ${MAX_STRENGTH}`)
+    }
+    if (!isInt(fs.minAtk) || fs.minAtk < 0 || fs.minAtk > MAX_MIN_ATK) errs.push(`featureSoldiers.minAtk must be an integer from 0 to ${MAX_MIN_ATK}`)
   }
   ppmSum('featureTierFromChest', r.featureTierFromChest, 3)
 
@@ -389,6 +437,27 @@ export function checkRules(rules: unknown): string[] {
   const bf = r.buyFeature
   if (!isObj(bf) || typeof bf.enabled !== 'boolean' || !isIntArr(bf.price, 3) || bf.price.some((p: number) => p < 1 || p > 100_000)) {
     errs.push('buyFeature must hold enabled (true or false) and 3 integer prices from 1 to 100000')
+  }
+
+  const b = r.boss
+  if (!isObj(b)) errs.push('boss must be an object')
+  else {
+    const three = (name: string, a: unknown, lo: number, hi: number) => {
+      if (!isIntArr(a, 3) || a.some((x) => x < lo || x > hi)) errs.push(`boss.${name} must be 3 integers from ${lo} to ${hi}`)
+    }
+    three('quota', b.quota, 1, MAX_QUOTA)
+    three('hp', b.hp, 1, MAX_BOSS_HP)
+    three('counter', b.counter, 0, MAX_COUNTER)
+    three('prize', b.prize, 1, isInt(r.maxWin) ? r.maxWin : 0)
+    weighted('boss.treasure', b.treasure, [1, 8], 100, false, MAX_TREASURE)
+    if (!isInt(b.critMult) || b.critMult < 100 || b.critMult > MAX_CRIT_MULT) errs.push(`boss.critMult must be an integer from 100 to ${MAX_CRIT_MULT}`)
+    if (!isInt(b.hornPpm) || b.hornPpm < 0 || b.hornPpm > PPM) errs.push(`boss.hornPpm must be an integer from 0 to ${PPM}`)
+  }
+  const rv = r.revival
+  if (!isObj(rv)) errs.push('revival must be an object')
+  else {
+    if (!isInt(rv.ppm) || rv.ppm < 0 || rv.ppm > PPM) errs.push(`revival.ppm must be an integer from 0 to ${PPM}`)
+    for (const k of ['hpPct', 'atkPct'] as const) if (!isInt(rv[k]) || rv[k] < 1 || rv[k] > 100) errs.push(`revival.${k} must be an integer from 1 to 100`)
   }
   return errs
 }
