@@ -8,6 +8,8 @@ import { S } from '../src/strings.js'
 import { coins } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { initialState } from '../src/playback.js'
+// @ts-expect-error plain JS module without types
+import { createBattle } from '../src/battle.js'
 import { PAY_UNIT, RULES } from '../server/legion-rules.ts'
 import { deferred, fakeBackend, fakeGame, flush, played } from './fake-game.ts'
 
@@ -756,5 +758,115 @@ describe('Buy Feature', () => {
     await q.game.spin()
     expect(q.lines.at(-1)).toBe(S.spinFailed)
     expect(q.notes.at(-1)).toBeNull()
+  })
+})
+
+describe('Auto Battle and Manual Battle', () => {
+  const BOSS = { e: 'boss', tier: 1, hp: 26_090, counter: 300 }
+  const bossRound = (id: number) => played(id, { events: [{ e: 'reels' }, { e: 'legion', count: 1, strength: 163 }, BOSS, { e: 'bossHit', dmg: 10, bossHp: 26_080 }, { e: 'end', total: 0 }] })
+  /** A real battle on a fake clock; `reach(ev)` is the player arriving at a beat (it holds when the battle says so). */
+  function rig(b = fakeBackend({ balance: 100_000 })) {
+    let clock = 0
+    const battle = createBattle({ now: () => clock, hidden: () => false })
+    const g = fakeGame(b, { battle })
+    const reach = (ev: unknown) => { g.player.held = battle.holdBefore(ev) }
+    return { b, g, battle, reach, wait: (ms: number) => { clock += ms } }
+  }
+
+  it('Skip during a held Boss fight ends the round, ends the battle, and the next spin plays', async () => {
+    for (const manual of [false, true]) {
+      const { b, g, battle, reach } = rig()
+      b.next.push({ spin: bossRound(7), balance: 99_900 })
+      await g.game.load()
+      await g.game.spin()
+      reach(BOSS)
+      expect(g.player.held).toBe(true)
+      expect(battle.view.phase).toBe('choosing')
+      expect(g.game.spinAllowed()).toBe(false)
+      if (manual) {
+        g.game.chooseBattle('manual')
+        expect(g.player.held).toBe(true)
+        expect(battle.view.phase).toBe('strike')
+      }
+      g.game.skip()
+      expect(g.player.playing).toBe(false)
+      expect(battle.view).toEqual({ phase: 'none', mode: null, leftMs: 0 })
+      expect(battle.tick()).toBe(false)
+      await flush()
+      await flush()
+      expect(b.calls.seen).toEqual([7])
+      expect(g.game.strike()).toBe(false) // nothing pending: Space is a spin again
+      expect(await g.game.spin()).toBe(true)
+      expect(b.calls.spin).toHaveLength(2)
+      expect(g.player.playing).toBe(true)
+      expect(battle.view.phase).toBe('none')
+      g.player.finish()
+      await flush()
+    }
+  })
+
+  it('chooseBattle and strike release the held player; Auto Battle at once, Manual at the Strike', async () => {
+    const { b, g, battle, reach } = rig()
+    b.next.push({ spin: bossRound(7), balance: 99_900 }, { spin: bossRound(8), balance: 99_800 })
+    await g.game.load()
+    await g.game.spin()
+    reach(BOSS)
+    g.game.chooseBattle('auto')
+    expect(g.player.releases).toBe(1)
+    expect(g.player.held).toBe(false)
+    reach({ e: 'bossHit' })
+    expect(g.player.held).toBe(false)
+    g.player.finish()
+    await flush()
+    await flush()
+    await g.game.spin()
+    reach(BOSS)
+    g.game.chooseBattle('manual')
+    expect(g.player.releases).toBe(1)
+    expect(g.game.strike()).toBe(true)
+    expect(g.player.releases).toBe(2)
+    reach({ e: 'bossHit' })
+    expect(g.player.held).toBe(true)
+    expect(g.game.strike()).toBe(true)
+    expect(g.player.releases).toBe(3)
+    expect(g.game.strike()).toBe(false)
+    g.player.finish()
+    await flush()
+    expect(battle.view.phase).toBe('none')
+  })
+
+  it('an Auto run passes autoRunning true; watch passes kind watch; the reload replay passes replay', async () => {
+    const begins: [string, boolean][] = []
+    const log: string[] = []
+    let ends = 0
+    const spy = {
+      begin: (kind: string, auto: boolean) => void (begins.push([kind, auto]), log.push('begin')), end: () => void (ends++, log.push('end')),
+      choose: () => false, strike: () => false, get view() { return { phase: 'none', mode: null, leftMs: 0 } },
+    }
+    const b = fakeBackend({ balance: 100_000, unseen: played(5) })
+    const g = fakeGame(b, { battle: spy })
+    await g.game.load()
+    expect(begins).toEqual([['replay', false]])
+    g.player.finish()
+    await flush()
+    await flush()
+    expect(ends).toBe(1)
+    await g.game.spin()
+    expect(begins.at(-1)).toEqual(['spin', false])
+    g.player.finish()
+    await flush()
+    await flush()
+    g.game.startAuto(10)
+    await flush()
+    expect(begins.at(-1)).toEqual(['spin', true])
+    g.game.stopAuto('user')
+    g.game.skip()
+    await flush()
+    await flush()
+    expect(g.game.watch(played(3, { seenAt: 1 }))).toBe(true)
+    expect(begins.at(-1)).toEqual(['watch', false])
+    expect(begins).toHaveLength(4)
+    // every round's end (and Skip) ends the battle before the next round begins it
+    expect(log.join(' ').split('begin').slice(1, -1).every((between) => between.includes('end'))).toBe(true)
   })
 })

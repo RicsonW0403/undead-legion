@@ -62,6 +62,14 @@ Object.assign(S, {
   revival: '👻 Revival',
   warHorn: '📯 War Horn',
   lordHp: (hp, max) => `${grouped(hp)} / ${grouped(max)}`,
+  // Auto / Manual Battle before the Undead Lord (decisions 5-7): the dialog over the lane, then Strike on the Spin button.
+  battleTitle: 'Boss fight',
+  autoBattle: '⚙ Auto Battle',
+  manualBattle: '⚔ Manual Battle',
+  battleNote: 'Same result either way — Manual only sets the pace',
+  battleCountdown: (s) => `Auto Battle in ${s} s`,
+  strike: 'Strike ⚔',
+  strikeLeft: (s) => `${s} s`,
   critTimes: (x) => `${S.crit} ×${x}`,
   boostHidden: '?',
 });

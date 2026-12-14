@@ -3,11 +3,16 @@
 // either backend (local or server, the same interface), and its parts are injected so it can be tested in Node:
 //
 //   backend   the backend (src/local-backend.js or src/server-backend.js)
-//   player    { play(events, speed), skip(), setSpeed(s), playing }   (src/player.js; its onDone calls onDone below)
+//   player    { play(events, speed), skip(), setSpeed(s), release(), playing }   (src/player.js; its onDone calls onDone below)
 //   view      { draw(), line(main, note), show(state, beat, t), reels(), blurSpin(), jingle(), hush(), resize() }
 //             reels(): the reels on screen (null if none), kept on the clean frame a refunded round shows
 //   store     { get(k), set(k, v) }   the saved bet and speed
 //   hub       { balanceChanged() }   server mode in the hub's iframe (src/hub.js); null in local mode
+//   battle    the Boss fight's pacing (src/battle.js createBattle), shared with the player's holdBefore/whileHeld
+//
+// Auto / Manual Battle: each round begins the battle (battle.begin(kind, Auto running)); its end and Skip end it, so
+// nothing stays pending. chooseBattle(mode) and strike() release the held player when the battle says so. The
+// battle only paces the round: the result was decided at Spin.
 //
 // One spin: Spin → backend.spin({ key, bet }) → the balance shows shownBalance(balance, spin, false) (the bet taken
 // off, the win held back) and WIN the placeholder while the events play → on the end (or Skip) the real balance,
@@ -71,6 +76,11 @@ export function settledBalance(balance, spin, before) {
   return spin.status === 'paying' ? balance + spin.payout : balance;
 }
 
+/** A battle that never holds (rounds built without one). */
+const NO_BATTLE = {
+  begin() {}, end() {}, choose: () => false, strike: () => false, get view() { return { phase: 'none', mode: null, leftMs: 0 }; },
+};
+
 /**
  * `pauseAt` (local test hook ?beat=N): each round pauses on beat N.
  * `speed`: a forced playback speed (local test hook ?speed=), else the saved one. `hidden()`: the tab is hidden;
@@ -79,7 +89,7 @@ export function settledBalance(balance, spin, before) {
  */
 export function createRounds({
   backend, player, view, store, newKey, hub = null, pauseAt = null, speed = null, hidden = () => false,
-  whenVisible = async () => {}, sleep, onNoSession = () => {}, waitMs = {},
+  whenVisible = async () => {}, sleep, onNoSession = () => {}, waitMs = {}, battle = NO_BATTLE,
 }) {
   const waits = { ...WAIT_MS, ...waitMs };
   const savedSpeed = Number(store.get(SPEED_KEY));
@@ -173,6 +183,7 @@ export function createRounds({
     // Only the run that started this round may be driven by its end (not a manual round, nor an older run, whose
     // seen() comes back late).
     st.round = { kind, spin, balance, autoRun: kind === 'spin' ? run : null };
+    battle.begin(kind, st.auto != null); // a watched round, or one Auto started, is Auto Battle: no choice
     view.blurSpin();
     const events = Array.isArray(spin.events) ? spin.events : [];
     Object.assign(trace, { spin, events, done: false, endState: null, paused: null });
@@ -205,6 +216,7 @@ export function createRounds({
    * round stays busy until seen() settles; then, whatever its outcome, the hub hears of the round, once.
    */
   async function onDone(end) {
+    battle.end(); // nothing stays pending once the round has played (or was skipped)
     const r = st.round;
     if (!r || st.ended) return;
     trace.done = true;
@@ -447,10 +459,28 @@ export function createRounds({
     continueAuto(ctx);
   }
 
+  /** Skip: the round jumps to its end, held or not (the choice or a Strike pending ends with it). */
   function skip() {
     if (!player.playing) return;
     view.hush(); // the beat's sounds are scheduled ahead (the reels, the rumble): cut them
+    battle.end();
     player.skip();
+    draw();
+  }
+  /** Auto Battle or Manual Battle, while the choice is open: Auto Battle goes on at once, Manual at the first Strike. */
+  function chooseBattle(mode) {
+    if (!player.playing) return false;
+    const go = battle.choose(mode);
+    if (go) player.release();
+    draw();
+    return go;
+  }
+  /** A Strike in Manual Battle: releases the pending one (true), else does nothing. */
+  function strike() {
+    if (!player.playing || !battle.strike()) return false;
+    player.release();
+    draw();
+    return true;
   }
   function setSpeed(s) {
     if (!SPEEDS.includes(s)) return;
@@ -530,7 +560,7 @@ export function createRounds({
 
   return {
     st, trace, playing, idle, canChangeBet, steps, line, spinAllowed, endSession,
-    spin, buy, startAuto, stopAuto, visible, skip, setSpeed, stepTo, topUp, watch, load, onDone,
+    spin, buy, startAuto, stopAuto, visible, skip, chooseBattle, strike, setSpeed, stepTo, topUp, watch, load, onDone,
     /** Rules saved in another tab: taken up between rounds. */
     rulesChanged() {
       st.rulesChanged = true;

@@ -13,9 +13,17 @@
 // onEvent(i, event, late): `late` is true when the frame that started beat i also passed over it (a frame after the
 // tab was in the background, say), so the beat is never drawn. Only the last beat started in a frame is not late:
 // the page plays sounds for that one only, never a burst of every beat it missed.
+//
+// Holds (the Boss fight's Auto / Manual Battle, src/battle.js): holdBefore(i, event) is asked once as each beat would
+// start; true holds the round before that beat. A held beat has not started: it is drawn as render(state, events[i],
+// 0), fires no onEvent, and a late frame cannot pass it (the time it overshoots is dropped). While held, whileHeld()
+// is called on each frame; true releases. release() starts the beat at now(). skip() while held ends the round as usual.
 import { apply, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
 
-export function createPlayer({ scene, now = () => performance.now(), raf = cb => requestAnimationFrame(cb), onEvent = () => {}, onDone = () => {} }) {
+export function createPlayer({
+  scene, now = () => performance.now(), raf = cb => requestAnimationFrame(cb), onEvent = () => {}, onDone = () => {},
+  holdBefore = () => false, whileHeld = () => false,
+}) {
   let events = [];
   let speed = 1;
   let state = initialState(); // events[0..i-1] applied
@@ -23,13 +31,26 @@ export function createPlayer({ scene, now = () => performance.now(), raf = cb =>
   let beatStart = 0;
   let beatLen = 0;
   let playing = false;
+  let held = false; // beat i has not started: the round waits (holdBefore) until release()
   let round = 0; // bumped by play() and skip(), so frames requested for an older round do nothing
 
   const okSpeed = s => (SPEEDS.includes(s) ? s : 1);
   const lengthOf = ev => beatMs(ev) / speed;
 
-  /** Starts beat i at `at`; `t` is the frame's time (late: this frame passes the whole beat, and it isn't the last). */
+  /**
+   * Starts beat i at `at`, unless holdBefore holds it; `t` is the frame's time (late: this frame passes the whole beat,
+   * and it isn't the last).
+   */
   function startBeat(at, t = at) {
+    if (holdBefore(i, events[i])) {
+      held = true;
+      return;
+    }
+    run(at, t);
+  }
+  /** Beat i runs from `at`. */
+  function run(at, t = at) {
+    held = false;
     beatStart = at;
     beatLen = lengthOf(events[i]); // fixed when the beat starts: a speed change applies from the next beat
     onEvent(i, events[i], t - at >= beatLen && i < events.length - 1);
@@ -37,6 +58,7 @@ export function createPlayer({ scene, now = () => performance.now(), raf = cb =>
 
   function finish(end) {
     playing = false;
+    held = false;
     round++;
     scene.render(end, events.length ? events[events.length - 1] : null, events.length ? 1 : 0);
     onDone(end);
@@ -44,16 +66,23 @@ export function createPlayer({ scene, now = () => performance.now(), raf = cb =>
 
   function frame(id) {
     if (id !== round || !playing) return;
-    const t = now();
-    // A late frame passes over whole beats: each is applied and announced in order, the overshoot carried on.
-    while (t - beatStart >= beatLen) {
+    let t = now();
+    if (held) {
+      const go = whileHeld();
+      if (id !== round || !playing) return; // it skipped or started another round
+      if (go && held) run(t);
+      t = now();
+    }
+    // A late frame passes over whole beats: each is applied and announced in order, the overshoot carried on (up to a
+    // held beat, where it is dropped).
+    while (!held && t - beatStart >= beatLen) {
       state = apply(state, events[i]);
       i++;
       if (i >= events.length) return finish(state);
       startBeat(beatStart + beatLen, t);
       if (id !== round) return; // onEvent started another round or skipped
     }
-    scene.render(state, events[i], beatLen > 0 ? (t - beatStart) / beatLen : 1);
+    scene.render(state, events[i], held ? 0 : beatLen > 0 ? (t - beatStart) / beatLen : 1);
     raf(() => frame(id));
   }
 
@@ -65,6 +94,7 @@ export function createPlayer({ scene, now = () => performance.now(), raf = cb =>
       speed = okSpeed(s);
       state = initialState();
       i = 0;
+      held = false;
       if (events.length === 0) {
         playing = false;
         finish(state);
@@ -90,7 +120,14 @@ export function createPlayer({ scene, now = () => performance.now(), raf = cb =>
       i = events.length;
       finish(state);
     },
+    /** Starts the held beat at now(). Does nothing unless the round is held. */
+    release() {
+      if (!playing || !held) return;
+      run(now());
+    },
     get playing() { return playing; },
+    /** The round waits before beat i (holdBefore), until release() or whileHeld() says go. */
+    get held() { return held; },
     /** The beat being played and the state before it (for test hooks and redraws). */
     get beat() { return i; },
     get state() { return state; },

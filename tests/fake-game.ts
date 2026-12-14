@@ -71,7 +71,7 @@ export type FakeBackend = ReturnType<typeof fakeBackend>
  * `waitMs`: how long a seen() or a spin request may take before its waiting line shows (the page's defaults if absent).
  * `shows`: every frame the rounds drew themselves (view.show); `reels`: the reels the fake view says are on screen.
  */
-export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; sleep?: (ms: number) => Promise<void>; waitMs?: { seen?: number; spin?: number } } = {}) {
+export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; sleep?: (ms: number) => Promise<void>; waitMs?: { seen?: number; spin?: number }; battle?: unknown } = {}) {
   const hub = { balance: 0, close: 0 }
   const lines: (string | null)[] = []
   const notes: (string | null)[] = [] // the note under each line, in step with `lines`
@@ -84,9 +84,12 @@ export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; s
     playing: false,
     events: null as unknown[] | null,
     plays: 0,
-    play(events: unknown[]) { player.playing = true; player.events = events; player.plays++ },
+    held: false,
+    releases: 0,
+    play(events: unknown[]) { player.playing = true; player.held = false; player.events = events; player.plays++ },
+    release() { if (!player.held) return; player.held = false; player.releases++ },
     setSpeed() {},
-    skip() { if (!player.playing) return; player.playing = false; void game.onDone({ end: true }) },
+    skip() { if (!player.playing) return; player.playing = false; player.held = false; void game.onDone({ end: true }) },
     /** The round plays to its end. */
     finish() { if (!player.playing) throw new Error('nothing playing'); player.playing = false; void game.onDone({ end: true }) },
   }
@@ -105,6 +108,7 @@ export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; s
     sleep: opts.sleep ?? (async () => {}),
     onNoSession: () => void ended.push('no_session'),
     ...(opts.waitMs ? { waitMs: opts.waitMs } : {}),
+    ...(opts.battle ? { battle: opts.battle } : {}),
   })
   return { game, st: game.st, player, hub, lines, notes, jingles, ended, shows, view }
 }

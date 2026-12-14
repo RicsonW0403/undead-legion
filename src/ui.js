@@ -17,6 +17,7 @@ const stat = (id, name) => { $(`#${id} .stat-label`).textContent = name; };
 /**
  * Fills in the words and wires the controls. `on`: betDown(), betUp(), spin(), auto() (Auto or Stop pressed),
  * autoPick(n), speed(), skip(), topUp(), paytable(), history(), buy(), mute(), home(event), tap() (any press: unlocks sound),
+ * battle(mode) (the Auto / Manual Battle dialog: 'auto' or 'manual'), sceneTap() (a tap on the canvas: a Strike),
  * and in local mode only featureTest(kind): the Auto menu then also offers the test triggers (FEATURE_TESTS).
  */
 export function createUI(on) {
@@ -38,6 +39,10 @@ export function createUI(on) {
   $('#buy-btn .act-name').textContent = S.buyTitle;
   label($('#buy-btn'), S.buyTitle);
   label($('#mute-btn'), S.mute); // a toggle: "Mute", pressed while muted
+  $('#battle-title').textContent = S.battleTitle;
+  $('#battle-auto').textContent = S.autoBattle;
+  $('#battle-manual').textContent = S.manualBattle;
+  $('#battle-dialog .battle-note').textContent = S.battleNote;
   const close = $('#modal .close');
   close.textContent = S.closeMark;
   label(close, S.close);
@@ -60,6 +65,10 @@ export function createUI(on) {
   wire('#hist-btn', () => on.history());
   wire('#buy-btn', () => on.buy());
   wire('#mute-btn', () => on.mute());
+  // The dialog's button is hidden as it is pressed: its focus is dropped, so Space and Enter reach the page (a Strike).
+  wire('#battle-auto', (e) => { e.currentTarget.blur(); on.battle?.('auto'); });
+  wire('#battle-manual', (e) => { e.currentTarget.blur(); on.battle?.('manual'); });
+  $('#scene').addEventListener('click', () => { on.tap?.(); on.sceneTap?.(); });
   menu.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-n], button[data-test]');
     if (!b) return;
@@ -85,7 +94,8 @@ export function createUI(on) {
 /**
  * Draws the controls from a view: { balance (cents or null), local, bet, win (text), canSpin, betDown, betUp (each
  * enabled), auto (left, or null while Auto is off), canAuto, playing (Skip shown), speedText, showTopUp, topUpBusy,
- * muted, home (show ⌂), homeHref, buy: { shown, enabled, from (the cheapest tier's cost, cents) } (Buy Feature, beside Spin) }.
+ * muted, home (show ⌂), homeHref, buy: { shown, enabled, from (the cheapest tier's cost, cents) } (Buy Feature, beside Spin),
+ * battle: { phase, leftMs } (src/battle.js view: the dialog while 'choosing', Spin as Strike with its seconds while 'strike') }.
  */
 export function render(v) {
   const bal = $('#balance');
@@ -95,8 +105,15 @@ export function render(v) {
   $('#win b').textContent = v.win;
   $('#bet-down').disabled = !v.betDown;
   $('#bet-up').disabled = !v.betUp;
-  $('#spin-btn').disabled = !v.canSpin;
-  $('#spin-btn .act-price').textContent = S.spinCost(coins(v.bet));
+  const spin = $('#spin-btn');
+  const strike = v.battle?.phase === 'strike';
+  spin.disabled = !v.canSpin;
+  spin.classList.toggle('strike', strike);
+  spin.querySelector('.act-name').textContent = strike ? S.strike : S.spin;
+  spin.querySelector('.act-price').textContent = strike ? S.strikeLeft(seconds(v.battle.leftMs)) : S.spinCost(coins(v.bet));
+  const dialog = $('#battle-dialog');
+  dialog.hidden = v.battle?.phase !== 'choosing';
+  if (!dialog.hidden) dialog.querySelector('.battle-left').textContent = S.battleCountdown(seconds(v.battle.leftMs));
   $('#buy-btn').hidden = !v.buy?.shown;
   $('#buy-btn').disabled = !v.buy?.enabled;
   $('#buy-btn .act-price').textContent = v.buy?.from == null ? '' : S.buyFrom(coins(v.buy.from));
@@ -128,6 +145,27 @@ export function render(v) {
     home.setAttribute('role', 'button');
     home.tabIndex = 0;
   }
+}
+
+/** Whole seconds left, rounded up (a countdown shows 15 … 1). */
+const seconds = (ms) => Math.max(0, Math.ceil(ms / 1000));
+
+/**
+ * Puts the Auto / Manual Battle dialog over the battle lane, from the scene's layout (CSS px): centred on the lane,
+ * inside the scene and clear of Skip (the scene's bottom-right corner).
+ */
+export function placeBattle(layout) {
+  const el = $('#battle-dialog');
+  if (!layout || el.hidden) return;
+  const { width, height, lane } = layout;
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const skip = $('#skip-btn');
+  const bottom = height - 10 - (skip.offsetHeight || 40) - 6; // above Skip's row
+  const cx = Math.min(Math.max(lane.x + lane.w / 2, w / 2 + 8), width - w / 2 - 8);
+  const cy = Math.max(h / 2 + 6, Math.min((lane.top + lane.ground) / 2, bottom - h / 2));
+  el.style.left = `${Math.round(cx)}px`;
+  el.style.top = `${Math.round(cy)}px`;
 }
 
 /**

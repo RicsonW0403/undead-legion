@@ -21,6 +21,12 @@
   <main id="main">
     <canvas id="scene"></canvas>
     <div id="line" class="line" aria-live="polite" hidden><span class="line-text"></span><span class="line-note"></span></div>
+    <div id="battle-dialog" class="battle-dialog" role="dialog" aria-labelledby="battle-title" hidden>
+      <h3 id="battle-title" class="battle-title"></h3>
+      <div class="battle-picks"><button id="battle-auto" class="battle-pick auto"></button><button id="battle-manual" class="battle-pick manual"></button></div>
+      <p class="battle-note"></p>
+      <p class="battle-left" aria-live="polite"></p>
+    </div>
     <button id="skip-btn" class="skip-btn off" disabled></button>
   </main>
   <footer id="controls">

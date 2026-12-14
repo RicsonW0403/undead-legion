@@ -19,7 +19,7 @@ const fight = (n: number) => {
 const featureRound = () => playRound(RULES, forced({ opening: [openingDraw(RULES, { kind: 'feature', tier: 3 })] }, seededDraw(3)), { record: true, reelDraw: seededDraw(4) }).events!
 
 /** A player on a fake clock, a manual requestAnimationFrame and a scene that records every render. */
-function rig() {
+function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: () => boolean } = {}) {
   let clock = 0
   let queue: Array<(ts: number) => void> = []
   const renders: Array<{ state: any; beat: any; t: number }> = []
@@ -32,6 +32,7 @@ function rig() {
     raf: (cb: (ts: number) => void) => { queue.push(cb) },
     onEvent: (i: number, ev: any, late: boolean) => { events.push([i, ev, late]) },
     onDone: (s: any) => { done.push(s) },
+    ...opts,
   })
   /** Advances the clock by `ms` and runs the frames that were requested. */
   const frame = (ms = 16) => {
@@ -285,5 +286,85 @@ describe('createPlayer', () => {
       expect(took).toBeLessThan(10_000)
       for (const x of r.renders) expect(Number.isFinite(x.t)).toBe(true)
     }
+  })
+
+  it('holds before a beat holdBefore names: no onEvent, renders t = 0, a late frame does not pass it; release() starts it at now', () => {
+    const ev = fight(2)
+    const asked: number[] = []
+    const r = rig({ holdBefore: (i: number) => (asked.push(i), i === 3) })
+    r.player.play(ev, 4)
+    expect(r.player.held).toBe(false)
+    // a late frame runs up to beat 3 and stops there, whatever it overshoots
+    r.frame(10_000_000)
+    expect(r.player.held).toBe(true)
+    expect(r.player.playing).toBe(true)
+    expect(r.player.beat).toBe(3)
+    expect(r.events.map(([i]) => i)).toEqual([0, 1, 2])
+    expect(r.renders.at(-1)).toEqual({ state: stateAt(ev, 2), beat: ev[3], t: 0 })
+    for (let k = 0; k < 20; k++) r.frame(5000)
+    expect(r.events.map(([i]) => i)).toEqual([0, 1, 2])
+    expect(r.renders.at(-1)).toEqual({ state: stateAt(ev, 2), beat: ev[3], t: 0 })
+    expect(r.done).toHaveLength(0)
+    expect(r.pending()).toBe(1) // one chain of frames while held
+    expect(asked.filter((i) => i === 3)).toHaveLength(1) // asked once per beat
+    r.player.release()
+    expect(r.player.held).toBe(false)
+    expect(r.events.at(-1)).toEqual([3, ev[3], false])
+    expect(r.pending()).toBe(1)
+    // the beat starts at the release: half of it later it is halfway through
+    r.frame(beatMs(ev[3]) / 4 / 2)
+    expect(r.renders.at(-1)!.beat).toBe(ev[3])
+    expect(r.renders.at(-1)!.t).toBeCloseTo(0.5, 6)
+    r.player.release() // not held: nothing
+    expect(r.events).toHaveLength(4)
+    r.runOut(16)
+    expect(r.done).toHaveLength(1)
+    expect(r.done[0]).toEqual(stateAt(ev, ev.length - 1))
+    expect(r.events.map(([i]) => i)).toEqual(ev.map((_: unknown, i: number) => i))
+  })
+
+  it('skip() while held finishes the round and calls onDone once', () => {
+    const ev = fight(2)
+    let held = 0
+    let holding = true
+    const r = rig({ holdBefore: (i: number) => holding && i === 2, whileHeld: () => (held++, false) })
+    r.player.play(ev, 1)
+    r.frame(10_000_000)
+    r.frame(16)
+    expect(r.player.held).toBe(true)
+    expect(held).toBeGreaterThan(0)
+    r.player.skip()
+    expect(r.player.held).toBe(false)
+    expect(r.player.playing).toBe(false)
+    expect(r.done).toEqual([stateAt(ev, ev.length - 1)])
+    expect(r.renders.at(-1)).toEqual({ state: stateAt(ev, ev.length - 1), beat: ev.at(-1), t: 1 })
+    const calls = held
+    for (let k = 0; k < 20; k++) r.frame(1000)
+    expect(held).toBe(calls)
+    expect(r.done).toHaveLength(1)
+    expect(r.events.map(([i]) => i)).toEqual([0, 1])
+    // the next round plays normally
+    holding = false
+    r.player.play(fight(3), 4)
+    for (let k = 0; k < 10_000 && r.done.length < 2; k++) r.frame(16)
+    expect(r.done).toHaveLength(2)
+  })
+
+  it('whileHeld returning true releases on that frame', () => {
+    const ev = fight(2)
+    let go = false
+    const r = rig({ holdBefore: (i: number) => i === 1, whileHeld: () => go })
+    r.player.play(ev, 1)
+    r.frame(beatMs(ev[0]) + 50)
+    expect(r.player.held).toBe(true)
+    r.frame(1000)
+    expect(r.player.held).toBe(true)
+    go = true
+    r.frame(1000)
+    expect(r.player.held).toBe(false)
+    expect(r.events.at(-1)).toEqual([1, ev[1], false])
+    expect(r.renders.at(-1)).toEqual({ state: stateAt(ev, 0), beat: ev[1], t: 0 })
+    r.runOut(16)
+    expect(r.done).toHaveLength(1)
   })
 })

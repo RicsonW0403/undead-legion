@@ -48,6 +48,20 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .line.bad { border-color: rgba(255, 120, 120, .5); }
 .line.bad .line-text { color: #ff9b9b; }
 
+/* Auto / Manual Battle: a panel over the battle lane before the Undead Lord rises (placed by ui.js placeBattle) */
+.battle-dialog { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; width: min(340px, calc(100% - 16px));
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 12px 9px; border-radius: 14px; text-align: center;
+  background: rgba(14, 8, 24, .92); border: 2px solid rgba(201, 140, 255, .65); box-shadow: 0 0 18px rgba(150, 70, 230, .45); }
+.battle-title { margin: 0; font-size: 13px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: #e8c8ff; }
+.battle-picks { display: flex; gap: 8px; width: 100%; }
+.battle-pick { flex: 1 1 0; min-height: 52px; padding: 6px 4px; border-radius: 12px; font-size: clamp(13px, 3.6vw, 16px); font-weight: 900; color: var(--ink);
+  border: 2px solid var(--line); background: var(--chip); }
+.battle-pick.auto { border-color: rgba(92, 242, 255, .6); background: linear-gradient(180deg, #2a3a52, #18202f); }
+.battle-pick.manual { color: #1a0e04; border-color: rgba(255, 255, 255, .55); background: linear-gradient(180deg, #ffb35a, #e8621a); }
+.battle-note { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.25; }
+.battle-left { margin: 0; font-size: 12px; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
+.spin-btn.strike { background: linear-gradient(180deg, #ff8a5a, #c8321a); }
+
 /* Skip: over the scene's bottom-right corner while a round plays (it keeps no slot in the bars) */
 .skip-btn { position: absolute; right: 10px; bottom: 10px; z-index: 3; height: 40px; min-width: 76px; padding: 0 14px; border-radius: 999px;
   border: 2px solid var(--bone); background: rgba(12, 9, 20, .8); color: var(--bone); font-weight: 900; font-size: 14px;

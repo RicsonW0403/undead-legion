@@ -20,7 +20,8 @@
 //                       with the 'reel' label, its reel layout; the queues carry over from one spin to the next;
 //   ?speed=1|2|4        the playback speed (else the saved one);
 //   ?beat=N             each round that starts pauses on beat N at t = 0.5 instead of playing (for screenshots);
-//   window.__legion     the game's state and controls for tools/legion-test.mjs and tools/perf-check.mjs.
+//   window.__legion     the game's state and controls for tools/legion-test.mjs and tools/perf-check.mjs (with
+//                       advanceBattle(ms): the Boss fight's clock jumps ahead, for the 15 s choice).
 // Local mode also offers testers a trigger in the Auto menu: the next spin opens on Feature Spin tier 1, 2 or 3, or
 // its soldier's first kill drops a Feature Spin chest (game.js featureForce). It costs the bet like any spin.
 // Nothing spends coins on load: a round starts only from Spin or Auto (or replays the unseen one).
@@ -30,6 +31,12 @@
 // real balance, WIN and the result line, the jingle on a win, then seen(id). A spin the backend has not marked seen
 // (a reload mid-round) is replayed on load with the banner "Replaying your last round" and marked seen after.
 // History replays a recent round watch-only: no balance change, no seen, no money.
+//
+// Auto / Manual Battle (src/battle.js): the player holds before each `boss` beat while the dialog over the lane is
+// open (15 s, then Auto Battle), and in Manual Battle before each Strike (Spin reads "Strike ⚔" with its seconds; Auto
+// and Buy are off; Space, Enter and a tap on the canvas strike too, 8 s, then it goes on). The holds are real time
+// whatever the speed, and count only while the page is visible. They pace the round; they never change it.
+import { createBattle } from './battle.js';
 import { coins } from './format.js';
 import { openHistory } from './history.js';
 import { createHubLink } from './hub.js';
@@ -44,7 +51,7 @@ import { createScene } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
 import { S } from './strings.js';
-import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
+import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
 
 const LINE_ROOM = 40; // CSS px kept free between the reels and the lane in portrait, for the line (two rows)
 const q = new URLSearchParams(location.search);
@@ -173,14 +180,34 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   const show = (state, beat = null, t = 0) => { frame = [state, beat, t]; scene.render(state, beat, t); };
   const sounds = test ? [] : null; // the sounds played, for the test hook only
 
+  // The Boss fight's pacing. Its clock is real time (never the playback speed); `skew` moves it ahead (test hook only).
+  let skew = 0;
+  const battle = createBattle({ now: () => performance.now() + skew, hidden: () => document.hidden });
+  let battleDrawn = ''; // the battle's phase and seconds last drawn, so a held frame redraws the controls only on a change
+  function drawBattle() {
+    const { phase, leftMs } = battle.view;
+    const key = `${phase} ${Math.ceil(leftMs / 1000)}`;
+    if (key !== battleDrawn) draw();
+  }
+
   const player = createPlayer({
     scene: { render(...args) { frames++; show(...args); } },
     onEvent: beatSound,
     onDone: (end) => void game.onDone(end),
+    holdBefore(i, ev) {
+      const hold = battle.holdBefore(ev);
+      if (hold) drawBattle();
+      return hold;
+    },
+    whileHeld() {
+      const go = battle.tick();
+      drawBattle();
+      return go;
+    },
   });
 
   const game = createRounds({
-    backend, player, store, newKey, hub, onNoSession,
+    backend, player, store, newKey, hub, onNoSession, battle,
     pauseAt: test?.pauseAt ?? null,
     speed: test?.speed ?? null,
     hidden: () => document.hidden,
@@ -202,12 +229,15 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
 
   function draw() {
     const all = game.steps();
+    const bv = battle.view;
+    battleDrawn = `${bv.phase} ${Math.ceil(bv.leftMs / 1000)}`;
+    const strike = bv.phase === 'strike'; // Spin is Strike; Auto and Buy stay off (a round is playing)
     const spinOk = !st.auto && (st.loadFailed ? !st.busy : spinAllowed());
     // off while a round plays or settles, and while an unanswered spin waits to be sent again with its bet
     const betOk = game.canChangeBet();
     render({
       balance: st.shown, local, bet: st.bet, win: st.win,
-      canSpin: spinOk,
+      canSpin: spinOk || strike,
       canAuto: spinOk && !st.loadFailed,
       betDown: betOk && st.bet > all[0],
       betUp: betOk && st.bet < all[all.length - 1],
@@ -223,7 +253,9 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       // ⌂: server mode only; in the hub's iframe it asks the hub to close the game, else it links to the games site
       home: !local && !!hubUrl,
       homeHref: hub.framed ? null : hubUrl,
+      battle: bv,
     });
+    placeBattle(scene.layout());
   }
 
   if (local) {
@@ -264,7 +296,13 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     play[ev.e]();
   }
 
-  document.addEventListener('visibilitychange', () => game.visible());
+  document.addEventListener('visibilitychange', () => {
+    // The battle's clock ticks at each change, so a hidden stretch (no frames) is never counted.
+    if (battle.tick()) player.release();
+    drawBattle();
+    game.visible();
+  });
+  const striking = () => battle.view.phase === 'strike';
 
   function history() {
     const current = st.round && st.round.kind !== 'watch' ? st.round.spin.id : null;
@@ -287,7 +325,16 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     tap: () => sfx.unlock(),
     betDown: () => game.stepTo(-1),
     betUp: () => game.stepTo(1),
-    spin: () => { sfx.click(); void game.spin(); },
+    spin() {
+      if (striking()) return void game.strike();
+      sfx.click();
+      void game.spin();
+    },
+    battle(mode) {
+      sfx.click();
+      game.chooseBattle(mode);
+    },
+    sceneTap: () => { if (striking()) game.strike(); },
     auto() {
       if (st.auto) return game.stopAuto('user');
       if (!st.loadFailed && spinAllowed()) toggleAutoMenu();
@@ -335,7 +382,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       if (ev.target instanceof Element && ev.target.closest('button, a, input, select, textarea, [tabindex]')) return;
       ev.preventDefault();
       sfx.unlock();
-      if (game.idle()) void game.spin();
+      if (striking()) game.strike();
+      else if (game.idle()) void game.spin();
     } else if (k === 's' || k === 'S' || k === 'Escape') game.skip();
     else if (k === '1' || k === '2' || k === '4') game.setSpeed(Number(k));
   });
@@ -344,9 +392,10 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     scene.resize();
     scene.render(...frame);
     placeLine(scene.layout());
+    placeBattle(scene.layout());
   }).observe(canvas);
   // The window's size can change without the scene's (the bars reflow): the line is placed again then too.
-  addEventListener('resize', () => placeLine(scene.layout()));
+  addEventListener('resize', () => { placeLine(scene.layout()); placeBattle(scene.layout()); });
 
   draw();
   void game.load();
@@ -366,6 +415,11 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     get frames() { return frames; },
     get frame() { return frame; },
     get playing() { return player.playing; },
+    get held() { return player.held; },
+    /** The Boss fight's pacing: { phase: 'none' | 'choosing' | 'strike', mode, leftMs }. */
+    get battle() { return battle.view; },
+    /** Moves the Boss fight's clock `ms` ahead (the next held frame counts it, if the page is shown). */
+    advanceBattle(ms) { skew += ms; },
     get index() { return player.beat; },
     get state() { return player.state; },
     get speed() { return st.speed; },
