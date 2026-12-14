@@ -420,6 +420,13 @@ describe('the cabinet and the battle window', () => {
     })
   }
 
+  it('at dpr 2 and 3, and on a desktop, the reel scale is never below what the reels had before the cabinet', () => {
+    // [CSS width, height, dpr, the reel scale before]
+    const before = [[320, 397, 2, 6], [390, 673, 2, 7], [844, 293, 2, 8], [320, 397, 3, 9], [390, 673, 3, 10], [844, 293, 3, 12],
+      [1280, 689, 1, 7], [1920, 950, 1, 9], [1024, 640, 1, 5]]
+    for (const [w, h, dpr, rs] of before) expect(computeLayout(w * dpr, h * dpr, dpr, 40).rs, `${w}x${h}@${dpr}`).toBeGreaterThanOrEqual(rs)
+  })
+
   it('the 320x568 Strike tap at (40, 40) stays off the lever', () => {
     const sc = scene({}, 320, 397)
     sc.render(initialState())

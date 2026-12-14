@@ -141,21 +141,27 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   const my = css(landscape ? 2 : 4); // above and below the cabinet (its crest is near the top)
   const mx = landscape ? pad : css(6); // beside the cabinet
 
-  let s = 1;
+  let top = 1;
   for (let k = 12; k > 1; k--) {
     const fits = landscape
       ? CAB_W * k + winW(k) + 3 * pad <= W && CAB_H * k <= H - 2 * my && winH(k) <= H - 2 * my
       : winW(k) <= W && CAB_W * k <= W - 2 * mx && CAB_H * k + winH(k) + 3 * my <= H;
-    if (fits) { s = k; break; }
+    if (fits) { top = k; break; }
   }
-  // The cabinet may be drawn larger than the lane when there is room (an integer scale of its own).
-  let rs = s;
-  for (let k = s + 3; k > s; k--) {
-    const fits = landscape
-      ? CAB_W * k + winW(s) + 3 * pad <= W && CAB_H * k <= H - 2 * my
-      : CAB_W * k <= W - 2 * mx && CAB_H * k + winH(s) + 3 * my <= H;
-    if (fits) { rs = k; break; }
-  }
+  // The cabinet may be drawn larger than the lane when there is room (an integer scale of its own, up to 3 more).
+  const reelScale = s => {
+    for (let k = s + 3; k > s; k--) {
+      const fits = landscape
+        ? CAB_W * k + winW(s) + 3 * pad <= W && CAB_H * k <= H - 2 * my
+        : CAB_W * k <= W - 2 * mx && CAB_H * k + winH(s) + 3 * my <= H;
+      if (fits) return k;
+    }
+    return s;
+  };
+  // The reels' size comes first: the lane gives up one step of its scale when that makes the cabinet larger.
+  let s = top;
+  let rs = reelScale(top);
+  if (top > 1 && reelScale(top - 1) > rs) { s = top - 1; rs = reelScale(s); }
 
   const L = { W, H, dpr, s, rs, landscape, pad, font: font(s), hudH: hudH(s) };
   const win = {};
