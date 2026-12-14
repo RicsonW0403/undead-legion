@@ -23,7 +23,10 @@
 //   the lane at three sizes. Shots: shots/game-battle-dialog-390x844.png, shots/game-strike-844x390.png.
 // - the cabinet's lever at three sizes: a tap on it is a paid spin (start − bet, then + payout), nothing mid-round,
 //   between Auto rounds or while a Strike is pending; the reels beat swings it (not under reduced motion). Shots:
-//   shots/game-cabinet-{320x568,390x844,844x390}.png, and shots/game-cabinet-boss-320x568.png mid-Boss fight.
+//   shots/game-cabinet-{320x568,390x844,844x390}.png, shots/game-cabinet-boss-320x568.png mid-Boss fight (Skip beside
+//   the cabinet, clear of the Lord), and shots/game-{hp,total}-labels-390x844.png (the HP labels, and with the Total banner).
+// - the layout checks also keep the line off the stats bar and the reels, Skip off the symbols, the lever and the
+//   Lord's place, the lever's target 44×44 and out of the battle window, and the battle dialog off the cabinet.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -108,14 +111,13 @@ const errorBanner = (h) => (h.spin?.refunded ? 'refunded' : ERROR_LINES.find((x)
 const drawnTexts = (page) => page.evaluate(() => [...window.__texts]);
 const settled = (page, n = 1) => page.waitForFunction((n) => window.__legion.seenCount >= n && !window.__legion.playing, n);
 /**
- * The cabinet's lever, in page px from the scene's layout: its knob's centre at rest and pulled down (the cabinet is
- * 75 art px wide; the knob's centre is at art (71, 17) at rest and (71, 61) pulled).
+ * The cabinet's lever, in page px from the scene's layout: its knob's centre at rest and pulled down (the knob's
+ * centre is at art (71, 17) at rest and (71, 61) pulled, from the cabinet's art origin).
  */
 const leverAt = (page) => page.evaluate(() => {
   const m = document.getElementById('main').getBoundingClientRect();
-  const { reels } = window.__legion.layout;
-  const r = reels.w / 75;
-  return { rest: { x: m.left + reels.x + 71 * r, y: m.top + reels.y + 17 * r }, down: { x: m.left + reels.x + 71 * r, y: m.top + reels.y + 61 * r } };
+  const { art } = window.__legion.layout;
+  return { rest: { x: m.left + art.x + 71 * art.r, y: m.top + art.y + 17 * art.r }, down: { x: m.left + art.x + 71 * art.r, y: m.top + art.y + 61 * art.r } };
 });
 const clickLever = async (page) => { const { rest } = await leverAt(page); await page.mouse.click(rest.x, rest.y); };
 /** The canvas pixel at a page point: 'green' (the lever's knob, ready), 'stone' (its knob, off), else its rgb. */
@@ -470,14 +472,28 @@ const layoutProblems = (page) => page.evaluate(() => {
   }
   const main = document.getElementById('main').getBoundingClientRect();
   if (main.height < 150) bad.push(`scene only ${main.height}px tall`);
+  // Boxes from the scene's layout, in page px.
+  const L = window.__legion.layout;
+  const page = (b) => ({ left: main.left + b.x, top: main.top + b.y, right: main.left + b.x + b.w, bottom: main.top + b.y + b.h });
+  const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
   const line = document.getElementById('line');
   if (shown(line)) {
     const r = line.getBoundingClientRect();
     if (r.top < main.top - 0.5 || r.bottom > main.bottom + 0.5 || r.left < 0 || r.right > vw) bad.push('the line leaves the scene');
-    const L = window.__legion.layout;
-    const reels = { left: main.left + L.reels.x, top: main.top + L.reels.y, right: main.left + L.reels.x + L.reels.w, bottom: main.top + L.reels.y + L.reels.h };
-    if (r.left < reels.right && reels.left < r.right && r.top < reels.bottom && reels.top < r.bottom) bad.push('the line covers the reels');
+    if (hit(r, page(L.reels))) bad.push('the line covers the reels');
+    if (hit(r, page(L.bar))) bad.push("the line covers the battle window's stats bar");
   }
+  // Skip (while a round plays): clear of the symbols, the lever and wherever the Undead Lord stands.
+  const skip = document.getElementById('skip-btn');
+  if (shown(skip)) {
+    const r = skip.getBoundingClientRect();
+    if (r.top < main.top - 0.5 || r.bottom > main.bottom + 0.5 || r.left < -0.5 || r.right > vw + 0.5) bad.push('Skip leaves the scene');
+    for (const k of ['symbols', 'lever', 'lord']) if (hit(r, page(L[k]))) bad.push(`Skip covers the ${k === 'lord' ? "Undead Lord's place" : k}`);
+    if (r.width < 44 - 0.5 || r.height < 40 - 0.5) bad.push(`Skip only ${r.width}x${r.height}`);
+  }
+  // The lever: a 44×44 target, clear of the battle window.
+  if (L.lever.w < 44 - 0.5 || L.lever.h < 44 - 0.5) bad.push(`the lever's target only ${L.lever.w}x${L.lever.h}`);
+  if (hit(page(L.lever), page(L.window))) bad.push("the lever's target reaches into the battle window");
   return bad;
 });
 
@@ -546,6 +562,14 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
       && await winText(page) === coins(h.spin.payout) && await page.evaluate(() => window.__legion.lever) && await pixelAt(page, at.rest) === 'green',
       `${await balanceText(page)}, payout ${h.spin.payout}`);
     await page.screenshot({ path: `shots/game-cabinet-${tag}.png` });
+    if (tag === '390x844') {
+      // Mid-fight on the round's last hit, then its end: the fighters' HP labels and the Total banner, apart.
+      const last = h.spin.events.length - 1;
+      await page.evaluate((i) => window.__legion.show(i, 0.5), h.spin.events.map((e) => e.e).lastIndexOf('hit'));
+      await page.screenshot({ path: `shots/game-hp-labels-${tag}.png` });
+      await page.evaluate((i) => window.__legion.show(i, 0.5), last);
+      await page.screenshot({ path: `shots/game-total-labels-${tag}.png` });
+    }
     // The reels beat swings it: drawn at t = 0.14 the knob is down by the ledge, gone from the top; under reduced motion it stays up.
     await page.evaluate(() => window.__legion.show(0, 0.14));
     const swung = [await pixelAt(page, at.down), await pixelAt(page, at.rest)];
@@ -848,8 +872,10 @@ const dialogProblems = (page) => page.evaluate(() => {
     if (el.scrollWidth > el.clientWidth + 1) bad.push(`${el.className} clipped`);
   }
   for (const b of document.querySelectorAll('#battle-dialog button')) if (b.getBoundingClientRect().height < 44) bad.push(`${b.id} under 44px`);
-  // over the lane: its centre between the lane's top and the ground
+  // over the lane: its centre between the lane's top and the ground; never over the cabinet (the reels stay in sight)
   const L = window.__legion.layout;
+  const reels = { left: main.left + L.reels.x, top: main.top + L.reels.y, right: main.left + L.reels.x + L.reels.w, bottom: main.top + L.reels.y + L.reels.h };
+  if (d.left < reels.right - 0.5 && reels.left < d.right - 0.5 && d.top < reels.bottom - 0.5 && reels.top < d.bottom - 0.5) bad.push('the dialog covers the cabinet');
   const cy = (d.top + d.bottom) / 2 - main.top;
   if (cy < L.lane.top - d.height / 2 || cy > L.lane.ground + d.height / 2) bad.push(`not over the lane (${Math.round(cy)} vs ${Math.round(L.lane.top)}..${Math.round(L.lane.ground)})`);
   return bad;

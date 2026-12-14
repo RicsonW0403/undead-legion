@@ -67,6 +67,8 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
   border: 2px solid var(--bone); background: rgba(12, 9, 20, .8); color: var(--bone); font-weight: 900; font-size: 14px;
   letter-spacing: .06em; text-transform: uppercase; }
 .skip-btn.off { visibility: hidden; }
+/* beside the cabinet, under its lever (ui.js placeSkip), when the Undead Lord would stand under the corner */
+.skip-btn.side { right: auto; bottom: auto; height: 44px; min-width: 0; padding: 0 8px; font-size: 12px; letter-spacing: .02em; }
 
 .buy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .buy-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 8px;
@@ -167,6 +169,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
   .spin-btn .act-name { font-size: 19px; }
   .buy-btn .act-name { font-size: 12.5px; letter-spacing: .02em; }
   .buy-btn .act-price { font-size: 10.5px; }
+  .line { padding: 3px 10px; }
   .line-text { font-size: 13px; }
   .line-note { font-size: 11px; }
 }

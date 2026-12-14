@@ -1,6 +1,6 @@
-// The page around the scene: the top bar (⌂, title, balance, bet −/+, win, Paytable, History, Mute), the line over
-// the scene, the bottom bar (speed, Auto with its count picker, the top-up, Spin, Skip) and the modal. It only draws
-// a view and reports taps; main.js owns the state.
+// The page around the scene: the top bar (⌂, title, balance, bet −/+, win, Paytable, History, Mute), the line, the
+// Auto / Manual Battle dialog and Skip over the scene (placed from its layout), the bottom bar (speed, Auto with its
+// count picker, the top-up, Spin) and the modal. It only draws a view and reports taps; main.js owns the state.
 import { AUTO_COUNTS, FEATURE_TESTS } from './game.js';
 import { coins } from './format.js';
 import { S } from './strings.js';
@@ -124,7 +124,7 @@ export function render(v) {
   auto.disabled = v.auto ? false : !v.canAuto;
   auto.classList.toggle('on', !!v.auto);
   if (v.auto || !v.canAuto) closeAutoMenu();
-  // Skip floats over the scene's bottom-right corner, shown only while a round plays.
+  // Skip floats over the scene (placeSkip), shown only while a round plays.
   const skip = $('#skip-btn');
   skip.disabled = !v.playing;
   skip.classList.toggle('off', !v.playing);
@@ -152,20 +152,52 @@ export function render(v) {
 /** Whole seconds left, rounded up (a countdown shows 15 … 1). */
 const seconds = (ms) => Math.max(0, Math.ceil(ms / 1000));
 
+/** A box in CSS px over the scene: { x, y, w, h }. */
+const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/** Skip's box over the scene (CSS px), where placeSkip put it (laid out even while it is hidden). */
+const skipBox = () => {
+  const el = $('#skip-btn');
+  return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+};
+
 /**
- * Puts the Auto / Manual Battle dialog over the battle lane, from the scene's layout (CSS px): centred on the lane,
- * inside the scene and clear of Skip (the scene's bottom-right corner).
+ * Puts Skip, from the scene's layout (CSS px): over the scene's bottom-right corner, unless the Undead Lord would
+ * stand under it there (a short battle window); then, smaller, on the wall right of the cabinet under its lever when
+ * that holds it. Skip stays in one place through the round.
+ */
+export function placeSkip(layout) {
+  const el = $('#skip-btn');
+  el.classList.remove('side');
+  el.style.left = '';
+  el.style.top = '';
+  if (!layout?.side || !layout.lord) return;
+  if (!overlaps(skipBox(), layout.lord)) return;
+  el.classList.add('side');
+  const { side } = layout;
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  if (side.w < w + 6 || side.h < h + 4) { el.classList.remove('side'); return; } // nowhere better: the corner
+  el.style.left = `${Math.round(side.x + (side.w - w) / 2)}px`;
+  el.style.top = `${Math.round(side.y + side.h - h)}px`;
+}
+
+/**
+ * Puts the Auto / Manual Battle dialog over the battle window, from the scene's layout (CSS px): centred on the lane,
+ * inside the scene, clear of Skip, and in portrait under the cabinet (the reels stay in sight).
  */
 export function placeBattle(layout) {
   const el = $('#battle-dialog');
   if (!layout || el.hidden) return;
-  const { width, height, lane } = layout;
+  const { width, height, lane, reels, landscape } = layout;
+  const win = layout.window ?? { x: 0, y: lane.top, w: width, h: height - lane.top };
   const w = el.offsetWidth;
   const h = el.offsetHeight;
-  const skip = $('#skip-btn');
-  const bottom = height - 10 - (skip.offsetHeight || 40) - 6; // above Skip's row
+  const skip = skipBox();
+  const top = landscape ? 6 : reels.y + reels.h + 4;
+  // Skip in the window's corner: the dialog stays above its row; Skip beside the cabinet: the window's whole height.
+  const bottom = Math.min(height - 6, overlaps(skip, win) ? skip.y - 6 : win.y + win.h - 4);
   const cx = Math.min(Math.max(lane.x + lane.w / 2, w / 2 + 8), width - w / 2 - 8);
-  const cy = Math.max(h / 2 + 6, Math.min((lane.top + lane.ground) / 2, bottom - h / 2));
+  const cy = Math.max(top + h / 2, Math.min((lane.top + lane.ground) / 2, bottom - h / 2));
   el.style.left = `${Math.round(cx)}px`;
   el.style.top = `${Math.round(cy)}px`;
 }
@@ -214,17 +246,18 @@ export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) =
 /**
  * Puts the line over free sky or ground, from the scene's layout (CSS px): landscape, on the ground under the lane inside
  * the battle window (clear of Skip); portrait, between the cabinet and the battle window (above the cabinet when only
- * that gap fits it; else hanging just below the cabinet, over the window's top, so it never covers a symbol).
+ * that gap fits it; else inside the window just under its stats bar), so it never covers a symbol or the stats.
  */
 export function placeLine(layout) {
   const el = $('#line');
   if (!layout) return;
   const { landscape, width, height, reels, lane } = layout;
   const win = layout.window ?? { y: lane.top };
+  const bar = layout.bar ?? { y: lane.top, h: 0 };
   // The width first: it decides how many rows the text wraps to, and so the height.
   // In landscape the line shares the ground strip with Skip (the scene's bottom-right corner): it keeps clear of it.
-  const skip = $('#skip-btn');
-  const skipRoom = landscape ? 2 * ((skip.offsetWidth || 76) + 14) : 0;
+  const skip = skipBox();
+  const skipRoom = landscape ? 2 * ((skip.w || 76) + 14) : 0;
   el.style.maxWidth = `${Math.max(120, Math.round(landscape ? lane.w - 8 - skipRoom : width - 16))}px`;
   const h = el.offsetHeight || 30;
   let cx = width / 2;
@@ -237,7 +270,7 @@ export function placeLine(layout) {
     const below = win.y - (reels.y + reels.h);
     if (below >= h + 4) cy = reels.y + reels.h + below / 2;
     else if (reels.y >= h + 4) cy = reels.y / 2;
-    else cy = reels.y + reels.h + 2 + h / 2;
+    else cy = bar.y + bar.h + 3 + h / 2;
   }
   el.style.left = `${Math.round(cx)}px`;
   el.style.top = `${Math.round(cy)}px`;

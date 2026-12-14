@@ -6,7 +6,7 @@ import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { apply, initialState } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
-import { beatFx, computeLayout, createScene, leverFx, leverHit } from '../src/scene.js'
+import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
 import { drawSprite } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
@@ -392,7 +392,13 @@ describe('the cabinet and the battle window', () => {
       for (const k of ['reels', 'window', 'lever'] as const) expect(inside(lay[k], canvas), k).toBe(true)
       expect(overlap(lay.reels, lay.window)).toBe(false)
       expect(overlap(lay.lever, lay.window)).toBe(false)
-      if (!lay.landscape) expect(lay.lever.w).toBeGreaterThanOrEqual(44 - 0.5) // in portrait there is room beside the cabinet for a 44 px target
+      // a 44×44 tap target at every size; in landscape with wall between it and the window
+      expect(lay.lever.w).toBeGreaterThanOrEqual(44)
+      expect(lay.lever.h).toBeGreaterThanOrEqual(44)
+      if (lay.landscape) {
+        expect(lay.window.x - (lay.lever.x + lay.lever.w)).toBeGreaterThanOrEqual(6)
+        expect(lay.window.x - (lay.reels.x + lay.reels.w)).toBeGreaterThanOrEqual(16) // the knob's not against the frame
+      }
       // the platforms, the fighters on them and the Undead Lord stand inside the window's inside, under its stats bar
       const top = L.laneTop + L.hudH
       expect(L.platforms[0]).toBeGreaterThanOrEqual(L.laneX)
@@ -407,18 +413,74 @@ describe('the cabinet and the battle window', () => {
       const sc = scene({}, z.w, z.h)
       sc.render(initialState())
       const lay = sc.layout()
-      const r = lay.reels.w / 75 // the cabinet is 75 art px wide
-      const knob = { x: lay.reels.x + 71 * r, y: lay.reels.y + 17 * r } // the knob's centre at rest
-      const plate = { x: lay.reels.x + 71 * r, y: lay.reels.y + 45 * r }
+      const { x: ax, y: ay, r } = lay.art // art px (x, y) is at (ax + x·r, ay + y·r)
+      expect(lay.reels.w).toBe(75 * r) // the cabinet is 75 art px wide
+      const knob = { x: ax + 71 * r, y: ay + 17 * r } // the knob's centre at rest
+      const plate = { x: ax + 71 * r, y: ay + 45 * r }
       expect(leverHit(lay, knob.x, knob.y)).toBe(true)
       expect(leverHit(lay, plate.x, plate.y)).toBe(true)
-      expect(leverHit(lay, lay.reels.x + 35 * r, lay.reels.y + 39 * r)).toBe(false) // the middle reel
-      expect(leverHit(lay, lay.reels.x + 60 * r, lay.reels.y + 30 * r)).toBe(false) // the right reel
-      expect(leverHit(lay, lay.reels.x + 35 * r, lay.reels.y + 3 * r)).toBe(false) // the crest
+      expect(leverHit(lay, ax + 35 * r, ay + 39 * r)).toBe(false) // the middle reel
+      expect(leverHit(lay, ax + 60 * r, ay + 30 * r)).toBe(false) // the right reel
+      expect(leverHit(lay, ax + 35 * r, lay.reels.y + 3)).toBe(false) // the crest
       expect(leverHit(lay, lay.lane.x + lay.lane.w / 2, lay.lane.ground - 10)).toBe(false)
       expect(leverHit(null, knob.x, knob.y)).toBe(false)
     })
   }
+
+  it('portrait: the line has its band between the cabinet and the window (320: the crest one scale smaller; 390: three rows)', () => {
+    const band = (w: number, h: number) => {
+      const sc = createScene(fakeCanvas(w, h), { reducedMotion: false, lineRoom: 40 })
+      sc.render(initialState())
+      const lay = sc.layout()
+      return lay.window.y - (lay.reels.y + lay.reels.h)
+    }
+    // a one-row line is 24 px at 320 (13 px text, 3 px padding), 28 px at 390; three rows (a refund and its note) 62
+    expect(band(320, 397)).toBeGreaterThanOrEqual(24 + 4)
+    expect(band(390, 673)).toBeGreaterThanOrEqual(62 + 4)
+    expect(computeLayout(320, 397, 1, 40).crestS).toBe(2)
+    expect(computeLayout(390, 673, 1, 40).crestS).toBe(5) // room enough: the full crest
+    expect(computeLayout(844, 293, 1, 40).crestS).toBe(4)
+  })
+
+  it('320x568: where Skip would stand in the corner the Lord stands; the wall right of the cabinet holds a 44 px Skip, off the lever and the symbols', () => {
+    const sc = createScene(fakeCanvas(320, 397), { reducedMotion: false, lineRoom: 40 })
+    sc.render(initialState())
+    const lay = sc.layout()
+    const corner = { x: 320 - 10 - 76, y: 397 - 10 - 40, w: 76, h: 40 } // style.css .skip-btn
+    expect(overlap(corner, lay.lord)).toBe(true)
+    expect(lay.side.w).toBeGreaterThanOrEqual(44 + 6)
+    expect(lay.side.h).toBeGreaterThanOrEqual(44 + 4)
+    for (const k of ['lever', 'symbols', 'window', 'lord'] as const) expect(overlap(lay.side, lay[k]), k).toBe(false)
+    expect(lay.side.x + lay.side.w).toBeLessThanOrEqual(320)
+    // at 390x844 and 844x390 the corner is clear of the Lord
+    for (const [w, h] of [[390, 673], [844, 293]]) {
+      const sc2 = createScene(fakeCanvas(w, h), { reducedMotion: false, lineRoom: 40 })
+      sc2.render(initialState())
+      const l2 = sc2.layout()
+      expect(overlap({ x: w - 10 - 76, y: h - 10 - 40, w: 76, h: 40 }, l2.lord), `${w}x${h}`).toBe(false)
+    }
+  })
+
+  it('390x844: the Total banner sits in the sky, clear of the fighters\' HP labels', () => {
+    const calls: Call[] = []
+    const sc = createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
+    const st = { ...initialState(), soldier: { id: 1, type: 0, level: 1, hp: 180, atk: 60, hpMult: 100, atkMult: 100 },
+      monster: { tier: 2, hp: 530, maxHp: 530, pay: 101 }, total: 4600 }
+    sc.render(st, { e: 'end', total: 4600, spent: 10_000 }, 0.5)
+    const L = computeLayout(390, 673, 1, 40)
+    const { cy, h } = bannerBand(L, 1.8)
+    const texts = calls.filter(([k]) => k === 'fillText').map(([, a]) => ({ str: String(a[0]), y: Number(a[2]) }))
+    const banner = texts.find((x) => x.str.startsWith('Total'))
+    expect(banner?.y).toBe(cy + 1)
+    const lineH = Math.round(L.font * 1.35)
+    const pip = Math.max(4, Math.round(L.font * 0.5)) + Math.max(2, Math.round(L.font * 0.15)) + 1 // the soldier's level pips over its labels
+    for (const [str, above] of [['530', 0], ['180', pip]] as const) {
+      const label = texts.find((x) => x.str === str)
+      expect(label, str).toBeTruthy()
+      const labelTop = label!.y - 1 - lineH / 2 - above
+      expect(cy + h / 2, str).toBeLessThanOrEqual(labelTop - 4)
+    }
+  })
 
   it('at dpr 2 and 3, and on a desktop, the reel scale is never below what the reels had before the cabinet', () => {
     // [CSS width, height, dpr, the reel scale before]

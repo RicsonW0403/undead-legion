@@ -61,6 +61,10 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   window (a stone frame with a purple edge, its top a stats bar: Stage, Streak, Feature Spin, the round's total).
   Landscape puts the cabinet left of the window, portrait above it. Tapping the lever is Spin, with the same cost and
   rules; its knob is green when a spin could start, and every round's reels beat swings it (not under reduced motion).
+  The lever's tap target is at least 44×44 px (in landscape, with wall between it and the window). On a small phone
+  (320×568) the crest stands one scale smaller to leave a band for the result line, Skip sits beside the cabinet
+  under the lever (the Undead Lord stands where its corner would be), and the Auto / Manual Battle dialog covers the
+  battle window, not the reels. Banners sit in the window's sky above the fighters' labels.
 - **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
 - **The soldier fights alone.** It attacks first; a monster whose HP is at most the attack dies at once. Otherwise

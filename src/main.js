@@ -55,13 +55,15 @@ import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
 import { S } from './strings.js';
-import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
+import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, placeSkip, render, showLine, toggleAutoMenu } from './ui.js';
 
 /** After a round in which Manual Battle was used, Spin ignores clicks and Space/Enter this long (ms). */
 const SPIN_LOCK_MS = 600;
 const LINE_ROOM = 40; // CSS px kept free between the reels and the lane in portrait, for the line (two rows)
 const q = new URLSearchParams(location.search);
 const newKey = () => crypto.randomUUID().replaceAll('-', '');
+/** Places what floats over the scene, from its layout: Skip first (the line and the dialog keep clear of it). */
+const placeOver = (layout) => { placeSkip(layout); placeLine(layout); placeBattle(layout); };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage full or blocked: not saved */ } },
@@ -430,11 +432,10 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   new ResizeObserver(() => {
     scene.resize();
     scene.render(...frame);
-    placeLine(scene.layout());
-    placeBattle(scene.layout());
+    placeOver(scene.layout());
   }).observe(canvas);
   // The window's size can change without the scene's (the bars reflow): the line is placed again then too.
-  addEventListener('resize', () => { placeLine(scene.layout()); placeBattle(scene.layout()); });
+  addEventListener('resize', () => placeOver(scene.layout()));
 
   draw();
   void game.load();

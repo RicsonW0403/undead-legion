@@ -55,9 +55,13 @@ const LEDGE_Y = COL_Y + COL_H; // the win markers' ledge, 5 px, under the window
 const CAB_W = 75; // the body and the lever
 const CAB_H = LEDGE_Y + 5; // 72: the crest, the body and the ledge
 const CREST_X = 19; // the 32 px crest, centred on the body
+const CREST_W = 32;
+const CREST_H = COL_Y; // 11: its foot rests on the column windows' top (its top 4 rows stand on the body)
 const LEVER_X = 67; // the knob's left column (8 px wide; the arm is its middle two, in a 4 px outline)
 const PIVOT_Y = COL_Y + COL_H / 2; // the lever's pivot, level with the middle row
 const ARM = 22; // pivot to the knob's centre
+const LEVER_TAP_X = BODY_W - 3; // where the lever's tap target starts (the right reel's window ends there)
+const LEVER_TAP = 44; // CSS px: the lever's tap target is at least this wide and tall
 const FRAME = 4; // the battle window's frame, art px at the lane scale (its top is the stats bar)
 const FIGHTER = 24;
 const PLATFORM_W = 32;
@@ -126,6 +130,11 @@ const COFFIN_ROWS = rowSpans(ASSETS.coffin);
  * The cabinet is drawn at the reel scale `rs`, the battle window (its frame, and the lane inside it) at the lane scale
  * `s`. L.laneTop and L.hudH are the window's top and its stats bar, so the lane's inside starts at L.laneTop + L.hudH;
  * L.laneX and L.laneW are the inside's left and width, L.laneBottom its bottom.
+ *
+ * Landscape: the cabinet, then room for the lever's 44 px tap target with wall beside it, then the window. Portrait:
+ * the cabinet at the top and the window under it; when the line's band would be short the crest stands one scale
+ * smaller (L.crestS, its foot where it was), so the cabinet is shorter and the reels keep their size. Of what is left
+ * over, three quarters go to the window (more sky and ground) and the rest to the line's band.
  */
 export function computeLayout(W, H, dpr, lineRoom = 0) {
   const css = px => Math.round(px * dpr);
@@ -140,11 +149,13 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   const winH = s => hudH(s) + laneH(s) + FRAME * s;
   const my = css(landscape ? 2 : 4); // above and below the cabinet (its crest is near the top)
   const mx = landscape ? pad : css(6); // beside the cabinet
+  // Landscape: between the cabinet and the window, room for the lever's tap target (from LEVER_TAP_X) and 8 px of wall.
+  const leverGap = k => Math.max(pad, css(LEVER_TAP + 8) - (CAB_W - LEVER_TAP_X) * k);
 
   let top = 1;
   for (let k = 12; k > 1; k--) {
     const fits = landscape
-      ? CAB_W * k + winW(k) + 3 * pad <= W && CAB_H * k <= H - 2 * my && winH(k) <= H - 2 * my
+      ? CAB_W * k + leverGap(k) + winW(k) + 2 * pad <= W && CAB_H * k <= H - 2 * my && winH(k) <= H - 2 * my
       : winW(k) <= W && CAB_W * k <= W - 2 * mx && CAB_H * k + winH(k) + 3 * my <= H;
     if (fits) { top = k; break; }
   }
@@ -152,7 +163,7 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   const reelScale = s => {
     for (let k = s + 3; k > s; k--) {
       const fits = landscape
-        ? CAB_W * k + winW(s) + 3 * pad <= W && CAB_H * k <= H - 2 * my
+        ? CAB_W * k + leverGap(k) + winW(s) + 2 * pad <= W && CAB_H * k <= H - 2 * my
         : CAB_W * k <= W - 2 * mx && CAB_H * k + winH(s) + 3 * my <= H;
       if (fits) return k;
     }
@@ -163,26 +174,33 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   let rs = reelScale(top);
   if (top > 1 && reelScale(top - 1) > rs) { s = top - 1; rs = reelScale(s); }
 
-  const L = { W, H, dpr, s, rs, landscape, pad, font: font(s), hudH: hudH(s) };
+  const L = { W, H, dpr, s, rs, crestS: rs, landscape, pad, font: font(s), hudH: hudH(s), labelsH: labelsH(s) };
   const win = {};
   if (landscape) {
     L.cabX = pad;
     L.cabY = Math.round((H - CAB_H * rs) / 2);
-    win.x = L.cabX + CAB_W * rs + pad;
+    win.x = L.cabX + CAB_W * rs + leverGap(rs);
     win.w = W - pad - win.x;
     win.y = clamp(Math.floor((H - winH(s)) / 2), my, pad);
     win.h = H - 2 * win.y;
   } else {
     const minH = winH(s);
-    const spare = Math.max(0, H - CAB_H * rs - minH - 3 * my);
+    const lift = c => CREST_H * (rs - c); // how much shorter the cabinet is with its crest at scale c
+    const spareAt = c => Math.max(0, H - CAB_H * rs + lift(c) - minH - 3 * my);
+    if (spareAt(rs) < css(lineRoom) && rs > 2) L.crestS = rs - 1;
+    const spare = spareAt(L.crestS);
     const room = Math.min(css(lineRoom), spare);
-    win.h = minH + Math.min(Math.round((spare - room) / 2), 48 * s); // half what is left over goes to the window's sky
+    win.h = minH + Math.min(Math.round(((spare - room) * 3) / 4), 48 * s);
     win.x = clamp(Math.floor((W - winW(s)) / 2), 0, pad);
     win.w = W - 2 * win.x;
     win.y = H - my - win.h;
     L.cabX = Math.round((W - CAB_W * rs) / 2);
-    L.cabY = my + Math.max(0, Math.round((win.y - room - 2 * my - CAB_H * rs) / 2));
+    // The line's band takes up to a quarter of what is left over; past that (a tall screen) the cabinet comes down.
+    const rest = spare - room - (win.h - minH);
+    const above = rest - Math.min(rest, Math.round((spare - room) / 4));
+    L.cabY = my + Math.round(above / 2) - lift(L.crestS); // the art's origin (the crest's top is lift() below it)
   }
+  L.cabTop = L.cabY + CREST_H * (rs - L.crestS); // the crest's top, the cabinet's highest pixel
   L.win = win;
   L.laneTop = win.y;
   L.laneX = win.x + FRAME * s;
@@ -201,6 +219,34 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   L.platforms = [0, 1, 2, 3, 4].map(i => L.gx + (margin + i * L.gap) * s);
   L.groundY = L.py + 4 * s; // the ground line in the backdrop, a little below the platform tops
   return L;
+}
+
+/** The top of the fighters' labels (device px): the room laneH keeps for them over a fighter standing on a platform. */
+const labelsTopOf = L => L.py + 2 * L.s - FIGHTER * L.s - L.labelsH;
+
+/**
+ * Where a banner of `scale` (× the font) goes: { cy, h }, device px. It sits in the sky between the stats bar and the
+ * fighters' labels, centred there when it fits, else just under the stats bar (as clear of the labels as it can be).
+ */
+export function bannerBand(L, scale = 1.6) {
+  const h = Math.round(L.font * scale) * 2;
+  const top = L.laneTop + L.hudH;
+  const labels = labelsTopOf(L);
+  const cy = labels - top >= h ? (top + labels) / 2 : top + h / 2;
+  return { cy: Math.round(cy), h };
+}
+
+/**
+ * The Undead Lord's 48×48 box (device px) standing on the monster's platform, centred on it but kept inside the
+ * lane by its right edge; `left`, `right` and `top` are its art's edges (it faces left), `feet` its box's bottom.
+ */
+function lordBoxOf(L) {
+  const s = L.s;
+  const [a, b] = spriteCols(ASSETS.boss, true);
+  const centred = L.platforms[4] + (PLATFORM_W / 2) * s - (LORD / 2) * s;
+  const x = Math.round(Math.min(centred, L.laneX + L.laneW - (b + 1) * s));
+  const y = L.py + 2 * s - LORD * s;
+  return { x, y, left: x + a * s, right: x + (b + 1) * s, top: y + (hasSprite(ASSETS.boss) ? spriteTop(ASSETS.boss) : 0) * s, feet: y + LORD * s };
 }
 
 // ---------- backdrops, painted once per size and world into an offscreen canvas ----------
@@ -438,15 +484,18 @@ function paintCabinet(g, L, glowRgb) {
   P(LEVER_X + 2, PIVOT_Y - 5, 4, 10, IRON.edge);
   rivet(LEVER_X + 3, PIVOT_Y - 8);
   rivet(LEVER_X + 3, PIVOT_Y + 6);
-  // The crest, standing on the top, with its candles' glow.
+  // The crest, standing on the top (at its own scale, centred, its foot on the windows' top), with its candles' glow.
+  const c = L.crestS;
+  const cx0 = ox + CREST_X * r + (CREST_W * (r - c)) / 2;
+  const cy0 = L.cabTop;
   g.save();
   g.fillStyle = 'rgba(140, 255, 106, .16)';
-  for (const cx of [CREST_X + 2, CREST_X + 29]) {
-    g.fillRect(ox + (cx - 2) * r, oy, 5 * r, 4 * r);
-    g.fillRect(ox + (cx - 1) * r, oy, 3 * r, 5 * r);
+  for (const cx of [2, 29]) {
+    g.fillRect(cx0 + (cx - 2) * c, cy0, 5 * c, 4 * c);
+    g.fillRect(cx0 + (cx - 1) * c, cy0, 3 * c, 5 * c);
   }
   g.restore();
-  drawSprite(g, 'cabinetCrest', ox + CREST_X * r, oy, r);
+  drawSprite(g, 'cabinetCrest', cx0, cy0, c);
 }
 
 /** A column's win marker on the ledge: a small notch pointing up at the column, in `color`. */
@@ -1006,14 +1055,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * The Undead Lord's 48×48 box (device px) standing on the monster's platform, centred on it but kept inside the
    * lane by its right edge; `left`, `right` and `top` are its art's edges (it faces left).
    */
-  function lordBox() {
-    const s = L.s;
-    const [a, b] = spriteCols(ASSETS.boss, true);
-    const centred = L.platforms[4] + (PLATFORM_W / 2) * s - (LORD / 2) * s;
-    const x = Math.round(Math.min(centred, L.laneX + L.laneW - (b + 1) * s));
-    const y = L.py + 2 * s - LORD * s;
-    return { x, y, left: x + a * s, right: x + (b + 1) * s, top: y + top(ASSETS.boss) * s };
-  }
+  const lordBox = () => lordBoxOf(L);
   /** Name, HP as numbers and the HP bar, over the walking room beside the Lord (there is no room above its head). */
   function drawLordLabels(boss, hp, barHp) {
     const s = L.s;
@@ -1417,7 +1459,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   /** The end banner's celebration, only for a round that won back its cost: gold glints rising from the banner. */
   function celebrate(k) {
-    const cy = Math.round(L.laneTop + (L.py - L.laneTop) * 0.45);
+    const { cy } = bannerBand(L, 1.8);
     ctx.save();
     ctx.fillStyle = '#ffe7a0';
     for (let i = 0; i < 14; i++) {
@@ -1479,9 +1521,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /** A band across the lane with `str` in it, its letters made smaller if it would not fit. Returns { cy, h }. */
   function drawBanner(str, { color = '#ffe7a0', edge = 'rgba(255, 208, 74, .5)', scale = 1.6 } = {}) {
     const full = Math.round(L.font * scale);
-    const h = Math.round(full * 2);
+    const { cy, h } = bannerBand(L, scale);
     const size = Math.min(full, Math.floor((full * (L.laneW - 2 * L.pad)) / Math.max(1, textWidth(str, full, 900))));
-    const cy = Math.round(L.laneTop + (L.py - L.laneTop) * 0.45);
     const line = Math.max(1, Math.round(L.dpr));
     ctx.fillStyle = 'rgba(6, 4, 10, .78)';
     ctx.fillRect(L.laneX, cy - h / 2, L.laneW, h);
@@ -1667,27 +1708,40 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * Where things are, in CSS px, so the page can place its line and dialog and find the lever; null before resize().
-   * `reels`: the whole cabinet (crest and lever too); `lane`: the battle window's inside (`top` is the window's top,
-   * over its stats bar; `ground` the platforms' bottom, `bottom` the inside's); `window`: the framed window;
-   * `lever`: where a tap pulls the lever.
+   * Where things are, in CSS px, so the page can place its line, dialog and Skip and find the lever; null before
+   * resize(). `reels`: the whole cabinet (crest and lever too); `art`: the cabinet's art origin and px size (art px
+   * (x, y) is at art.x + x·art.r, art.y + y·art.r); `symbols`: the three column windows; `lane`: the battle window's
+   * inside (`top` is the window's top, over its stats bar; `ground` the platforms' bottom, `bottom` the inside's);
+   * `bar`: the stats bar; `window`: the framed window; `lever`: where a tap pulls the lever (at least 44×44);
+   * `lord`: where the Undead Lord stands (its art, head to feet); `side`: in portrait, the free wall right of the
+   * cabinet's body under the lever (to the scene's edge), or null.
    */
   function layout() {
     if (!L) return null;
     const c = v => v / L.dpr;
     const r = L.rs;
     // The lever's knob, arm and plate, widened to the right (as far as the free room goes) to a 44 px target.
-    const lx = L.cabX + (BODY_W - 3) * r;
+    const lx = L.cabX + LEVER_TAP_X * r;
     const right = L.cabX + CAB_W * r;
     const free = L.landscape ? L.win.x - right : L.W - right;
-    const lw = right - lx + clamp(Math.round(44 * L.dpr) - (right - lx), 0, Math.max(0, free - Math.round(2 * L.dpr)));
+    const tap = Math.round(LEVER_TAP * L.dpr);
+    const lw = right - lx + clamp(tap - (right - lx), 0, Math.max(0, free - Math.round(2 * L.dpr)));
     const ly = L.cabY + (PIVOT_Y - ARM - 5) * r;
+    const bottom = L.cabY + CAB_H * r;
+    const lord = lordBoxOf(L);
+    const sideX = L.cabX + BODY_W * r;
+    const sideY = L.cabY + (PIVOT_Y + 9) * r; // under the lever's plate
     return {
       landscape: L.landscape, width: c(L.W), height: c(L.H),
-      reels: { x: c(L.cabX), y: c(L.cabY), w: c(CAB_W * r), h: c(CAB_H * r) },
+      reels: { x: c(L.cabX), y: c(L.cabTop), w: c(CAB_W * r), h: c(bottom - L.cabTop) },
+      art: { x: c(L.cabX), y: c(L.cabY), r: c(r) },
+      symbols: { x: c(L.cabX + (COL_X[0] - 1) * r), y: c(L.cabY + (COL_Y - 1) * r), w: c((COL_X[2] - COL_X[0] + COL_W + 2) * r), h: c((COL_H + 2) * r) },
       lane: { x: c(L.laneX), w: c(L.laneW), top: c(L.laneTop), ground: c(L.py + (PLATFORM_H + 2) * L.s), bottom: c(L.laneBottom) },
+      bar: { x: c(L.laneX), y: c(L.laneTop), w: c(L.laneW), h: c(L.hudH) },
       window: { x: c(L.win.x), y: c(L.win.y), w: c(L.win.w), h: c(L.win.h) },
       lever: { x: c(lx), y: c(ly), w: c(lw), h: c(L.cabY + (PIVOT_Y + 8) * r - ly) },
+      lord: { x: c(lord.left), y: c(lord.top), w: c(lord.right - lord.left), h: c(lord.feet - lord.top) },
+      side: L.landscape ? null : { x: c(sideX), y: c(sideY), w: c(L.W - sideX), h: c(bottom - sideY) },
     };
   }
 
