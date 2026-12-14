@@ -21,8 +21,8 @@
 // with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back. The Undead Lord
 // (twice a monster's height) stands on the monster's platform, kept inside the lane by its right edge; its name and
 // HP ("24,829 / 26,090", never a percentage) over its HP bar sit beside it over the walking room, as there is no room
-// above its head. It falls with "Undead Lord falls!" and the Clear Prize; a Feature Spin that fails shows why before
-// exitFeature returns to the normal world. A round capped at bossFall ends with the Lord gone (its HP is 0).
+// above its head. It falls with "Undead Lord falls!" and the Clear Prize; a Feature Spin that fails shows why for its whole
+// (longer) exitFeature beat, alone first, then while the normal world returns. A round capped at bossFall ends with the Lord gone (its HP is 0).
 //
 // Everything is drawn at an integer pixel scale chosen from the canvas size, with smoothing off, on a backing store of
 // CSS size × devicePixelRatio, so pixels stay crisp. Landscape: the reels on the left, the battle lane on the right.
@@ -297,7 +297,7 @@ const CHEST = 16;
 const LID_ROWS = 9; // chest rows 0..8 are the lid
 const LORD_RISE = [0.05, 0.4]; // the Undead Lord rises out of the ground
 const FALL_BANNER = 0.4; // bossFall: "Undead Lord falls!" until here, then the Clear Prize
-const FAIL_HOLD = 0.5; // a failed exitFeature: its banner holds this part of the beat before the world returns
+const FAIL_HOLD = 0.4; // a failed exitFeature (2400 ms): its banner alone for this part, then the world returns under it
 const REVIVE_GLOW = '#b8f4ff';
 
 /**
@@ -1282,7 +1282,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const b = isObj(beat) && typeof beat.e === 'string' ? beat : null;
     const raw = Number.isFinite(t) ? clamp01(t) : 0;
     const e = b ? b.e : null;
-    // A V7.2 Feature Spin that failed holds its banner first: the way back to the normal world plays after it.
+    // A V7.2 Feature Spin that failed shows its banner alone first; the way back to the normal world plays under it after.
     const failed = e === 'exitFeature' && b.cleared === false;
     const k = failed ? span(raw, FAIL_HOLD, 1) : raw;
     const fx = beatFx(b, raw, reduced());
@@ -1349,7 +1349,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     switch (e) {
       case 'legion': {
         const strength = num(b.strength, 100);
-        faded(span(t, 0.4, 0.5), () => drawBanner(num(b.count) === 1 ? S.loneSoldier(strength) : S.legionStrength(strength), PURPLE));
+        faded(span(t, 0.15, 0.25), () => drawBanner(num(b.count) === 1 ? S.loneSoldier(strength) : S.legionStrength(strength), PURPLE));
         break;
       }
       case 'summon':
@@ -1373,9 +1373,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         }
         break;
       case 'exitFeature':
-        if (b.cleared === false && t < FAIL_HOLD + 0.08) {
+        if (b.cleared === false) {
+          // Up for the whole beat (the only place the player learns why Feature Spin ended), while the world returns under it.
           const str = b.bossHp != null ? S.lordSurvives(num(b.bossHp), num(b.bossMaxHp)) : S.notReached(num(b.kills), num(b.quota));
-          faded(span(t, 0, 0.05) * (1 - span(t, FAIL_HOLD, FAIL_HOLD + 0.08)), () => drawBanner(str, { color: '#e8c0b8', edge: 'rgba(210, 90, 80, .5)' }));
+          faded(span(t, 0, 0.04) * (1 - span(t, 0.95, 1)), () => drawBanner(str, { color: '#e8c0b8', edge: 'rgba(210, 90, 80, .5)' }));
         }
         break;
     }

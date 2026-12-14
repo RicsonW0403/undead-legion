@@ -333,8 +333,14 @@ describe('V7.2 events', () => {
     expect(s.legion).toBeNull()
   })
   it('every new event has its beat length', () => {
-    expect(BEAT_MS).toMatchObject({ legion: 900, boss: 1800, horn: 1100, bossHit: 420, bossCounter: 420, revive: 1300, bossFall: 2400 })
+    expect(BEAT_MS).toMatchObject({ legion: 1400, boss: 1800, horn: 1100, bossHit: 420, bossCounter: 420, revive: 1300, bossFall: 2400 })
     for (const e of ['legion', 'boss', 'horn', 'bossHit', 'bossCounter', 'revive', 'bossFall']) expect(beatMs({ e })).toBe(BEAT_MS[e])
+  })
+  it('a failed exitFeature holds its banner longer: 2400 ms; a cleared or V6.1 one keeps 1400', () => {
+    expect(beatMs({ e: 'exitFeature', cleared: false, kills: 12, quota: 35, bossHp: null, bossMaxHp: null })).toBe(2400)
+    expect(beatMs({ e: 'exitFeature', cleared: true, kills: 35, quota: 35, bossHp: 0, bossMaxHp: 26_090 })).toBe(1400)
+    expect(beatMs({ e: 'exitFeature' })).toBe(1400)
+    expect(BEAT_MS.exitFeature).toBe(1400)
   })
   it('real rounds with a Boss fight fold to their total', () => {
     let seen = 0

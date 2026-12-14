@@ -330,6 +330,14 @@ describe('V7.2 beats', () => {
     expect(drawn(fighting, v61, 0.3).every((x) => !x.some((s) => s.startsWith('The Lord') || s.startsWith('Undead Lord survives')))).toBe(true)
   })
 
+  it('the failure banner stays up through its whole beat, and the Legion Strength banner through most of the legion beat', () => {
+    for (const t of [0.1, 0.5, 0.9]) {
+      expect(everywhere(cases[15][1], cases[15][2], t, 'Undead Lord survives · 3,210 / 26,090 HP'), `survives at ${t}`).toBe(true)
+      expect(everywhere(cases[16][1], cases[16][2], t, 'The Lord was not reached · 12 / 35 kills'), `not reached at ${t}`).toBe(true)
+    }
+    for (const t of [0.3, 0.9]) expect(everywhere(feature, cases[0][2], t, 'Legion Strength ×0.87'), `legion at ${t}`).toBe(true)
+  })
+
   it('a round capped at bossFall ends with the Lord fallen, not standing', () => {
     const end = apply(cases[14][1], cases[14][2])
     expect(end.boss).not.toBe(null)

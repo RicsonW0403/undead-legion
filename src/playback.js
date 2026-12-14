@@ -6,8 +6,10 @@ import { S } from './strings.js';
 
 export const BEAT_MS = { reels: 1400, summon: 700, monster: 500, hit: 380, counter: 380, kill: 550, heal: 700, gold: 800,
   featureChest: 900, enterFeature: 2000, fall: 700, takeover: 500, exitFeature: 1400, end: 900,
-  legion: 900, boss: 1800, horn: 1100, bossHit: 420, bossCounter: 420, revive: 1300, bossFall: 2400 };
+  legion: 1400, boss: 1800, horn: 1100, bossHit: 420, bossCounter: 420, revive: 1300, bossFall: 2400 };
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
+/** A V7.2 Feature Spin that failed (exitFeature with cleared false) holds its reason banner: 2400 ms (a cleared or V6.1 one keeps 1400). */
+const FAILED_EXIT_MS = 2400;
 const ENTER_FEATURE_MS = [2000, 2600, 3200];
 export const SPEEDS = [1, 2, 4];
 export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or a name like 'toString') still gets a beat
@@ -19,6 +21,7 @@ export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or
 export function beatMs(ev) {
   const e = ev?.e;
   if (e === 'end' && noWinEnd(ev)) return 0;
+  if (e === 'exitFeature' && ev.cleared === false) return FAILED_EXIT_MS;
   if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
   return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
 }
