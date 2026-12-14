@@ -1,0 +1,1530 @@
+{
+ "id": 1,
+ "bet": 100,
+ "cost": 100,
+ "total": 3400680,
+ "payout": 34006,
+ "opening": {
+  "kind": "soldier",
+  "type": 2,
+  "level": 1
+ },
+ "buy": null,
+ "refunded": false,
+ "seenAt": 1,
+ "events": [
+  {
+   "e": "reels",
+   "world": "normal",
+   "cells": [
+    4,
+    1,
+    5,
+    2,
+    2,
+    5,
+    2,
+    2,
+    2
+   ]
+  },
+  {
+   "e": "summon",
+   "world": "normal",
+   "soldier": {
+    "id": 1,
+    "type": 2,
+    "level": 1,
+    "hp": 480,
+    "atk": 160,
+    "hpMult": 100,
+    "atkMult": 100
+   },
+   "queued": false
+  },
+  {
+   "e": "monster",
+   "world": "normal",
+   "stage": 1,
+   "tier": 1,
+   "config": 2,
+   "hp": 125,
+   "pay": 4000,
+   "protected": true
+  },
+  {
+   "e": "hit",
+   "dmg": 160,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 4000,
+   "total": 4000,
+   "streak": 1,
+   "mult": 100
+  },
+  {
+   "e": "gold",
+   "mult": 200,
+   "extra": 4000,
+   "total": 8000
+  },
+  {
+   "e": "monster",
+   "world": "normal",
+   "stage": 1,
+   "tier": 1,
+   "config": 4,
+   "hp": 150,
+   "pay": 4400,
+   "protected": true
+  },
+  {
+   "e": "hit",
+   "dmg": 160,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 4400,
+   "total": 12400,
+   "streak": 2,
+   "mult": 100
+  },
+  {
+   "e": "monster",
+   "world": "normal",
+   "stage": 1,
+   "tier": 2,
+   "config": 7,
+   "hp": 210,
+   "pay": 5300,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 160,
+   "crit": false,
+   "monsterHp": 50
+  },
+  {
+   "e": "counter",
+   "dmg": 50,
+   "soldierHp": 430
+  },
+  {
+   "e": "hit",
+   "dmg": 160,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 5830,
+   "total": 18230,
+   "streak": 3,
+   "mult": 110
+  },
+  {
+   "e": "featureChest",
+   "world": "normal"
+  },
+  {
+   "e": "enterFeature",
+   "tier": 2
+  },
+  {
+   "e": "reels",
+   "world": "feature",
+   "cells": [
+    1,
+    3,
+    1,
+    1,
+    1,
+    4,
+    1,
+    1,
+    3
+   ]
+  },
+  {
+   "e": "summon",
+   "world": "feature",
+   "soldier": {
+    "id": 2,
+    "type": 1,
+    "level": 2,
+    "hp": 2560,
+    "atk": 840,
+    "hpMult": 800,
+    "atkMult": 400
+   },
+   "queued": false
+  },
+  {
+   "e": "reels",
+   "world": "feature",
+   "cells": [
+    0,
+    0,
+    0,
+    3,
+    3,
+    1,
+    4,
+    0,
+    4
+   ]
+  },
+  {
+   "e": "summon",
+   "world": "feature",
+   "soldier": {
+    "id": 3,
+    "type": 0,
+    "level": 1,
+    "hp": 1080,
+    "atk": 120,
+    "hpMult": 600,
+    "atkMult": 200
+   },
+   "queued": true
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 1,
+   "tier": 5,
+   "config": 21,
+   "hp": 818,
+   "pay": 35900,
+   "protected": true
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 35900,
+   "total": 54130,
+   "streak": 1,
+   "mult": 100
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 1,
+   "tier": 1,
+   "config": 1,
+   "hp": 113,
+   "pay": 5000,
+   "protected": true
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 5000,
+   "total": 59130,
+   "streak": 2,
+   "mult": 100
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 1,
+   "tier": 3,
+   "config": 11,
+   "hp": 480,
+   "pay": 21000,
+   "protected": true
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 23100,
+   "total": 82230,
+   "streak": 3,
+   "mult": 110
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 1,
+   "tier": 3,
+   "config": 11,
+   "hp": 480,
+   "pay": 21000,
+   "protected": true
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 26250,
+   "total": 108480,
+   "streak": 4,
+   "mult": 125
+  },
+  {
+   "e": "gold",
+   "mult": 300,
+   "extra": 52500,
+   "total": 160980
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 1,
+   "tier": 1,
+   "config": 2,
+   "hp": 188,
+   "pay": 8200,
+   "protected": true
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 12300,
+   "total": 173280,
+   "streak": 5,
+   "mult": 150
+  },
+  {
+   "e": "heal",
+   "amount": 100,
+   "soldierHp": 2660
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 2,
+   "tier": 1,
+   "config": 2,
+   "hp": 188,
+   "pay": 8200,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 16400,
+   "total": 189680,
+   "streak": 6,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 100,
+   "soldierHp": 2760
+  },
+  {
+   "e": "gold",
+   "mult": 200,
+   "extra": 16400,
+   "total": 206080
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 2,
+   "tier": 3,
+   "config": 10,
+   "hp": 450,
+   "pay": 19700,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 39400,
+   "total": 245480,
+   "streak": 7,
+   "mult": 200
+  },
+  {
+   "e": "gold",
+   "mult": 1000,
+   "extra": 354600,
+   "total": 600080
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 2,
+   "tier": 3,
+   "config": 11,
+   "hp": 480,
+   "pay": 21000,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 42000,
+   "total": 642080,
+   "streak": 8,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 100,
+   "soldierHp": 2860
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 2,
+   "tier": 2,
+   "config": 8,
+   "hp": 338,
+   "pay": 14800,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 29600,
+   "total": 671680,
+   "streak": 9,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 100,
+   "soldierHp": 2960
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 2,
+   "tier": 3,
+   "config": 10,
+   "hp": 450,
+   "pay": 19700,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 39400,
+   "total": 711080,
+   "streak": 10,
+   "mult": 200
+  },
+  {
+   "e": "gold",
+   "mult": 200,
+   "extra": 39400,
+   "total": 750480
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 3,
+   "tier": 2,
+   "config": 5,
+   "hp": 270,
+   "pay": 11800,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 23600,
+   "total": 774080,
+   "streak": 11,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 100,
+   "soldierHp": 3060
+  },
+  {
+   "e": "gold",
+   "mult": 200,
+   "extra": 23600,
+   "total": 797680
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 3,
+   "tier": 3,
+   "config": 13,
+   "hp": 540,
+   "pay": 23700,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 47400,
+   "total": 845080,
+   "streak": 12,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 3,
+   "tier": 1,
+   "config": 3,
+   "hp": 195,
+   "pay": 8500,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 17000,
+   "total": 862080,
+   "streak": 13,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 3,
+   "tier": 2,
+   "config": 9,
+   "hp": 345,
+   "pay": 15100,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 30200,
+   "total": 892280,
+   "streak": 14,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 60,
+   "soldierHp": 3120
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 3,
+   "tier": 5,
+   "config": 23,
+   "hp": 885,
+   "pay": 38800,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 45
+  },
+  {
+   "e": "counter",
+   "dmg": 45,
+   "soldierHp": 3075
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 77600,
+   "total": 969880,
+   "streak": 15,
+   "mult": 200
+  },
+  {
+   "e": "gold",
+   "mult": 300,
+   "extra": 155200,
+   "total": 1125080
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 4,
+   "tier": 5,
+   "config": 22,
+   "hp": 855,
+   "pay": 37500,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 15
+  },
+  {
+   "e": "counter",
+   "dmg": 15,
+   "soldierHp": 3060
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 75000,
+   "total": 1200080,
+   "streak": 16,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 4,
+   "tier": 4,
+   "config": 19,
+   "hp": 750,
+   "pay": 32900,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 65800,
+   "total": 1265880,
+   "streak": 17,
+   "mult": 200
+  },
+  {
+   "e": "gold",
+   "mult": 300,
+   "extra": 131600,
+   "total": 1397480
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 4,
+   "tier": 5,
+   "config": 20,
+   "hp": 780,
+   "pay": 34200,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 68400,
+   "total": 1465880,
+   "streak": 18,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 4,
+   "tier": 3,
+   "config": 12,
+   "hp": 518,
+   "pay": 22700,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 45400,
+   "total": 1511280,
+   "streak": 19,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 4,
+   "tier": 3,
+   "config": 14,
+   "hp": 578,
+   "pay": 25300,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 50600,
+   "total": 1561880,
+   "streak": 20,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 5,
+   "tier": 4,
+   "config": 15,
+   "hp": 600,
+   "pay": 26300,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 52600,
+   "total": 1614480,
+   "streak": 21,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 5,
+   "tier": 4,
+   "config": 18,
+   "hp": 713,
+   "pay": 31300,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 62600,
+   "total": 1677080,
+   "streak": 22,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 150,
+   "soldierHp": 3210
+  },
+  {
+   "e": "gold",
+   "mult": 200,
+   "extra": 62600,
+   "total": 1739680
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 5,
+   "tier": 1,
+   "config": 2,
+   "hp": 188,
+   "pay": 8200,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 16400,
+   "total": 1756080,
+   "streak": 23,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 5,
+   "tier": 3,
+   "config": 10,
+   "hp": 450,
+   "pay": 19700,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 39400,
+   "total": 1795480,
+   "streak": 24,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 5,
+   "tier": 1,
+   "config": 3,
+   "hp": 195,
+   "pay": 8500,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 17000,
+   "total": 1812480,
+   "streak": 25,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 6,
+   "tier": 5,
+   "config": 24,
+   "hp": 1200,
+   "pay": 52700,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 360
+  },
+  {
+   "e": "counter",
+   "dmg": 360,
+   "soldierHp": 2850
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 105400,
+   "total": 1917880,
+   "streak": 26,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 6,
+   "tier": 4,
+   "config": 15,
+   "hp": 780,
+   "pay": 34200,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 68400,
+   "total": 1986280,
+   "streak": 27,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 6,
+   "tier": 1,
+   "config": 0,
+   "hp": 98,
+   "pay": 4300,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 8600,
+   "total": 1994880,
+   "streak": 28,
+   "mult": 200
+  },
+  {
+   "e": "gold",
+   "mult": 300,
+   "extra": 17200,
+   "total": 2012080
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 6,
+   "tier": 4,
+   "config": 19,
+   "hp": 975,
+   "pay": 42800,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 135
+  },
+  {
+   "e": "counter",
+   "dmg": 135,
+   "soldierHp": 2715
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 85600,
+   "total": 2097680,
+   "streak": 29,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 250,
+   "soldierHp": 2965
+  },
+  {
+   "e": "gold",
+   "mult": 300,
+   "extra": 171200,
+   "total": 2268880
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 6,
+   "tier": 2,
+   "config": 8,
+   "hp": 439,
+   "pay": 19200,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 38400,
+   "total": 2307280,
+   "streak": 30,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 7,
+   "tier": 3,
+   "config": 13,
+   "hp": 913,
+   "pay": 40100,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 73
+  },
+  {
+   "e": "counter",
+   "dmg": 73,
+   "soldierHp": 2892
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 80200,
+   "total": 2387480,
+   "streak": 31,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 100,
+   "soldierHp": 2992
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 7,
+   "tier": 3,
+   "config": 11,
+   "hp": 811,
+   "pay": 35500,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 71000,
+   "total": 2458480,
+   "streak": 32,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 250,
+   "soldierHp": 3242
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 7,
+   "tier": 1,
+   "config": 1,
+   "hp": 191,
+   "pay": 8500,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 17000,
+   "total": 2475480,
+   "streak": 33,
+   "mult": 200
+  },
+  {
+   "e": "gold",
+   "mult": 200,
+   "extra": 17000,
+   "total": 2492480
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 7,
+   "tier": 4,
+   "config": 17,
+   "hp": 1141,
+   "pay": 50000,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 301
+  },
+  {
+   "e": "counter",
+   "dmg": 301,
+   "soldierHp": 2941
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 100000,
+   "total": 2592480,
+   "streak": 34,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 7,
+   "tier": 3,
+   "config": 12,
+   "hp": 875,
+   "pay": 38400,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 35
+  },
+  {
+   "e": "counter",
+   "dmg": 35,
+   "soldierHp": 2906
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 76800,
+   "total": 2669280,
+   "streak": 35,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 8,
+   "tier": 1,
+   "config": 0,
+   "hp": 165,
+   "pay": 7300,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 14600,
+   "total": 2683880,
+   "streak": 36,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 150,
+   "soldierHp": 3056
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 8,
+   "tier": 4,
+   "config": 18,
+   "hp": 1569,
+   "pay": 68900,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 1569,
+   "crit": true,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 137800,
+   "total": 2821680,
+   "streak": 37,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 8,
+   "tier": 1,
+   "config": 2,
+   "hp": 414,
+   "pay": 18000,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 36000,
+   "total": 2857680,
+   "streak": 38,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 60,
+   "soldierHp": 3116
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 8,
+   "tier": 1,
+   "config": 3,
+   "hp": 429,
+   "pay": 18700,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 37400,
+   "total": 2895080,
+   "streak": 39,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 8,
+   "tier": 2,
+   "config": 5,
+   "hp": 594,
+   "pay": 26000,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 52000,
+   "total": 2947080,
+   "streak": 40,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 9,
+   "tier": 3,
+   "config": 13,
+   "hp": 1544,
+   "pay": 67800,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 704
+  },
+  {
+   "e": "counter",
+   "dmg": 704,
+   "soldierHp": 2412
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 135600,
+   "total": 3082680,
+   "streak": 41,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 9,
+   "tier": 5,
+   "config": 24,
+   "hp": 2640,
+   "pay": 115800,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 1800
+  },
+  {
+   "e": "counter",
+   "dmg": 1800,
+   "soldierHp": 612
+  },
+  {
+   "e": "hit",
+   "dmg": 1800,
+   "crit": true,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 231600,
+   "total": 3314280,
+   "streak": 42,
+   "mult": 200
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 9,
+   "tier": 2,
+   "config": 9,
+   "hp": 987,
+   "pay": 43200,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 147
+  },
+  {
+   "e": "counter",
+   "dmg": 147,
+   "soldierHp": 465
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 0
+  },
+  {
+   "e": "kill",
+   "pay": 86400,
+   "total": 3400680,
+   "streak": 43,
+   "mult": 200
+  },
+  {
+   "e": "heal",
+   "amount": 250,
+   "soldierHp": 715
+  },
+  {
+   "e": "monster",
+   "world": "feature",
+   "stage": 9,
+   "tier": 3,
+   "config": 14,
+   "hp": 1653,
+   "pay": 72400,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 840,
+   "crit": false,
+   "monsterHp": 813
+  },
+  {
+   "e": "counter",
+   "dmg": 813,
+   "soldierHp": -98
+  },
+  {
+   "e": "fall",
+   "soldier": 2
+  },
+  {
+   "e": "takeover",
+   "soldier": 3
+  },
+  {
+   "e": "hit",
+   "dmg": 120,
+   "crit": false,
+   "monsterHp": 693
+  },
+  {
+   "e": "counter",
+   "dmg": 693,
+   "soldierHp": 387
+  },
+  {
+   "e": "hit",
+   "dmg": 120,
+   "crit": false,
+   "monsterHp": 573
+  },
+  {
+   "e": "counter",
+   "dmg": 573,
+   "soldierHp": -186
+  },
+  {
+   "e": "fall",
+   "soldier": 3
+  },
+  {
+   "e": "exitFeature"
+  },
+  {
+   "e": "monster",
+   "world": "normal",
+   "stage": 2,
+   "tier": 4,
+   "config": 18,
+   "hp": 475,
+   "pay": 8800,
+   "protected": false
+  },
+  {
+   "e": "hit",
+   "dmg": 160,
+   "crit": false,
+   "monsterHp": 315
+  },
+  {
+   "e": "counter",
+   "dmg": 315,
+   "soldierHp": 115
+  },
+  {
+   "e": "hit",
+   "dmg": 160,
+   "crit": false,
+   "monsterHp": 155
+  },
+  {
+   "e": "counter",
+   "dmg": 155,
+   "soldierHp": -40
+  },
+  {
+   "e": "fall",
+   "soldier": 1
+  },
+  {
+   "e": "end",
+   "total": 3400680,
+   "normal": 18230,
+   "feature": 3382450,
+   "capped": false,
+   "spent": 10000
+  }
+ ]
+}
