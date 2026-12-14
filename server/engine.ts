@@ -342,7 +342,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
 
   /**
    * A Feature Spin soldier died (R8), in either phase. A soldier never revived rolls Revival (reading o): it comes back at the back of
-   * the queue with hpPct of its summoned HP and atkPct of its attack, at least 1 each, streak 0 (reading s), and no attack floor.
+   * the queue with hpPct of its summoned HP and atkPct of its attack, at least 1 each, its streak kept (reading s), and no attack floor.
    * Then the next queued soldier takes over the same monster at its remaining HP (reading q), or the Lord in the Boss fight.
    * With none left Feature Spin ends, not cleared.
    */
@@ -356,7 +356,8 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
         revived: true,
       }
       emit({ e: 'revive', soldier: view })
-      w.queue.push({ view, hp: view.hp, kills: 0, summonHp: fallen.summonHp })
+      // Reading (s): the same soldier comes back, so it keeps its streak (corrected from a reset to 0 on 2026-12-14).
+      w.queue.push({ view, hp: view.hp, kills: fallen.kills, summonHp: fallen.summonHp })
       revivals++
     }
     const next = w.queue.shift()

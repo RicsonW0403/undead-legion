@@ -740,7 +740,7 @@ describe('V7.2: Conquest, the Boss fight, Revival and the War Horn', () => {
     heal: [0], healAmount: [0], revive: [0],
   })
 
-  it('a fallen soldier revives once, at the back of the queue, with half its summoned HP and half its attack, streak 0', () => {
+  it('a fallen soldier revives once, at the back of the queue, with half its summoned HP and half its attack', () => {
     const { res, ev } = revivalRound()
     const heal = REVIVAL.chests.heal[0].value
     expect(of(ev, 'summon')[0].soldier).toMatchObject({ id: 1, hp: 626, atk: 209, strength: 87 })
@@ -796,6 +796,21 @@ describe('V7.2: Conquest, the Boss fight, Revival and the War Horn', () => {
       { e: 'end', total: 32_000, normal: 0, feature: 32_000, capped: false, spent: PAY_UNIT },
     ])
     expect(res.revivals).toBe(1)
+  })
+
+  it('a revived soldier keeps its streak (reading s): its next kill is its 6th, at x2', () => {
+    // The shipped streak. FOOTMAN x2 / x2 makes five protected kills (streak 1-5), falls to the 923-HP monster and revives
+    // (attack 50); its crit kills the wounded monster at 823 HP as its 6th kill.
+    const rules = withRules(QUIET, (r) => { r.boss = structuredClone(RULES.boss); r.revival = structuredClone(RULES.revival); r.streak = structuredClone(RULES.streak) })
+    const { ev } = play(rules, { opening: [TIER[0]], ...FOOTMAN_L1_X2, revive: [0], crit: [PPM - 1, 0] })
+    expect(of(ev, 'kill').slice(0, 5).map((k) => k.streak)).toEqual([1, 2, 3, 4, 5])
+    const r = ev.findIndex((x) => x.e === 'revive')
+    const pay = of(ev, 'monster')[5].pay
+    expect(ev.slice(r + 1, r + 4)).toEqual([
+      { e: 'takeover', soldier: 1 },
+      { e: 'hit', dmg: 823, crit: true, monsterHp: 0 },
+      { e: 'kill', pay: pay * rules.streak[5] / 100, total: of(ev, 'kill')[5].total, streak: 6, mult: rules.streak[5] },
+    ])
   })
 
   it('the War Horn adds a Reinforcement without Legion Strength', () => {

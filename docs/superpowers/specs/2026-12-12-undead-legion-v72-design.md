@@ -49,7 +49,7 @@ The PDF leaves some order-of-play questions open. A standalone calibration simul
 - **(p) The War Horn rolls on every Boss fight turn, the first included.** Skipping the first turn: 89.3 / 232.8 / 478.9×.
 - **(q) A wounded monster waits for the next soldier** (as in V6.1). A fresh monster instead lowers tier 3 by 0.22 RTP points, change list item 13's signature (≈0.2).
 - **(r) The attack floor applies before Legion Strength,** as §3.1 orders it: attack = max(100, round(level attack × boost)), then × Legion Strength, rounded. Before Legion Strength the floor never binds with the shipped tables (the least is 60 × 2 = 120). After it, it would (120 × 0.71 = 85 → 100), but the two orders differ by at most 0.07× (under 1 se) on every tier, so no figure can choose; the literal order is kept. A revived attack has no floor.
-- **(s) A revived soldier's streak starts again from 0.** Not measurable (a difference under 0.1×); it comes back as a new entry at the back of the queue.
+- **(s) A revived soldier keeps its streak.** Measured: resetting it to 0 instead lowers the buy means by about 0.2 / 0.2 / 0.06× (tier 1 to 89.78×, median 33.4) and fits the PDF's 90.0× and median 34 worse. Keep also follows §2.3's streak per soldier. (Corrected 2026-12-14; first written as reset.)
 
 Estimated whole-game return, from (n)'s buy means and V6.1's measured entry rates (normal mode is unchanged): normal 66.41% + Feature Spin ≈ 28.47% ≈ 94.88%, against the PDF's 94.81% (66.4 + 28.4) at about 0.15 se for 100M spins.
 
@@ -109,7 +109,7 @@ Changed or new:
   2. The soldier strikes: `draw(PPM, 'bossCrit') < critPpm` makes damage = roundHalfUp(attack × critMult / 100), else attack. The Lord's HP falls by it (never below 0) and carries across soldiers.
   3. Lord at 0: `draw(PPM, 'treasure')` picks the Lord's Treasure t; the round is paid `prize[T-1] × t` units (cap applies). Feature Spin ends, cleared.
   4. Else the Lord strikes back for `counter[T-1]`; at HP ≤ 0 the soldier falls.
-- **Fall (Feature Spin, either phase):** if the soldier was never revived, `draw(PPM, 'revive') < revival.ppm` revives it at the back of the queue with HP = max(1, roundHalfUp(summoned HP × hpPct / 100)), attack = max(1, roundHalfUp(attack × atkPct / 100)), streak 0, marked revived (reading (o), (s)). Then the next queued soldier takes over (the wounded monster in Conquest, the Lord in the Boss fight). With none, Feature Spin ends, not cleared, paying only what was won.
+- **Fall (Feature Spin, either phase):** if the soldier was never revived, `draw(PPM, 'revive') < revival.ppm` revives it at the back of the queue with HP = max(1, roundHalfUp(summoned HP × hpPct / 100)), attack = max(1, roundHalfUp(attack × atkPct / 100)), streak kept, marked revived (reading (o), (s)). Then the next queued soldier takes over (the wounded monster in Conquest, the Lord in the Boss fight). With none, Feature Spin ends, not cleared, paying only what was won.
 - **Leaving Feature Spin** restores the paused normal soldier, its HP, the world's kills, stage and its streak (V6.1, R4). No monster is carried: the normal monster was killed by the kill that dropped the purple chest.
 - **R10 Cap:** `maxWin × 100` units, normal and Feature Spin together; the round ends the moment it is reached, Boss fight or not.
 
