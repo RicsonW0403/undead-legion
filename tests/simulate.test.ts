@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { playRound } from '../server/engine.ts'
 import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 import { V59 } from './draws.ts'
-import { roundSeed, simulate } from '../server/simulate.ts'
+import { DEFAULT_CAPS, roundSeed, simulate } from '../server/simulate.ts'
 
 describe('simulate', () => {
   const N = 1_000_000
@@ -125,5 +125,54 @@ describe('simulate under the shipped rules', () => {
       expect(b.rtp).toBeGreaterThan(0.85)
       expect(b.rtp).toBeLessThan(1.05)
     }
+  })
+})
+
+describe('simulate V7.2 statistics', () => {
+  it('uses the V7.2 caps, the live cap first', () => {
+    expect(DEFAULT_CAPS).toEqual([500_000, 1_000_000, 250_000])
+  })
+
+  it('counts Feature Spin entries and clears by tier and soldier count', () => {
+    const st = simulate(RULES, 200_000, 4)
+    expect(st.features.map((f) => f.tier)).toEqual([1, 2, 3])
+    const entries = st.featureEntries.opening + st.featureEntries.chest
+    expect(st.features.reduce((a, f) => a + f.entries, 0)).toBe(entries)
+    for (const f of st.features) {
+      expect(f.cleared).toBeLessThanOrEqual(f.entries)
+      expect(f.byCount.reduce((a, b) => a + b.entries, 0)).toBe(f.entries)
+      expect(f.byCount.reduce((a, b) => a + b.cleared, 0)).toBe(f.cleared)
+      for (const b of f.byCount) expect(b.cleared).toBeLessThanOrEqual(b.entries)
+    }
+  })
+
+  it('a buy run has one entry per round, all of the bought tier', () => {
+    const n = 3_000
+    for (const tier of [1, 2, 3] as const) {
+      const st = simulate(RULES, n, 5, undefined, undefined, { buy: tier })
+      for (const f of st.features) expect(f.entries).toBe(f.tier === tier ? n : 0)
+    }
+  })
+
+  it('reports the median and top 1% of a buy run from a sort of the totals', () => {
+    const n = 2_000, seed = 6
+    const totals: number[] = []
+    const st = simulate(RULES, n, seed, undefined, (_i, t) => { totals.push(t[0]) }, { buy: 2 })
+    const sorted = totals.slice().sort((a, b) => a - b)
+    const b = st.buyStats!
+    expect(b.median).toBe(sorted[Math.floor(n * 0.5)] / PAY_UNIT)
+    expect(b.top1).toBe(sorted[Math.floor(n * 0.99)] / PAY_UNIT)
+    expect(b.median).toBeLessThanOrEqual(b.top1)
+  })
+
+  it('reports the shares of rounds at 10x, 100x and 1,000x or more as a direct count shows', () => {
+    const n = 20_000, seed = 8
+    const totals: number[] = []
+    const st = simulate(RULES, n, seed, undefined, (_i, t) => { totals.push(t[0]) })
+    const share = (x: number) => totals.filter((t) => t >= x * PAY_UNIT).length / n
+    expect(st.bigShares.ge10).toBe(share(10))
+    expect(st.bigShares.ge100).toBe(share(100))
+    expect(st.bigShares.ge1000).toBe(share(1000))
+    expect(st.bigShares.ge10).toBeGreaterThan(0)
   })
 })

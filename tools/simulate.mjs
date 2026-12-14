@@ -1,5 +1,5 @@
 // Plays many rounds with the game's own engine and reports the measured return, with standard errors, for each cap.
-//   node tools/simulate.mjs [rounds=10000000] [seed=1] [--caps=1000000,500000,2000000] [--rules=file.json] [--payouts=file.u32] [--buy=1|2|3]
+//   node tools/simulate.mjs [rounds=10000000] [seed=1] [--caps=500000,1000000,250000] [--rules=file.json] [--payouts=file.u32] [--buy=1|2|3]
 //   --buy       play every round as a bought Feature Spin of that tier (no opening draw) and report its statistics
 //   --rules     a bare Rules object, or an object with a `rules` key (like spec/undead-legion-settings.json)
 //   --payouts   each round's total under the first cap as a little-endian Uint32; round i alone is
@@ -43,7 +43,7 @@ const secs = (performance.now() - t0) / 1000;
 
 const pct = (x, d = 2) => `${(x * 100).toFixed(d)}%`;
 const cell = (x, se) => `${pct(x)} ± ${pct(se)}`;
-const target = { total: 0.95, normal: 0.665, feature: 0.285 };
+const target = { total: 0.9481, normal: 0.664, feature: 0.284 };
 const perMillion = (k) => Math.round((k / n) * 1e6).toLocaleString('en');
 const capLine = (hits) => hits === 0
   ? `0 hits in ${n.toLocaleString('en')} rounds (rate < 3/${n.toLocaleString('en')} at 95%)`
@@ -54,19 +54,26 @@ console.log(`${'cap'.padEnd(11)}${'total'.padEnd(18)}${'normal'.padEnd(18)}Featu
 for (const c of stats.byCap) {
   console.log(`${String(c.cap).padEnd(11)}${cell(c.rtp, c.se).padEnd(18)}${cell(c.rtpNormal, c.seNormal).padEnd(18)}${cell(c.rtpFeature, c.seFeature)}`);
 }
-console.log(`${'docx'.padEnd(11)}${pct(target.total).padEnd(18)}${pct(target.normal).padEnd(18)}${pct(target.feature)}`);
+console.log(`${'V7.2'.padEnd(11)}${pct(target.total).padEnd(18)}${pct(target.normal).padEnd(18)}${pct(target.feature)}`);
 console.log('(± is 1 standard error of each figure)');
 console.log(`openings        soldier ${pct(stats.openings.soldier / n, 3)} · Feature Spin ${pct(stats.openings.feature / n, 3)} · blank ${pct(stats.openings.blank / n, 3)}`);
 console.log(`Feature Spin entries per million rounds: ${perMillion(stats.featureEntries.opening + stats.featureEntries.chest)} (opening ${perMillion(stats.featureEntries.opening)}, chest ${perMillion(stats.featureEntries.chest)})`);
 console.log(`reinforcements per million rounds: ${perMillion(stats.reinforcements)}`);
 console.log(`kills per round: mean ${stats.kills.mean.toFixed(3)}, max ${stats.kills.max}`);
 console.log(`hit rate ${pct(stats.hitRate, 3)} · biggest round ${(stats.maxTotal / PAY_UNIT).toLocaleString('en')}x the bet`);
+console.log(`spins of 10x or more ${pct(stats.bigShares.ge10, 3)} · 100x or more ${pct(stats.bigShares.ge100, 4)} · 1000x or more ${pct(stats.bigShares.ge1000, 4)}${stats.bigShares.ge1000 > 0 ? ` (1 in ${Math.round(1 / stats.bigShares.ge1000).toLocaleString('en')})` : ''}`);
+for (const f of stats.features) {
+  if (f.entries === 0) continue;
+  const by = f.byCount.map((b) => `${b.count} soldier${b.count > 1 ? 's' : ''} ${pct(b.cleared / b.entries, 2)} of ${b.entries.toLocaleString('en')}`).join(' · ');
+  console.log(`Feature Spin tier ${f.tier}: ${f.entries.toLocaleString('en')} entries · cleared ${pct(f.cleared / f.entries, 2)} (${f.cleared.toLocaleString('en')}) · by soldier count: ${by}`);
+}
 for (const c of stats.byCap) console.log(`cap ${c.cap / 100}x: ${capLine(c.capHits)}`);
 if (!buy) console.log(`cash RTP at the smallest bet (${Math.min(...rules.betSteps) / 100} coin): ${pct(stats.cashRtp, 3)}`);
 if (stats.buyStats) {
   const b = stats.buyStats;
   const sh = (x) => pct(x, 3);
   console.log(`buy tier ${buy}: price ${b.price}x · mean ${b.mean.toFixed(3)}x ± ${b.se.toFixed(3)} · RTP ${pct(b.rtp, 3)} ± ${pct(b.se / b.price, 3)}`);
+  console.log(`buy payouts: median ${b.median}x · top 1% from ${b.top1}x · below price ${sh(b.belowPrice)}`);
   console.log(`buy payouts: below price ${sh(b.belowPrice)} · under 10x ${sh(b.buckets.lt10)} · under 50x ${sh(b.buckets.lt50)} · under 200x ${sh(b.buckets.lt200)} · 200x+ ${sh(b.buckets.ge200)} · 1000x+ ${sh(b.buckets.ge1000)}`);
 }
 if (payouts) {
