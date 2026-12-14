@@ -27,11 +27,17 @@ Three sources set what "finished" means:
 
 ## Decisions (made with the owner on 2026-12-14)
 
-1. **Three parts, built in this order**, each with its own plan and build: Part 1 hit feel, health bars and the
-   chest drop; Part 2 sprites and reel symbols; Part 3 the rest of the spec's effects and sound.
-2. **Timing follows the spec at 1×**, even though rounds get longer (a kill ~0.55 s → ~1.1 s; a chest 3–4 s). The
-   2× and 4× speeds stay. Chests get the spec's speed modes: 1× = normal, 2× = fast (×0.5), 4× = skip (no reveal; a
-   small icon and the result over the battle for 0.9 s).
+1. **Four parts, built in this order**, each with its own plan and build: Part 1 hit feel, health bars and the
+   chest drop; Part 2 spin and summon (the line rule, the nudge, the spec's R1–R7); Part 3 sprites and reel symbols;
+   Part 4 the rest of the spec's effects and sound. (Revised 2026-12-14: spin and summon moved ahead of the sprites.)
+2. **Every effect, at a brisker pace** (revised 2026-12-14; the owner chose this over the spec's timings once the
+   real cost was measured: the spec's timelines make rounds about 1.8× longer, a kill with the next monster's rise
+   ~1.4 s → ~2.8 s and a kill with a chest ~2 s → ~5 s). Keep every layer and effect the spec names, in its order and
+   colours, but shorten the waits between them and overlap where they don't compete (e.g. the coins fly to the win
+   counter while the next monster rises), so a round at 1× takes about **1.2× today's length** (the 90th percentile
+   of seeds 1–2000 is 12.1 s today; aim for ≈ 14.5 s, no more than 15.5 s). The spec's timings are the shape, not the
+   clock. The 2× and 4× speeds stay. Chests get the spec's speed modes: 1× = normal, 2× = fast (×0.5), 4× = skip (no
+   reveal; a small icon and the result over the battle for 0.9 s).
 3. **Keep English and our layouts.** All text stays English (new strings in `S`), and the portrait/landscape layouts
    of the cabinet + battle window stay. From the spec take colours, sizes, timings, effects and sounds, not its
    1280×720 landscape-only screen or its Chinese copy. Its banner texts are translated (e.g. 暴击 秒杀! → "Critical!
@@ -51,11 +57,25 @@ Three sources set what "finished" means:
    to the middle of the lane with a glowing trail (a soft streak plus sparks that shrink and fade in ~0.3 s), lands
    with a squash and a ring of its colour, and settles. Colours: **yellow for gold, green for heal, purple for
    Feature**. Several chests from one kill come out one after another, never together.
+   The round's whole event script is known when it starts, so the kill beat looks ahead: it knows which chests
+   follow it (and whether the next monster starts a new stage, for B8's banner) and starts the first chest's burst
+   while the monster is still breaking apart.
 10. **The landed chest grows into the centred reveal, "but not too big"**: it scales up from where it landed to the
     middle of the battle window (not the whole screen), and the spec's shake / open / reel / result (C1, 4.3, C2)
     play there. The reveal panel is at most 300 CSS px wide and 85 % of the battle window's width, whichever is
     smaller, and the chest in it at most twice its lane size. (These limits are the builder's starting point; the
     owner may tune them.)
+11. **Summons need 3 in a line** (added 2026-12-14). A soldier result is shown with at least three of its symbol in a
+    line (a row, a column or a diagonal); with a line in place, every other copy of that symbol on the board counts
+    toward the level as today (3–5 level 1, 6–8 level 2, 9 level 3). Crystals still count anywhere (Feature Spin is not
+    a summon). The result is drawn first and the board laid out after it, as now, so the odds and the RTP do not
+    change; the server's board layout and the board check change, and a board showing 3+ of a soldier symbol with no
+    line is not a valid board.
+12. **The nudge** (added 2026-12-14). On a soldier win where reels 1 and 2 have put two of the symbol in a row and
+    reel 3 completes that line, reel 3 stops one cell off and then slides into place. It plays only when the round
+    really is that win, never on a blank.
+13. **The summon is a band of light from the reels** (added 2026-12-14; the spec's R6): the winning cells turn into
+    light that flies to the battlefield and becomes the soldier. Part 2.
 
 ## Goals
 
@@ -70,7 +90,8 @@ Three sources set what "finished" means:
 
 ## Non-goals
 
-- No change to the engine, the odds, the RTP, the server or the API. Everything is presentation.
+- No change to the engine's results, the odds, the RTP or the API. Everything is presentation, except decision 11's
+  board layout and board check on the server.
 - No shields, no background music, no ambient sound bed (the spec marks ambient sound as a suggestion; left out).
 - No new settings beyond what exists (the speed button and the mute button cover the spec's speed and sound
   switches).
@@ -123,7 +144,7 @@ Scope: the battle beats (spec 3: B1–B9, and their Feature twins F4, F5's fall,
 decision 9.
 
 - **Six layers on every hit** (video 1, at the spec's numbers):
-  - hit-stop: B3 crit 80 ms; K7's 250 ms belongs to Part 3. Video 1 also gives a normal hit a short freeze; the
+  - hit-stop: B3 crit 80 ms; K7's 250 ms belongs to Part 4. Video 1 also gives a normal hit a short freeze; the
     builder picks a value that feels right but no more than 50 ms.
   - shake: S1 on a hit, a counter or a monster's rise; S2 on a crit (spec 10's values).
   - flash: FX-09, white on a monster, gold on a crit, red on the soldier, green on a heal.
@@ -144,9 +165,14 @@ decision 9.
   with the same trail (FX-16, 1.5 s). The builder places the labels below the feet as the spec says, or above the head
   where the window is too short (320×568), whichever leaves both readable.
 - **Chest drop** (decision 9) on every chest kill, before the chest's existing opening plays. The opening itself stays
-  as today until Part 3 replaces it with the reveal.
+  as today until Part 4 replaces it with the reveal.
 
-## Part 2: sprites and reel symbols
+## Part 2: spin and summon
+
+Decisions 11–13, and the spec's R1–R7 as listed under Part 4's "Spin", "Summon" and "Crystal Feature Spin"
+bullets (which move here), at decision 2's pace.
+
+## Part 3: sprites and reel symbols
 
 - **Monsters** per spec 1.2, facing left, idle bob 1.5 px over ~1.6 s:
   - Skeleton Soldier: bone white #E8E2CF, three ribs, a bone club, two soul-green eyes.
@@ -171,7 +197,7 @@ decision 9.
 - **Coffins** stay; **chests** follow 4.1's look (wood #7A4A22 / #6A3D1A, dark outline #2A1608, two metal bands, a
   front lock glowing the chest's colour: green #4CFF7A, gold #FFCF4A, purple #C07BFF).
 
-## Part 3: the rest of the spec
+## Part 4: the rest of the spec
 
 - **Spin** R1–R5: the lever pull (L-01), fast reels with motion blur (L-02), columns stopping at 750 / 950 / 1150 ms
   with an 8 px overshoot (L-03, rising C3 / E3 / G3), the empty-spin dim (L-04, within 0.4 s), the crystal near-miss
