@@ -186,7 +186,7 @@ it("felling the Lord pays Clear Prize × Lord's Treasure and ends Feature Spin, 
   // tier 1, treasure draw 840000 → ×2: bossFall{prize 2,170,000, treasure 200, pay 4,340,000}; exitFeature{cleared true}
 })
 it("the Lord's HP carries across soldiers", () => {})
-it('a fallen soldier revives once, at the back of the queue, with half its summoned HP and half its attack, its streak kept' // reading (s) corrected 2026-12-14, () => {
+it('a fallen soldier revives once, at the back of the queue, with half its summoned HP and half its attack, its streak kept', () => { // reading (s) corrected 2026-12-14
   // summoned HP 626 (heals since excluded) → revived HP 313; attack 209 → 105; revive draw 0; the soldier fights again after the queue
 })
 it('a revived soldier that falls again draws no second revive', () => {})
