@@ -5,18 +5,10 @@ import { expect, it } from 'vitest'
 import { badFields, fromForm, parseValue, showValue, toForm } from '../src/admin-model.js'
 import { checkRules, RULES } from '../server/legion-rules.ts'
 
-/** The V7.2 fields the form does not carry yet (Task 8 adds "Boss & Legion"): everything else must round-trip. */
-const withoutV72 = (r: typeof RULES) => {
-  const out = structuredClone(r) as any
-  delete out.featureSoldiers.count; delete out.featureSoldiers.strength; delete out.featureSoldiers.minAtk
-  delete out.boss; delete out.revival
-  return out
-}
-
 it('turns the rules into fields and back without losing or changing anything it carries', () => {
   const before = structuredClone(RULES)
   const back = fromForm(toForm(RULES))
-  expect(back).toEqual(withoutV72(RULES))
+  expect(back).toEqual(RULES)
   expect(RULES).toEqual(before)
   expect(checkRules({ ...RULES, ...back, featureSoldiers: { ...RULES.featureSoldiers, ...back.featureSoldiers } })).toEqual([])
 })
@@ -38,7 +30,7 @@ it('shows the streak and the Buy Feature switch and prices', () => {
   const values = (prefix: string) => toForm(r).filter((f: { path: string }) => f.path.startsWith(prefix)).map((f: { value: number }) => f.value)
   expect(values('streak')).toEqual([100, 100, 110])
   expect(values('buyFeature')).toEqual([0, 10, 20, 30])
-  expect(fromForm(toForm(r))).toEqual(withoutV72(r))
+  expect(fromForm(toForm(r))).toEqual(r)
 })
 
 it('shows Buy Feature on/off as a checkbox field, the boost weights as a 3 x 6 grid and the streak as Kill 1 to Kill 6+', () => {
@@ -87,4 +79,21 @@ it('lists the fields whose typed text does not parse', () => {
   expect(badFields(fields, new Map())).toEqual([])
   expect(badFields(fields, new Map([[crit, 'abc'], [growth, '1.30']]))).toEqual(['Crit chance'])
   expect(badFields(fields, new Map([[crit, ''], [growth, '-1']]))).toEqual(['Crit chance', 'Monster growth per stage from stage 6'])
+})
+
+it('carries every Boss & Legion path once, in that section', () => {
+  const fields = toForm(RULES) as { path: string; section: string; unit: string; sum?: string }[]
+  const paths = ['featureSoldiers.minAtk', 'boss.critMult', 'boss.hornPpm', 'revival.ppm', 'revival.hpPct', 'revival.atkPct']
+  for (let t = 0; t < 3; t++) {
+    paths.push(`boss.quota.${t}`, `boss.hp.${t}`, `boss.counter.${t}`, `boss.prize.${t}`)
+    for (let n = 0; n < 4; n++) paths.push(`featureSoldiers.count.${t}.${n}`, `featureSoldiers.strength.${t}.${n}`)
+  }
+  RULES.boss.treasure.forEach((_, k) => paths.push(`boss.treasure.${k}.value`, `boss.treasure.${k}.weight`))
+  for (const p of paths) {
+    const hit = fields.filter((f) => f.path === p)
+    expect(hit, p).toHaveLength(1)
+    expect(hit[0].section, p).toBe('Boss & Legion')
+  }
+  expect(fields.filter((f) => f.section === 'Boss & Legion')).toHaveLength(paths.length)
+  expect(new Set(fields.filter((f) => f.path.startsWith('featureSoldiers.count.')).map((f) => f.sum)).size).toBe(3)
 })

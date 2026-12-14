@@ -77,11 +77,11 @@ function drawSections() {
     t.list.push([f, i]);
   });
   $('#sections').innerHTML = sections.map((s) => {
-    const wide = (s.tables.some((t) => t.list.length > 12) && !s.name.startsWith('Monsters')) || s.name === 'Kill streak' ? ' wide' : '';
+    const wide = (s.tables.some((t) => t.list.length > 12) && !s.name.startsWith('Monsters')) || s.name === 'Kill streak' || s.name === 'Boss & Legion' ? ' wide' : '';
     const extra = s.name === 'Bet steps'
       ? '<div class="steps-actions"><button class="btn" id="step-add">Add a bet step</button><button class="btn" id="step-remove">Remove the last</button></div>' : '';
-    const note = s.name === 'Feature Spin soldiers'
-      ? '<p class="hint">"Soldiers per Feature Spin tier": how many soldiers a Feature Spin of that tier summons. <b>1, 1, 1</b> means one soldier per Feature Spin.</p>' : '';
+    const note = s.name === 'Boss & Legion'
+      ? '<p class="hint">The first table is how likely a Feature Spin of each tier is to bring 1 to 4 soldiers; the second is the Legion Strength each takes. Then the Undead Lord, its Clear Prize and Lord\'s Treasure, and Revival. A Legion Strength is used only while that soldier count has a chance above 0.</p>' : '';
     return `<section class="card${wide}"><h2>${esc(s.name)}</h2>${note}${extra}${s.tables.map((t) => tableHtml(t.list)).join('')}</section>`;
   }).join('');
   drawSums();
@@ -115,7 +115,7 @@ function check() {
   status(bad.length ? `Not a valid number in: ${bad.join(', ')}. Nothing can be saved, exported or simulated until it is fixed.`
     : errs.length ? `${errs.length} problem${errs.length > 1 ? 's' : ''}: nothing can be saved until they are fixed.`
     : platform ? 'The rules pass the checks.'
-      : dirty() ? 'Edited, not saved.' : saved ? 'The game plays these test rules.' : "The game plays the sheet's rules (V6.1).");
+      : dirty() ? 'Edited, not saved.' : saved ? 'The game plays these test rules.' : "The game plays the sheet's rules (V7.2).");
   if (platform) drawPlatform(errs);
   return bad.length ? [...errs, 'invalid text'] : errs;
 }

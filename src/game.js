@@ -99,6 +99,47 @@ export function soldierRange(rules, tier) {
   return { min: Math.min(...ns), max: Math.max(...ns) };
 }
 
+const MONSTER_NAMES = ['Skeleton Soldier', 'Rotting Corpse', 'Ghoul', 'Death Knight', 'Lich King'];
+const group = (n) => n.toLocaleString('en');
+/** A hundredths value as a multiplier without needless decimals: 21700 → "217×", 150 → "×1.5" (prefix form below). */
+const whole = (h) => `${group(h / 100)}×`;
+const timesTrim = (h) => `×${h % 100 === 0 ? h / 100 : String(h / 100)}`;
+
+function monsterRows(rules) {
+  return rules.monsters.normal.map((n, i) => {
+    const f = rules.monsters.feature[i];
+    return { name: `${MONSTER_NAMES[n.tier - 1]}-${(i % 5) + 1}`, normalHp: n.hp, normalPay: mult(n.pay * 100), featureHp: f.hp, featurePay: mult(f.pay * 100) };
+  });
+}
+
+function featureRows(rules) {
+  const fs = rules.featureSoldiers;
+  const b = rules.boss;
+  const all = sum(b.treasure.map((w) => w.weight));
+  const countRows = fs.count.map((row) => row.map((w, n) => `${n + 1}: ${percent(w)}`).join(', '));
+  const strengthRows = fs.strength.map((row, t) => row.map((v, n) => (fs.count[t][n] === 0 ? '—' : times(v))).join(' / '));
+  const slash = (list) => list.join(' / ');
+  return {
+    legion: fs.count.map((row, t) => row.map((w, n) => ({ chance: percent(w), strength: w === 0 ? '—' : times(fs.strength[t][n]) }))),
+    countRows,
+    strengthRows,
+    countOdds: slash(countRows),
+    strength: slash(strengthRows),
+    quotas: b.quota.map(group),
+    bossHps: b.hp.map(group),
+    counters: b.counter.map(group),
+    prizes: b.prize.map(whole),
+    quota: slash(b.quota.map(group)),
+    bossHp: slash(b.hp.map(group)),
+    counter: slash(b.counter.map(group)),
+    prize: slash(b.prize.map(whole)),
+    treasure: b.treasure.map((w) => `${timesTrim(w.value)} (${share(w.weight, all)})`).join(', '),
+    critMult: whole(b.critMult),
+    horn: percent(b.hornPpm),
+    revival: `${percent(rules.revival.ppm)} · ${rules.revival.hpPct}% HP · ${rules.revival.atkPct}% attack`,
+  };
+}
+
 /**
  * The paytable's numbers, formatted:
  * - soldiers: [{ type, hp, atk: [L1, L2, L3], odds: [L1, L2, L3] }] (the opening's chance of each soldier and level);
@@ -110,6 +151,10 @@ export function soldierRange(rules, tier) {
  * - streak: the kill streak's multipliers by kill count ("×1.10"); featureBoosts: { values: ["×2" …], tiers: [per tier, per
  *   value: its chance, or "—" for none] }; buy: { enabled, prices: [×bet for tier 1, 2, 3] } or null without Buy Feature;
  * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength;
+ * - monsterRows: [{ name: "Skeleton Soldier-1" … "Lich King-5", normalHp, normalPay, featureHp, featurePay }], the 25 monsters in table order;
+ * - feature: the Feature Spin section as display strings, tiers 1 / 2 / 3 joined by " / ": countOdds (chance of 1 to 4 opening soldiers),
+ *   strength (Legion Strength by soldier count), quota, bossHp, counter, prize, treasure (Lord's Treasure with chances), plus
+ *   legion [tier][n-1] { chance, strength } and countRows / strengthRows by tier and the numbers critMult, horn, revival (strings);
  * - soldierRanges: [{ min, max }] the soldiers a Feature Spin of tier 1, 2, 3 can bring; featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
  */
 export function paytableRows(rules) {
@@ -140,6 +185,8 @@ export function paytableRows(rules) {
       tiers: rules.featureSoldiers.multWeights.map((row) => row.map((w) => (w === 0 ? '—' : percent(w)))),
     },
     buy: rules.buyFeature ? { enabled: rules.buyFeature.enabled === true, prices: rules.buyFeature.price.slice() } : null,
+    monsterRows: monsterRows(rules),
+    feature: featureRows(rules),
     soldierRanges: [1, 2, 3].map((t) => soldierRange(rules, t)),
     featureMultRange: {
       min: Math.min(...rules.featureSoldiers.multValues) / 100,

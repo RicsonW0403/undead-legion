@@ -1,17 +1,11 @@
 // The Paytable panel, from the live rules (paytableRows): the reels' odds, the soldiers, the monsters of both worlds
-// with their HP and pay, the chests, and the rules of a round in plain words.
+// with their HP and pay in one table, the Feature Spin section (Legion, Undead Lord, Treasure, Revival), the chests, and the rules of a round in plain words.
 import { paytableRows } from './game.js';
 import { S } from './strings.js';
 import { esc, openModal } from './ui.js';
 
 const head = (cols) => `<thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>`;
 const tr = (cells) => `<tr>${cells.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`;
-
-function monsters(title, names, tiers, world) {
-  const rows = tiers.map((t) => `<tr><th scope="row">${esc(names[t.tier - 1] ?? S.ptTier(t.tier))}</th>${t[world]
-    .map((m) => `<td><b>${esc(m.pay)}</b><small>${esc(S.hp(m.hp))}</small></td>`).join('')}</tr>`).join('');
-  return `<h4>${esc(title)}</h4><table class="pt monsters"><tbody>${rows}</tbody></table>`;
-}
 
 export function openPaytable(rules) {
   const p = paytableRows(rules);
@@ -27,8 +21,20 @@ export function openPaytable(rules) {
     <table class="pt">${head(S.ptSoldierCols)}<tbody>
       ${p.soldiers.map((s) => tr([S.soldiers[s.type], s.hp, ...s.atk])).join('')}
     </tbody></table>
-    ${monsters(S.ptMonsters, S.monsters, p.monsters, 'normal')}
-    ${monsters(S.ptDemons, S.monsters, p.monsters, 'feature')}
+    <h4>${esc(S.ptMonsters)}</h4>
+    <table class="pt">${head(S.ptMonsterCols)}<tbody>
+      ${p.monsterRows.map((m) => tr([m.name, m.normalHp, m.normalPay, m.featureHp, m.featurePay])).join('')}
+    </tbody></table>
+    <h4>${esc(S.ptFeatureSection)}</h4>
+    <table class="pt monsters">${head(S.ptLegionCols)}<tbody>
+      ${p.feature.legion.map((row, k) => `<tr><th scope="row">${esc(S.ptTier(k + 1))}</th>${row.map((c) => `<td><b>${esc(c.chance)}</b><small>${esc(c.strength)}</small></td>`).join('')}</tr>`).join('')}
+    </tbody></table>
+    <p class="rules-text">${esc(S.ptLegionNote)}</p>
+    <table class="pt">${head(S.ptBossCols)}<tbody>
+      ${[0, 1, 2].map((k) => tr([S.ptTier(k + 1), p.feature.quotas[k], p.feature.bossHps[k], p.feature.counters[k], p.feature.prizes[k]])).join('')}
+    </tbody></table>
+    <p class="rules-text">${esc(S.ptTreasure(p.feature.treasure))}</p>
+    <p class="rules-text">${esc(S.ptBossExtras(p.feature))}</p>
     <h4>${esc(S.ptChests)}</h4>
     <ul class="chests">
       <li class="heal"><b>${esc(S.ptHeal(p.chests.heal.chance))}</b><span>${list(p.chests.heal.values, S.ptHealValue)}</span></li>

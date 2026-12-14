@@ -6,10 +6,11 @@ in platform mode the coins are the games site's shared wallet (the same balance 
 inside game-hub's iframe. The game is not for real money: real-money play needs an independent maths and compliance
 review (see "RTP").
 
-The rules come from `Undead_Legion_V6.1_Feature强化版_含售价.pdf` (V6.1); that file is not in the repo. The V6.1 design
-(`docs/superpowers/specs/2026-12-11-undead-legion-v61-design.md`) extends the first design
+The rules are V7.2's: V6.1 plus Conquest and a Boss fight against the Undead Lord (the sheet is not in the repo). The V7.2 design
+(`docs/superpowers/specs/2026-12-12-undead-legion-v72-design.md`) extends the V6.1 design
+(`docs/superpowers/specs/2026-12-11-undead-legion-v61-design.md`) and the first design
 (`docs/superpowers/specs/2026-12-10-undead-legion-design.md`); every table is in `spec/undead-legion-settings.json`;
-the measured return is in `docs/rtp/2026-12-11-v6.1.md`; deploying is `docs/deploy.md`.
+the measured return is in `docs/rtp/2026-12-12-v7.2.md`; deploying is `docs/deploy.md`.
 
 ```
 npm install
@@ -70,21 +71,33 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   Feature Spin). From stage 6 monster HP and rewards grow 1.30× per stage, without limit.
 - **Chests**, rolled on every kill in this order: green (heal, 25.00%: +60 to +400 HP, no cap), gold (17.90%: the
   kill's reward ×2, ×3, ×5, ×10, ×25 or ×50) and purple (Feature Spin, 0.1085%; 0.60% inside Feature Spin).
-- **Feature Spin** is a hell world of the same undead monsters. It summons 1, 2 or 3 soldiers by tier (tier 1, 2 or 3; 3, 4 or 5 crystals;
-  `featureSoldiers.perTier`, `[1, 2, 3]`), with boosted HP and attack and its own reels. Each soldier's boost (×2 to ×12)
-  is drawn from its tier's own row of weights, so higher tiers boost more. A purple chest inside
-  Feature Spin adds one more soldier to a queue; when one dies the next takes over the same monster. When the last one falls, the normal world resumes with a fresh monster if the Feature Spin
-  came from a purple chest; a round that opened on Feature Spin ends there.
+- **Feature Spin** has two phases. It is entered from the reels, a purple chest or a buy, at tier 1, 2 or 3.
+  - **Conquest.** The tier's table (`featureSoldiers.count`) draws 1 to 4 opening soldiers; each opening soldier takes
+    **Legion Strength** (`featureSoldiers.strength`, by tier and count; a lone soldier is stronger than each of four),
+    then a Boost (×2 to ×12, from the tier's own row of weights) and an attack floor (`minAtk`). The soldiers fight the
+    Feature Spin monsters (the same undead, in hell) in turn: a soldier who falls leaves its wounded monster to the next.
+    A purple chest adds a Reinforcement (a Boost, no Legion Strength) to the back of the queue. When the kills reach the
+    tier's quota (15 / 25 / 35, `boss.quota`) the Boss fight starts.
+  - **Boss fight.** The soldiers trade blows with the **Undead Lord** (HP 4,320 / 9,890 / 26,090; it strikes back for
+    300 / 450 / 600). Each turn the **War Horn** may bring a Reinforcement (`boss.hornPpm`), then the soldier strikes
+    (a crit does ×3 damage). When the Lord falls the round wins the **Clear Prize** (217× / 532× / 1,101×) times the
+    **Lord's Treasure** (×1 to ×5, drawn), and Feature Spin ends. If every soldier falls first it ends with only what was won.
+  - **Revival.** A fallen soldier that has not come back before returns once (15%, `revival`) at the back of the
+    queue with 50% of its summoned HP and 50% of its attack, and keeps its streak.
+  - **Auto Battle / Manual Battle.** Before the Lord appears the page asks (15 s, then Auto Battle); in Manual Battle
+    each hit waits for **Strike**. The result is the same either way: it only sets the pace.
+  - When Feature Spin ends the normal world resumes with a fresh monster if it came from a purple chest; a round that
+    opened on Feature Spin ends there.
 - **Buy Feature.** The Buy Feature button (in the bottom panel beside Spin, showing the cheapest tier's cost) opens a dialog with three tiers: Feature Spin
-  tier 1, 2 or 3 for **95×, 248× or 513×** the bet. A buy skips the opening draw and plays like a spin (the debit is
+  tier 1, 2 or 3 for **95×, 248× or 512×** the bet. A buy skips the opening draw and plays like a spin (the debit is
   `bet × price`, the win is paid against that cost); Auto never buys. A tier's button is disabled when the balance
-  can't cover it. A buy usually wins back less than it cost (a tier returns about 94.8% of its price on average).
+  can't cover it. A buy usually wins back less than it cost (a tier returns about 94.5 to 94.7% of its price on average).
   `buyFeature.enabled` switches it off (markets that don't allow it): the server answers a buy 400 `buy_off`, and
   BUY is hidden once the page has the new rules (local mode: at once; server mode: after a reload, or when it meets
   a refused buy, which refetches them). Request: `POST /api/legion/spins { key, bet, buy?, price? }` with `buy` 1, 2
   or 3 and `price` the × the bet the page showed; another price is refused 400 `price_changed` (nothing debited).
-- **The cap.** A round pays at most 10,000.00× the bet. The payment that reaches the cap is cut to fit and ends the
-  round at once.
+- **The cap.** A round pays at most 5,000.00× the bet (`maxWin` 500,000). The payment that reaches the cap (a kill, a gold
+  chest or the Clear Prize) is cut to fit and ends the round at once, even in the Boss fight.
 - **Money.** Bets are whole coins: 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25. The win is `floor(bet × total / 10,000)` cents,
   where `total` is in pay units (10,000 to the bet, so `0.4300×` is 4,300), rounded down once per round: at a 1-coin
   bet a round can lose under 1 cent. The server debits the bet, plays the round, stores it
@@ -131,11 +144,11 @@ Blank: 77.21%. A soldier opening is 22.70% of spins and a Feature Spin opening 0
 
 | Monster tier | Normal HP / reward (×) | Feature Spin HP / reward (×) |
 |---|---|---|
-| 1 | 50 to 150 / 0.23 to 0.44 | 75 to 225 / 0.33 to 0.99 |
-| 2 | 180 to 230 / 0.49 to 0.57 | 270 to 345 / 1.18 to 1.51 |
-| 3 | 300 to 385 / 0.67 to 0.78 | 450 to 578 / 1.97 to 2.53 |
-| 4 | 400 to 500 / 0.80 to 0.91 | 600 to 750 / 2.63 to 3.29 |
-| 5 | 520 to 615 / 0.93 to 1.03 | 780 to 923 / 3.42 to 4.05 |
+| 1 | 50 to 150 / 0.23 to 0.44 | 75 to 225 / 0.27 to 0.81 |
+| 2 | 180 to 230 / 0.49 to 0.57 | 270 to 345 / 0.97 to 1.24 |
+| 3 | 300 to 385 / 0.67 to 0.78 | 450 to 578 / 1.62 to 2.07 |
+| 4 | 400 to 500 / 0.80 to 0.91 | 600 to 750 / 2.16 to 2.70 |
+| 5 | 520 to 615 / 0.93 to 1.03 | 780 to 923 / 2.80 to 3.32 |
 
 Feature Spin soldiers draw their type (60 / 30 / 10%) and level (60 / 30 / 10%) independently; the HP and attack
 boost comes from the tier's row:
@@ -151,24 +164,23 @@ their own tier (24.53%).
 
 ### RTP
 
-The V6.1 targets are **66.38%** normal, **28.51%** Feature Spin and **94.89%** total, and each Buy Feature returns
-about 94.9 / 94.7 / 94.8% of its price. Measured with `node tools/simulate.mjs 100000000 1` and, per tier,
-`node tools/simulate.mjs 10000000 1 --buy=T` (seed 1; the report is `docs/rtp/2026-12-11-v6.1.md`):
+The V7.2 targets are **94.81%** total, **66.40%** normal and **28.40%** Feature Spin, and each Buy Feature returns
+under 95% of its price. Measured with `node tools/simulate.mjs 100000000 1` and, per tier,
+`node tools/simulate.mjs 10000000 1 --buy=T` (seed 1; the report is `docs/rtp/2026-12-12-v7.2.md`):
 
-| | measured (± 1 se) | V6.1 |
+| | measured (± 1 se) | V7.2 |
 |---|---|---|
-| total | 94.84% ± 0.11% | 94.89% |
-| normal | 66.41% ± 0.03% | 66.38% |
-| Feature Spin | 28.43% ± 0.11% | 28.51% |
-| Buy tier 1 mean (price 95×) | 90.081× ± 0.042 | 90.1× |
-| Buy tier 2 mean (price 248×) | 234.893× ± 0.058 | 235.0× |
-| Buy tier 3 mean (price 513×) | 486.239× ± 0.075 | 486.3× |
-| Buy tier 1 / 2 / 3 RTP | 94.822% / 94.715% / 94.783% | 94.9 / 94.7 / 94.8% |
+| total | 94.63% ± 0.15% | 94.81% |
+| normal | 66.41% ± 0.03% | 66.40% |
+| Feature Spin | 28.22% ± 0.14% | 28.40% |
+| Buy tier 1 / 2 / 3 mean (prices 95× / 248× / 512×) | 89.903× / 234.914× / 484.025× | see the report |
+| Buy tier 1 / 2 / 3 RTP | 94.635% / 94.723% / 94.536% | 94.7 / 94.7 / 94.6% |
 
-- **The parameters were not tuned.** Every table is the PDF's; the figures are reported as measured, each within 2 se
-  of the PDF's. No round reached 5,000×, 10,000× or 20,000× in the 100M spins (the biggest was 3,322×); bought tier 3
-  had 12 rounds of 5,000× or more in 10M, none at 10,000×, so the 10,000× cap does not change the return.
-- **Cash RTP.** Money is rounded down once per round, so at the smallest bet (1 coin) the return is 94.78% (the
+- **The parameters were not tuned.** Every table is the sheet's; the figures are reported as measured. The report
+  lists two buy means (tiers 1 and 3) just beyond 2 se of the sheet's, which it traces to the sheet's own sampling
+  error; nothing was changed for it. The 5,000× cap was reached by 33 rounds in the 100M spins (none reached
+  10,000×); 0.19% of bought tier 3 rounds reached it.
+- **Cash RTP.** Money is rounded down once per round, so at the smallest bet (1 coin) the return is 94.57% (the
   simulator prints it): the rounding costs 0.06 points, less at bigger bets.
 - **Not for real money.** The source says real-money use needs an independent maths and compliance review. This game
   is for demo coins and the games site's play coins only, and its figures have had no such review.
@@ -210,7 +222,7 @@ characters, or a missing or unknown `x-admin-role` is 401 `bad_admin`; a role be
 Roles rank viewer < admin < owner. Every save is a new revision; a spin keeps the rules it was played under.
 The rules have no closed-form return, so the admin API reports none: use the simulator.
 
-**The stand-in admin page** (`/admin.html`) edits every V6.1 field in the sheet's units (percentages with up to 4
+**The stand-in admin page** (`/admin.html`) edits every V7.2 field (including "Boss & Legion") in the sheet's units (percentages with up to 4
 decimals, ×, coins; the Buy Feature switch is a checkbox, the boost weights a 3 × 6 grid) with live checks, and runs
 the simulator in a worker: "Normal spins" or "Buy tier 1/2/3", showing the buy mean and Buy Feature RTP against the
 targets. In local mode it saves test rules for this browser's game. In platform mode its fields are
@@ -221,7 +233,7 @@ building a `PUT`.
 
 | File | What |
 |---|---|
-| `server/legion-rules.ts` | the V6.1 rules as one object, stage multipliers, weighted picks, checks, seeded random source |
+| `server/legion-rules.ts` | the V7.2 rules as one object, stage multipliers, weighted picks, checks, seeded random source |
 | `server/engine.ts` | plays one round from a labelled draw function and records its event script |
 | `server/reels.ts` | lays out the 3×3 reels after the result is drawn |
 | `server/simulate.ts` | the seeded Monte Carlo simulator (return with standard errors, cap hits, `--buy=T`) |

@@ -149,6 +149,16 @@ try {
 
   // the server's CSP has no 'unsafe-eval'; Playwright's waitForFunction needs it (test browser only)
   const ctx = await browser.newContext({ bypassCSP: true, viewport: { width: 420, height: 800 } });
+  // The harness's auto-picker (not the product's): a round that reaches the Undead Lord holds on the Auto / Manual Battle
+  // dialog; click ⚙ Auto Battle whenever it shows, in the game's iframe too.
+  await ctx.addInitScript(() => {
+    const pick = () => {
+      const d = document.getElementById('battle-dialog');
+      if (d && !d.hidden) document.getElementById('battle-auto')?.click();
+      requestAnimationFrame(pick);
+    };
+    requestAnimationFrame(pick);
+  });
   const page = await ctx.newPage();
   page.setDefaultTimeout(20_000);
   const errors = [];

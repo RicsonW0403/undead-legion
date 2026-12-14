@@ -134,10 +134,10 @@ has finished playing on screen.
 
 ## Rules and odds
 
-The live rules are the V6.1 tables (`RULES` in `server/legion-rules.ts`, equal to
+The live rules are the V7.2 tables (cap 5,000×, Buy Feature prices 95 / 248 / 512) (`RULES` in `server/legion-rules.ts`, equal to
 `spec/undead-legion-settings.json`) until an admin saves a new set through `PUT /api/admin/rules` (minimum role
 `admin`; game-hub's admin has no Undead Legion section yet, so for now with curl: "Changing the rules in production"). Every change is a new revision in the rules history; a spin keeps the rules it was
-played under. The measured return of the shipped tables is **94.84%** against the 94.89% V6.1 target (and each Buy Feature about 94.8% of its price) (README, "RTP"); retuning it
+played under. The measured return of the shipped tables is **94.63%** against the 94.81% V7.2 target (and each Buy Feature about 94.5 to 94.7% of its price) (README, "RTP"); retuning it
 is a data change in the rules, not a code change.
 The stand-in page `/admin.html` only edits the rules for local mode; in platform mode it shows the JSON to send, but
 its fields start from the local rules, so fetch the live ones with `GET /api/admin/rules` before building a `PUT`.

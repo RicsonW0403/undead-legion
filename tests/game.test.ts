@@ -122,6 +122,24 @@ describe('autoNext', () => {
   })
 })
 
+describe('paytableRows V7.2', () => {
+  const p = paytableRows(RULES)
+  it('has 25 monster rows named per tier and place, normal and Feature Spin', () => {
+    expect(p.monsterRows).toHaveLength(25)
+    expect(p.monsterRows[0]).toEqual({ name: 'Skeleton Soldier-1', normalHp: 50, normalPay: '0.23×', featureHp: 75, featurePay: '0.27×' })
+    expect(p.monsterRows[24]).toEqual({ name: 'Lich King-5', normalHp: 615, normalPay: '1.03×', featureHp: 923, featurePay: '3.32×' })
+  })
+  it('shows the Feature Spin section as display strings', () => {
+    expect(p.feature.quota).toBe('15 / 25 / 35')
+    expect(p.feature.bossHp).toBe('4,320 / 9,890 / 26,090')
+    expect(p.feature.counter).toBe('300 / 450 / 600')
+    expect(p.feature.prize).toBe('217× / 532× / 1,101×')
+    expect(p.feature.treasure).toContain('×1.5')
+    expect(p.feature.strength).toContain('×1.13')
+    expect(p.feature.countOdds).toContain('70.00%')
+  })
+})
+
 describe('paytableRows V6.1', () => {
   const p = paytableRows(RULES)
   it('shows the streak ×1.10 … ×2.00, the boost table by tier and the buy prices', () => {
@@ -184,31 +202,37 @@ describe('paytableRows', () => {
 
 describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
   const withFs = (fs: Record<string, unknown>) => ({ ...V59, featureSoldiers: { ...V59.featureSoldiers, ...fs } })
-  const featureLine = (rules: typeof V59) => S.ptRuleLines(paytableRows(rules)).find((l: string) => l.startsWith(`${S.feature} is`))
+  const featureLine = (rules: typeof V59) => S.ptRuleLines(paytableRows(rules)).find((l: string) => l.startsWith(`${S.feature} starts with Conquest`))
   it('the neutral rules: each Feature Spin brings one soldier, HP and attack ×2 to ×8', () => {
     const p = paytableRows(V59)
     expect(p.soldierRanges).toEqual([{ min: 1, max: 1 }, { min: 1, max: 1 }, { min: 1, max: 1 }])
     expect(p.featureMultRange).toEqual({ min: 2, max: 8 })
-    expect(featureLine(V59)).toContain('Each Feature Spin brings one soldier (HP and attack ×2 to ×8)')
+    expect(featureLine(V59)).toContain('Each Feature Spin brings one soldier')
   })
   it('count rows with several nonzero weights: tier 1/2/3 brings 1–3/1–4/1–4 soldiers', () => {
     const rules = withFs({ count: RULES.featureSoldiers.count })
     expect(paytableRows(rules).soldierRanges).toEqual([{ min: 1, max: 3 }, { min: 1, max: 4 }, { min: 1, max: 4 }])
-    expect(featureLine(rules)).toContain('Tier 1/2/3 brings 1–3/1–4/1–4 soldiers (HP and attack ×2 to ×8)')
+    expect(featureLine(rules)).toContain('Tier 1/2/3 brings 1–3/1–4/1–4 soldiers')
   })
   it('the multiplier range follows featureSoldiers.multValues', () => {
     const rules = withFs({ multValues: [300, 1250], multWeights: [[500_000, 500_000], [500_000, 500_000], [500_000, 500_000]] })
     expect(paytableRows(rules).featureMultRange).toEqual({ min: 3, max: 12.5 })
-    expect(featureLine(rules)).toContain('(HP and attack ×3 to ×12.5)')
+    expect(featureLine(rules)).toContain('(×3 to ×12.5)')
   })
   it('says the normal fight resumes only after a chest-entered Feature Spin', () => {
-    const line = featureLine(V59)
-    expect(line).toContain('the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends')
-    expect(line).not.toContain('forest fight goes on')
+    const lines = S.ptRuleLines(paytableRows(V59)).join('\n')
+    expect(lines).toContain('the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends')
+    expect(lines).not.toContain('forest fight goes on')
+  })
+  it('describes Conquest, the Undead Lord, Revival (streak kept), the War Horn and Auto / Manual Battle in plain words', () => {
+    const lines = S.ptRuleLines(paytableRows(RULES)).join('\n')
+    for (const w of ['Conquest', 'Boss fight', 'Undead Lord', 'Clear Prize', "Lord's Treasure", 'Revival', 'War Horn', 'Auto Battle', 'Manual Battle', 'The result is the same either way']) expect(lines).toContain(w)
+    expect(lines).toContain('keeps its streak')
+    expect(lines).not.toMatch(/streak (is )?reset|resets/)
   })
   it('the cap: the payment that reaches it ends the round, a kill or a gold chest', () => {
     const cap = S.ptRuleLines(paytableRows(V59)).find((l: string) => l.startsWith('A round pays at most'))
-    expect(cap).toBe('A round pays at most 10,000.00× the bet; the payment that reaches it (a kill or a gold chest) ends the round.')
+    expect(cap).toBe('A round pays at most 10,000.00× the bet; the payment that reaches it ends the round at once, even in the Boss fight.')
   })
 })
 

@@ -79,6 +79,30 @@ export function toForm(rules) {
   rules.featureTierFromChest.forEach((v, k) => add(`featureTierFromChest.${k}`, `Feature chest gives tier ${k + 1}`, v, 'ppm',
     { section: fsec, table: 'fsTier', row: 'Tier from a purple chest', col: TIERS[k], sum: 'fsTier' }));
 
+  const boss = 'Boss & Legion';
+  const NS = ['1 soldier', '2 soldiers', '3 soldiers', '4 soldiers'];
+  fs.count.forEach((row, t) => row.forEach((v, n) => add(`featureSoldiers.count.${t}.${n}`, `Tier ${t + 1}: chance of ${NS[n]}`, v, 'ppm',
+    { section: boss, table: 'fsCount', row: `Tier ${t + 1}`, col: NS[n], sum: `fsCount${t}` })));
+  fs.strength.forEach((row, t) => row.forEach((v, n) => add(`featureSoldiers.strength.${t}.${n}`, `Tier ${t + 1}: Legion Strength with ${NS[n]} (×)`, v, 'hundredths',
+    { section: boss, table: 'fsStrength', row: `Tier ${t + 1}`, col: NS[n] })));
+  add('featureSoldiers.minAtk', 'Attack floor (before Legion Strength)', fs.minAtk, 'int', { section: boss, table: 'bossGeneral', row: 'Soldiers', col: 'Attack floor' });
+  const b = rules.boss;
+  const three = (key, label, col, unit) => b[key].forEach((v, t) => add(`boss.${key}.${t}`, `Tier ${t + 1} ${label}`, v, unit,
+    { section: boss, table: 'bossTiers', row: col, col: TIERS[t] }));
+  three('quota', 'kills before the Undead Lord', 'Kills before the Lord', 'int');
+  three('hp', 'Undead Lord HP', 'Undead Lord HP', 'int');
+  three('counter', 'Undead Lord counter-attack', 'Counter-attack', 'int');
+  three('prize', 'Clear Prize (×)', 'Clear Prize (×)', 'hundredths');
+  b.treasure.forEach((m, k) => {
+    add(`boss.treasure.${k}.value`, `Lord's Treasure ${k + 1} (×)`, m.value, 'hundredths', { section: boss, table: 'treasure', row: `Treasure ${k + 1}`, col: 'Multiplies the prize (×)' });
+    add(`boss.treasure.${k}.weight`, `Lord's Treasure ${k + 1} chance`, m.weight, 'ppm', { section: boss, table: 'treasure', row: `Treasure ${k + 1}`, col: 'Chance', sum: 'treasure' });
+  });
+  add('boss.critMult', 'Crit on the Lord (× damage)', b.critMult, 'hundredths', { section: boss, table: 'bossGeneral', row: 'Undead Lord', col: 'Crit damage (×)' });
+  add('boss.hornPpm', 'War Horn chance per turn', b.hornPpm, 'ppm', { section: boss, table: 'bossGeneral', row: 'Undead Lord', col: 'War Horn chance' });
+  add('revival.ppm', 'Revival chance', rules.revival.ppm, 'ppm', { section: boss, table: 'revival', row: 'Revival', col: 'Chance' });
+  add('revival.hpPct', 'Revival HP (% of summoned)', rules.revival.hpPct, 'int', { section: boss, table: 'revival', row: 'Revival', col: 'HP (%)' });
+  add('revival.atkPct', 'Revival attack (%)', rules.revival.atkPct, 'int', { section: boss, table: 'revival', row: 'Revival', col: 'Attack (%)' });
+
   rules.stageWeights.forEach((row, s) => row.forEach((v, t) => add(`stageWeights.${s}.${t}`, `Stage ${s + 1}, tier ${t + 1}`, v, 'ppm',
     { section: 'Monster tier by stage', table: 'stageWeights', row: `Stage ${s + 1}`, col: TIERS[t], sum: `stage${s}` })));
 

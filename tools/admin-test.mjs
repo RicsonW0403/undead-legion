@@ -2,7 +2,7 @@
 // - a crit of 6.00% saved there shows in the game tab's Paytable; a round that is playing keeps the old rules (the
 //   Paytable still reads 6.00% mid-round) and the game takes the new ones when the round has ended;
 // - the largest bet step removed and saved: a game bet on it snaps to the nearest step;
-// - an opening table that sums to 99.99% is refused with a message and cannot be saved; Reset to V6.1 brings it back;
+// - an opening table that sums to 99.99% is refused with a message and cannot be saved; Reset to the sheet brings it back;
 // - Buy Feature switched off and saved: BUY (#buy-btn) is hidden in the game tab (shown before);
 // - a simulation of bought tier 1 shows the buy mean and the Buy Feature RTP with ± se, against the targets;
 // - the simulation reports total, normal and Feature Spin RTP with ± se, the targets, the hit rate and the cap hits;
@@ -92,6 +92,21 @@ await idle(game);
 await game.waitForTimeout(300);
 check('after the round the game has the new rules (7.00%)', (await paytable()).includes('7.00%'));
 
+// a Boss & Legion value saved takes effect on the next round: Tier 1 Undead Lord HP 4,320 → 4,000 shows in the game's Paytable
+const bossFields = await admin.$$eval('#sections h2', (hs) => hs.map((h) => h.textContent));
+check('the admin has a "Boss & Legion" section', bossFields.includes('Boss & Legion'), JSON.stringify(bossFields));
+const lordHp = `${RULES.boss.hp[0] - 320}`;
+await setField('Tier 1 Undead Lord HP', lordHp);
+await save();
+check('the Lord HP saved in the test rules', (await admin.evaluate(() => JSON.parse(localStorage.getItem('undead-legion-test-rules-v2')).boss.hp[0])) === Number(lordHp));
+await game.waitForTimeout(500);
+await game.click('#pay-btn');
+await game.waitForSelector('#modal:not([hidden]) .rules-list');
+const modal = await text(game, '#modal');
+await game.keyboard.press('Escape');
+const grouped = Number(lordHp).toLocaleString('en');
+check(`the game Paytable shows the new Lord HP (${grouped}) once the round is over`, modal.includes(grouped) && !modal.includes(RULES.boss.hp[0].toLocaleString('en')), modal.slice(0, 300));
+
 // Buy Feature off and saved: BUY goes from the game tab (it was shown while the sheet's rules played)
 const buyShown = () => game.evaluate(() => !document.querySelector('#buy-btn').hidden);
 await admin.click('#sheet');
@@ -112,7 +127,7 @@ const errs = await admin.$$eval('#errors li', (els) => els.map((e) => e.textCont
 check('an opening table of 99.99% is refused with a message', errs.some((e) => e.includes('opening must sum to')) && (await admin.isDisabled('#save')), JSON.stringify(errs));
 check('the opening total shows 99.99%', (await admin.$$eval('[data-sum="opening"]', (els) => els.map((e) => e.textContent))).some((t) => t.includes('99.99%')));
 await admin.click('#sheet');
-check('Reset to V6.1 brings back valid rules', (await admin.$$('#errors li')).length === 0 && !(await admin.isDisabled('#save')));
+check('Reset to the sheet brings back valid rules', (await admin.$$('#errors li')).length === 0 && !(await admin.isDisabled('#save')));
 
 // the simulation
 await admin.fill('#sim-rounds', '20000');
