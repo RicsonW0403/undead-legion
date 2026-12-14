@@ -246,7 +246,8 @@ export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) =
 /**
  * Puts the line over free sky or ground, from the scene's layout (CSS px): landscape, on the ground under the lane inside
  * the battle window (clear of Skip); portrait, between the cabinet and the battle window (above the cabinet when only
- * that gap fits it; else inside the window just under its stats bar), so it never covers a symbol or the stats.
+ * that gap fits it; else inside the window in the end banner's place, under its stats bar), so it never covers a
+ * symbol or the stats.
  */
 export function placeLine(layout) {
   const el = $('#line');
@@ -262,6 +263,7 @@ export function placeLine(layout) {
   const h = el.offsetHeight || 30;
   let cx = width / 2;
   let cy;
+  let inset = false;
   if (landscape) {
     const bottom = lane.bottom ?? height;
     cx = lane.x + lane.w / 2;
@@ -270,8 +272,15 @@ export function placeLine(layout) {
     const below = win.y - (reels.y + reels.h);
     if (below >= h + 4) cy = reels.y + reels.h + below / 2;
     else if (reels.y >= h + 4) cy = reels.y / 2;
-    else cy = bar.y + bar.h + 3 + h / 2;
+    else {
+      // No free band (a small phone, a long line): in the end banner's place, under the stats bar, on a solid plate so
+      // the banner (the same total) doesn't show through it.
+      const banner = layout.banner ?? { y: bar.y + bar.h, h };
+      cy = Math.max(bar.y + bar.h + 3 + h / 2, banner.y + banner.h / 2);
+      inset = true;
+    }
   }
+  el.classList.toggle('inset', inset);
   el.style.left = `${Math.round(cx)}px`;
   el.style.top = `${Math.round(cy)}px`;
 }

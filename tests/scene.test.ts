@@ -437,6 +437,14 @@ describe('the cabinet and the battle window', () => {
     // a one-row line is 24 px at 320 (13 px text, 3 px padding), 28 px at 390; three rows (a refund and its note) 62
     expect(band(320, 397)).toBeGreaterThanOrEqual(24 + 4)
     expect(band(390, 673)).toBeGreaterThanOrEqual(62 + 4)
+    // the same in CSS px at dpr 2 and 3 (the crest is one CSS px per art px smaller)
+    for (const dpr of [1, 2, 3]) {
+      const L = computeLayout(320 * dpr, 397 * dpr, dpr, 40)
+      expect((L.win.y - (L.cabY + 72 * L.rs)) / dpr, `320x397@${dpr}`).toBeGreaterThanOrEqual(24 + 4)
+      expect(L.crestS, `320x397@${dpr}`).toBe(L.rs - dpr)
+      const P = computeLayout(390 * dpr, 673 * dpr, dpr, 40)
+      expect((P.win.y - (P.cabY + 72 * P.rs)) / dpr, `390x673@${dpr}`).toBeGreaterThanOrEqual(62 + 4)
+    }
     expect(computeLayout(320, 397, 1, 40).crestS).toBe(2)
     expect(computeLayout(390, 673, 1, 40).crestS).toBe(5) // room enough: the full crest
     expect(computeLayout(844, 293, 1, 40).crestS).toBe(4)

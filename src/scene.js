@@ -132,8 +132,8 @@ const COFFIN_ROWS = rowSpans(ASSETS.coffin);
  * L.laneX and L.laneW are the inside's left and width, L.laneBottom its bottom.
  *
  * Landscape: the cabinet, then room for the lever's 44 px tap target with wall beside it, then the window. Portrait:
- * the cabinet at the top and the window under it; when the line's band would be short the crest stands one scale
- * smaller (L.crestS, its foot where it was), so the cabinet is shorter and the reels keep their size. Of what is left
+ * the cabinet at the top and the window under it; when the line's band would be short the crest stands one CSS px
+ * per art px smaller (L.crestS, its foot where it was), so the cabinet is shorter and the reels keep their size. Of what is left
  * over, three quarters go to the window (more sky and ground) and the rest to the line's band.
  */
 export function computeLayout(W, H, dpr, lineRoom = 0) {
@@ -187,7 +187,8 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
     const minH = winH(s);
     const lift = c => CREST_H * (rs - c); // how much shorter the cabinet is with its crest at scale c
     const spareAt = c => Math.max(0, H - CAB_H * rs + lift(c) - minH - 3 * my);
-    if (spareAt(rs) < css(lineRoom) && rs > 2) L.crestS = rs - 1;
+    const step = Math.max(1, Math.round(dpr)); // one CSS px per art px less
+    if (spareAt(rs) < css(lineRoom) && rs - step >= 2 * step) L.crestS = rs - step;
     const spare = spareAt(L.crestS);
     const room = Math.min(css(lineRoom), spare);
     win.h = minH + Math.min(Math.round(((spare - room) * 3) / 4), 48 * s);
@@ -1712,7 +1713,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * resize(). `reels`: the whole cabinet (crest and lever too); `art`: the cabinet's art origin and px size (art px
    * (x, y) is at art.x + x·art.r, art.y + y·art.r); `symbols`: the three column windows; `lane`: the battle window's
    * inside (`top` is the window's top, over its stats bar; `ground` the platforms' bottom, `bottom` the inside's);
-   * `bar`: the stats bar; `window`: the framed window; `lever`: where a tap pulls the lever (at least 44×44);
+   * `bar`: the stats bar; `banner`: the end banner's band; `window`: the framed window; `lever`: where a tap pulls
+   * the lever (at least 44×44);
    * `lord`: where the Undead Lord stands (its art, head to feet); `side`: in portrait, the free wall right of the
    * cabinet's body under the lever (to the scene's edge), or null.
    */
@@ -1729,6 +1731,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const ly = L.cabY + (PIVOT_Y - ARM - 5) * r;
     const bottom = L.cabY + CAB_H * r;
     const lord = lordBoxOf(L);
+    const band = bannerBand(L, 1.8); // the end banner's
     const sideX = L.cabX + BODY_W * r;
     const sideY = L.cabY + (PIVOT_Y + 9) * r; // under the lever's plate
     return {
@@ -1741,6 +1744,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       window: { x: c(L.win.x), y: c(L.win.y), w: c(L.win.w), h: c(L.win.h) },
       lever: { x: c(lx), y: c(ly), w: c(lw), h: c(L.cabY + (PIVOT_Y + 8) * r - ly) },
       lord: { x: c(lord.left), y: c(lord.top), w: c(lord.right - lord.left), h: c(lord.feet - lord.top) },
+      banner: { x: c(L.laneX), y: c(band.cy - band.h / 2), w: c(L.laneW), h: c(band.h) },
       side: L.landscape ? null : { x: c(sideX), y: c(sideY), w: c(L.W - sideX), h: c(bottom - sideY) },
     };
   }
