@@ -5,7 +5,8 @@ import { PAY_UNIT } from '../server/legion-rules.ts';
 import { S } from './strings.js';
 
 export const BEAT_MS = { reels: 1400, summon: 700, monster: 500, hit: 380, counter: 380, kill: 550, heal: 700, gold: 800,
-  featureChest: 900, enterFeature: 2000, fall: 700, takeover: 500, exitFeature: 1400, end: 900 };
+  featureChest: 900, enterFeature: 2000, fall: 700, takeover: 500, exitFeature: 1400, end: 900,
+  legion: 900, boss: 1800, horn: 1100, bossHit: 420, bossCounter: 420, revive: 1300, bossFall: 2400 };
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
 const ENTER_FEATURE_MS = [2000, 2600, 3200];
 export const SPEEDS = [1, 2, 4];
@@ -32,10 +33,12 @@ export const BIG_BOOST = 1000;
  * Forest, empty lane, total 0. `paused` holds the normal world while Feature Spin plays (scene.js reads it only to
  * bring the normal soldier back on exitFeature). `reels` stays the opening's; `featureReels` is the last Feature Spin
  * soldier's reels, shown in the reel box while Feature Spin plays (null before the first and after leaving).
+ * `legion` is { count, strength } while a Feature Spin with coffins plays and `coffins` the ones still closed; `boss`
+ * is { hp, maxHp, counter } while the Undead Lord is on the lane.
  */
 export function initialState() {
   return { world: 'normal', reels: null, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
-    streak: 0, total: 0, featureTier: 0, banner: null, paused: [] };
+    streak: 0, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0 };
 }
 
 /** The next state; the input is never mutated. */
@@ -44,8 +47,24 @@ export function apply(state, ev) {
     case 'reels':
       if (state.world === 'normal' && state.paused.length === 0) return { ...state, reels: ev.cells.slice() };
       return state.world === 'feature' ? { ...state, featureReels: ev.cells.slice() } : state;
-    case 'summon':
-      return ev.queued ? { ...state, queue: [...state.queue, ev.soldier] } : { ...state, soldier: ev.soldier, streak: 0 };
+    case 'legion':
+      return { ...state, legion: { count: ev.count, strength: ev.strength }, coffins: ev.count };
+    case 'summon': {
+      // A Feature Spin summon opens a coffin while any are closed (a War Horn Reinforcement comes after they are all open).
+      const coffins = state.world === 'feature' && state.coffins > 0 ? state.coffins - 1 : state.coffins;
+      return ev.queued ? { ...state, coffins, queue: [...state.queue, ev.soldier] } : { ...state, coffins, soldier: ev.soldier, streak: 0 };
+    }
+    case 'boss':
+      return { ...state, monster: null, boss: { hp: ev.hp, maxHp: ev.hp, counter: ev.counter } };
+    case 'bossHit':
+      return state.boss ? { ...state, boss: { ...state.boss, hp: ev.bossHp } } : state;
+    case 'bossCounter':
+      return state.soldier ? { ...state, soldier: { ...state.soldier, hp: ev.soldierHp } } : state;
+    case 'bossFall':
+      return { ...state, total: ev.total };
+    case 'revive':
+      // The fallen soldier (its streak is still in state.streak) goes to the back of the queue with its new view and keeps the streak.
+      return { ...state, queue: [...state.queue, { ...ev.soldier, keptStreak: state.streak }] };
     case 'monster':
       return { ...state, stage: ev.stage, monster: { tier: ev.tier, hp: ev.hp, maxHp: ev.hp, pay: ev.pay, protected: ev.protected } };
     case 'hit':
@@ -64,19 +83,21 @@ export function apply(state, ev) {
         ? [...state.paused, { soldier: state.soldier, queue: state.queue, kills: state.kills, stage: state.stage, streak: state.streak }]
         : state.paused;
       return { ...state, paused,
-        world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, streak: 0, monster: null };
+        world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, streak: 0, monster: null,
+        boss: null, legion: null, coffins: 0 };
     }
     case 'fall':
       return { ...state, soldier: null };
     case 'takeover': {
       const at = state.queue.findIndex((s) => s.id === ev.soldier);
       if (at < 0) return state;
-      return { ...state, soldier: state.queue[at], streak: 0, queue: state.queue.filter((_, k) => k !== at) };
+      const { keptStreak, ...soldier } = state.queue[at];
+      return { ...state, soldier, streak: keptStreak ?? 0, queue: state.queue.filter((_, k) => k !== at) };
     }
     case 'exitFeature': {
-      if (state.paused.length === 0) return { ...state, soldier: null, monster: null };
+      if (state.paused.length === 0) return { ...state, soldier: null, monster: null, boss: null, legion: null, coffins: 0 };
       const p = state.paused[state.paused.length - 1];
-      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null,
+      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null, boss: null, legion: null, coffins: 0,
         soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage, streak: p.streak ?? 0 };
     }
     default: // featureChest, and anything unknown

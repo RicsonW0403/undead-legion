@@ -75,7 +75,8 @@ export function forcedDraw(spec, fallback) {
   return draw;
 }
 const LABELS = new Set(['opening', 'featureTier', 'soldierType', 'soldierLevel', 'hpMult', 'atkMult', 'protected', 'tier',
-  'config', 'crit', 'heal', 'healAmount', 'gold', 'goldMult', 'featureChest', 'reel']);
+  'config', 'crit', 'heal', 'healAmount', 'gold', 'goldMult', 'featureChest', 'reel',
+  'soldierCount', 'bossCrit', 'treasure', 'revive', 'horn']);
 
 export function createLocalBackend({ storage = globalThis.localStorage, draw = n => cryptoInt(n), reelDraw = n => cryptoInt(n), rules, now = Date.now } = {}) {
   const liveRules = () => rules ?? localRules(storage);

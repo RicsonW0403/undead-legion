@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
@@ -233,5 +234,129 @@ describe('streak and Feature Spin beat lengths', () => {
   })
   it('enterFeature lasts 2000 / 2600 / 3200 ms for tiers 1 / 2 / 3', () => {
     expect([1, 2, 3].map((tier) => beatMs({ e: 'enterFeature', tier }))).toEqual([2000, 2600, 3200])
+  })
+})
+
+describe('V7.2 events', () => {
+  const rv = (id: number, hp: number, atk: number): SoldierView => ({ ...sold(id, hp), atk, revived: true })
+  const enter: RoundEvent[] = [
+    { e: 'summon', world: 'normal', soldier: sold(1), queued: false },
+    { e: 'kill', pay: 1_000, total: 1_000, streak: 4, mult: 100 },
+    { e: 'featureChest', world: 'normal' },
+    { e: 'enterFeature', tier: 2 },
+    { e: 'legion', tier: 2, count: 3, strength: 87 },
+  ]
+  const feat = (s: any, ev: any[]) => ev.reduce((a, e) => apply(a, e), s)
+  const base = () => feat(initialState(), enter)
+  it('starts with no Lord, no legion and no coffins', () => {
+    expect(initialState()).toMatchObject({ boss: null, legion: null, coffins: 0 })
+  })
+  it('legion sets the closed coffins; each Feature Spin summon opens one', () => {
+    let s = base()
+    expect(s).toMatchObject({ legion: { count: 3, strength: 87 }, coffins: 3 })
+    s = apply(s, { e: 'summon', world: 'feature', soldier: sold(2), queued: false })
+    expect(s.coffins).toBe(2)
+    s = apply(s, { e: 'summon', world: 'feature', soldier: sold(3), queued: true })
+    s = apply(s, { e: 'summon', world: 'feature', soldier: sold(4), queued: true })
+    expect(s.coffins).toBe(0)
+    s = apply(s, { e: 'summon', world: 'feature', soldier: sold(5), queued: true })
+    expect(s.coffins).toBe(0)
+    expect(apply(initialState(), { e: 'summon', world: 'normal', soldier: sold(1), queued: false }).coffins).toBe(0)
+  })
+  it('boss puts the Undead Lord on the lane with full HP and no monster; bossHit lowers it; bossCounter the soldier', () => {
+    let s = feat(base(), [
+      { e: 'summon', world: 'feature', soldier: sold(2, 90), queued: false },
+      { e: 'monster', world: 'feature', stage: 1, tier: 1, config: 0, hp: 80, pay: 700, protected: false },
+      { e: 'boss', tier: 2, hp: 26_090, counter: 500 },
+    ])
+    expect(s.boss).toEqual({ hp: 26_090, maxHp: 26_090, counter: 500 })
+    expect(s.monster).toBeNull()
+    s = apply(s, { e: 'bossHit', dmg: 3_000, crit: true, bossHp: 23_090 })
+    expect(s.boss).toEqual({ hp: 23_090, maxHp: 26_090, counter: 500 })
+    s = apply(s, { e: 'bossCounter', dmg: 500, soldierHp: 40 })
+    expect(s.soldier.hp).toBe(40)
+    expect(s.boss.hp).toBe(23_090)
+    s = apply(s, { e: 'horn' })
+    expect(s.boss.hp).toBe(23_090)
+  })
+  it('revive puts the soldier back at the end of the queue, same id, with its new HP and attack', () => {
+    let s = feat(base(), [
+      { e: 'summon', world: 'feature', soldier: sold(2), queued: false },
+      { e: 'summon', world: 'feature', soldier: sold(3), queued: true },
+      { e: 'fall', soldier: 2 },
+      { e: 'revive', soldier: rv(2, 70, 25) },
+    ])
+    expect(s.soldier).toBeNull()
+    expect(s.queue.map((x: any) => x.id)).toEqual([3, 2])
+    expect(s.queue[1]).toMatchObject({ id: 2, hp: 70, atk: 25, revived: true })
+    s = apply(s, { e: 'takeover', soldier: 3 })
+    expect(s.queue.map((x: any) => x.id)).toEqual([2])
+  })
+  it('a revived soldier keeps its kill streak through the takeover; a fresh one starts at 0', () => {
+    let s = feat(base(), [
+      { e: 'summon', world: 'feature', soldier: sold(2), queued: false },
+      { e: 'summon', world: 'feature', soldier: sold(3), queued: true },
+      { e: 'kill', pay: 100, total: 2_000, streak: 5, mult: 100 },
+      { e: 'fall', soldier: 2 },
+      { e: 'revive', soldier: rv(2, 70, 25) },
+      { e: 'takeover', soldier: 3 },
+    ])
+    expect(s.streak).toBe(0)
+    s = feat(s, [{ e: 'fall', soldier: 3 }, { e: 'takeover', soldier: 2 }])
+    expect(s.streak).toBe(5)
+    expect(s.soldier).toMatchObject({ id: 2, hp: 70, revived: true })
+    expect('keptStreak' in s.soldier).toBe(false)
+  })
+  it('bossFall sets the total', () => {
+    const s = feat(base(), [
+      { e: 'boss', tier: 2, hp: 100, counter: 5 },
+      { e: 'bossFall', prize: 110_100, treasure: 200, pay: 220_200, total: 230_000 },
+    ])
+    expect(s.total).toBe(230_000)
+  })
+  it('exitFeature clears the Lord, the legion and the coffins and restores the paused normal world', () => {
+    const s = feat(base(), [
+      { e: 'summon', world: 'feature', soldier: sold(2), queued: false },
+      { e: 'boss', tier: 2, hp: 100, counter: 5 },
+      { e: 'exitFeature', cleared: false, kills: 3, quota: 25, bossHp: 100, bossMaxHp: 100 },
+    ])
+    expect(s).toMatchObject({ boss: null, legion: null, coffins: 0, world: 'normal', streak: 4 })
+    expect(s.soldier.id).toBe(1)
+    const open = feat(initialState(), [{ e: 'enterFeature', tier: 1 }, { e: 'legion', tier: 1, count: 1, strength: 163 }, { e: 'exitFeature' }])
+    expect(open).toMatchObject({ boss: null, legion: null, coffins: 0 })
+  })
+  it('the V6.1 fixture still folds: its end state has the stored total and no Lord', () => {
+    const fx = JSON.parse(readFileSync(new URL('./fixtures/v61-feature-round.json', import.meta.url), 'utf8'))
+    const s = stateAt(fx.events, fx.events.length - 1)
+    expect(s.total).toBe(fx.total)
+    expect(s.boss).toBeNull()
+    expect(s.legion).toBeNull()
+  })
+  it('every new event has its beat length', () => {
+    expect(BEAT_MS).toMatchObject({ legion: 900, boss: 1800, horn: 1100, bossHit: 420, bossCounter: 420, revive: 1300, bossFall: 2400 })
+    for (const e of ['legion', 'boss', 'horn', 'bossHit', 'bossCounter', 'revive', 'bossFall']) expect(beatMs({ e })).toBe(BEAT_MS[e])
+  })
+  it('real rounds with a Boss fight fold to their total', () => {
+    let seen = 0
+    for (let seed = 1; seed <= 3000; seed++) {
+      const r = round(seed)
+      const ev = r.events!
+      if (!ev.some((x) => x.e === 'boss')) continue
+      seen++
+      const s = stateAt(ev, ev.length - 1)
+      expect(s.total).toBe(r.total)
+      if (ev.some((x) => x.e === 'exitFeature')) expect(s.boss).toBeNull()
+    }
+    expect(seen).toBeGreaterThan(0)
+  })
+})
+
+describe('tools/force-round.mjs strings', () => {
+  it('a recorded Boss round replays through the page forcedDraw, with its bossFall', async () => {
+    // @ts-expect-error plain JS module without types
+    const { recordRound, replay } = await import('../tools/force-round.mjs')
+    const { events, force } = recordRound(16408)
+    expect(events.some((e: RoundEvent) => e.e === 'bossFall')).toBe(true)
+    expect(replay(force)).toEqual(events)
   })
 })

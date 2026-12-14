@@ -1,11 +1,15 @@
 // Finds a seeded round of a given shape and prints a ?force= string that replays it exactly in local mode, with the
 // beat indexes worth a screenshot. Every draw of the round (and of its reel layout) is recorded as label:value, so
 // src/local-backend.js forcedDraw serves them back in order; the string is checked by replaying it here first.
-// Usage: node tools/force-round.mjs [long|takeover|chest|feature] [maxSeed=20000]
+// Usage: node tools/force-round.mjs [long|takeover|chest|feature|boss|bossFail|revive|horn] [maxSeed=20000]
 //   long:     the longest round that enters Feature Spin from a chest and comes back (for tools/perf-check.mjs)
 //   takeover: a short round with a Feature Spin takeover
 //   chest:    a short round with a heal and a gold chest
 //   feature:  a round that enters Feature Spin from a chest
+//   boss:     the shortest round whose Feature Spin fells the Undead Lord (has a bossFall)
+//   bossFail: the shortest round where the Lord appears and survives (a boss, no bossFall)
+//   revive:   the shortest round with a Revival
+//   horn:     the shortest round with a War Horn
 import { pathToFileURL } from 'node:url';
 import { playRound } from '../server/engine.ts';
 import { RULES, seededDraw } from '../server/legion-rules.ts';
@@ -18,6 +22,10 @@ const SHAPES = {
   takeover: { ok: ev => has(ev, 'takeover'), score: ev => -ev.length },
   chest: { ok: ev => has(ev, 'heal') && has(ev, 'gold'), score: ev => -ev.length },
   feature: { ok: ev => fromChest(ev) && has(ev, 'exitFeature'), score: ev => -ev.length },
+  boss: { ok: ev => has(ev, 'bossFall'), score: ev => -ev.length },
+  bossFail: { ok: ev => has(ev, 'boss') && !has(ev, 'bossFall'), score: ev => -ev.length },
+  revive: { ok: ev => has(ev, 'revive'), score: ev => -ev.length },
+  horn: { ok: ev => has(ev, 'horn'), score: ev => -ev.length },
 };
 
 /** A draw that records every (label, value) it serves. */
