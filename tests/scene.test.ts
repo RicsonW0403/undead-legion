@@ -296,6 +296,14 @@ describe('V7.2 beats', () => {
     expect(everywhere(fighting, cases[5][2], 0.5, 'Reinforcement!')).toBe(true)
   })
 
+  it('a revived soldier taking over has no entry reveal: no boosts, no Legion Strength', () => {
+    const [, state, beat] = cases[6] as [string, any, any]
+    const revived = { ...state, queue: state.queue.map((q: any) => (q.id === beat.soldier ? { ...q, revived: true } : q)) }
+    expect(everywhere(state, beat, 0.8, 'HP ×4')).toBe(true) // (the same takeover, not revived, reveals it)
+    expect(nowhere(revived, beat, 0.8, 'HP ×4')).toBe(true)
+    expect(nowhere(revived, beat, 0.8, 'Legion Strength ×0.87')).toBe(true)
+  })
+
   it('a V6.1 Feature Spin (no legion) shows its boosts at the summon and no "?"', () => {
     const old = { ...feature, soldier: sol(1, { strength: undefined }), queue: [sol(2)] }
     expect(everywhere(old, { e: 'summon', world: 'feature', soldier: sol(3), queued: true }, 0.9, 'HP ×4')).toBe(true)

@@ -160,12 +160,16 @@ export function horn() {
   tone(293.66, 0.55, { type: 'sawtooth', vol: 0.09, delay: 0.42 });
   tone(146.83, 0.55, { type: 'square', vol: 0.03, delay: 0.42 });
 }
-/** The Lord falls: a falling roar into a low crash, then a bright fanfare for the Clear Prize. */
-export function bossFall() {
-  tone(220, 0.8, { type: 'sawtooth', vol: 0.12, slide: -170 });
-  noise(0.9, { freq: 160, q: 0.6, vol: 0.28, type: 'lowpass', delay: 0.2 });
-  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, 0.3, { type: 'triangle', vol: 0.12, delay: 1 + i * 0.09 }));
-  [1046.5, 1568].forEach((f) => tone(f, 0.8, { vol: 0.08, delay: 1.45 }));
+/**
+ * The Lord falls: a falling roar into a low crash, then a bright fanfare for the Clear Prize. It is written for the
+ * beat at 1× (2.4 s); in a shorter beat (`sec`, at 2× or 4×) its delays and lengths shrink to fit.
+ */
+export function bossFall(sec = 2.4) {
+  const k = Math.min(1, sec / 2.4);
+  tone(220, 0.8 * k, { type: 'sawtooth', vol: 0.12, slide: -170 });
+  noise(0.9 * k, { freq: 160, q: 0.6, vol: 0.28, type: 'lowpass', delay: 0.2 * k });
+  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, 0.3 * k, { type: 'triangle', vol: 0.12, delay: (1 + i * 0.09) * k }));
+  [1046.5, 1568].forEach((f) => tone(f, 0.8 * k, { vol: 0.08, delay: 1.45 * k }));
 }
 
 /** A round won: a rising arpeggio and a held chord. */

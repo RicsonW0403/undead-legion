@@ -7,31 +7,38 @@
 // `bossHit` of that fight until a Strike, or STRIKE_MS, so every Strike lands a hit. A
 // round watched from History, or one Auto spin started, is Auto Battle from the start and never holds.
 //
-// The deadlines are real time, whatever the playback speed, and count only while the page is visible: tick() counts
-// the time since the last tick only when the page was visible at both ticks (the page ticks at every visibility
-// change too, so a hidden stretch, with no frames, is never counted).
+// The deadlines are real time, whatever the playback speed, and count only while the page is visible and no modal
+// (Paytable, History) is open: tick() counts the time since the last tick only when the page was shown at both ticks
+// (the page ticks at every visibility change too, so a hidden stretch, with no frames, is never counted).
+//
+// The fight's mode lasts until the fight ends (its bossFall, or the exitFeature that ends the Feature Spin), so the
+// page keeps Spin as Strike through the whole Manual fight, between holds too.
 
 /** How long the choice stays open before it is Auto Battle, in ms of visible time. */
 export const CHOICE_MS = 15000;
 /** How long a Strike waits before it goes on by itself, in ms of visible time. */
 export const STRIKE_MS = 8000;
 
-/** Pure pacing for the Boss fight; never changes a result. `now()` ms; `hidden()` true while the page is hidden. */
-export function createBattle({ now, hidden }) {
+/**
+ * Pure pacing for the Boss fight; never changes a result. `now()` ms; `hidden()` true while the page is hidden;
+ * `paused()` true while a modal is open (no time counts then, as when hidden).
+ */
+export function createBattle({ now, hidden, paused = () => false }) {
   let active = false; // a round has begun and not ended
   let autoFromStart = false; // a watched round, or one Auto spin started
   let phase = 'none'; // 'none' | 'choosing' | 'strike'
   let mode = null; // null | 'auto' | 'manual': this fight's choice
   let left = 0; // ms of visible time before the pending hold goes on by itself
   let last = 0; // the clock at the last tick (or when the hold opened)
-  let wasHidden = false; // the page was hidden at the last tick
+  let usedManual = false; // this round's player chose Manual Battle (kept after end(), until the next round begins)
+  let wasHidden = false; // the page was hidden (or a modal open) at the last tick
 
   /** Opens a hold of `ms`, its clock starting now. */
   function open(next, ms) {
     phase = next;
     left = ms;
     last = now();
-    wasHidden = hidden();
+    wasHidden = hidden() || paused();
   }
   function close() {
     phase = 'none';
@@ -42,6 +49,7 @@ export function createBattle({ now, hidden }) {
     /** A round starts: 'watch', or one an Auto run started, is Auto Battle from the start. */
     begin(kind, autoRunning) {
       active = true;
+      usedManual = false;
       autoFromStart = kind === 'watch' || !!autoRunning;
       mode = autoFromStart ? 'auto' : null;
       close();
@@ -58,6 +66,10 @@ export function createBattle({ now, hidden }) {
         open('choosing', CHOICE_MS);
         return true;
       }
+      if (ev.e === 'bossFall' || ev.e === 'exitFeature') { // the fight is over (a fight with no fall ends at the exit)
+        mode = null;
+        return false;
+      }
       if (ev.e === 'bossHit' && mode === 'manual') {
         open('strike', STRIKE_MS);
         return true;
@@ -71,6 +83,7 @@ export function createBattle({ now, hidden }) {
     choose(m) {
       if (phase !== 'choosing' || (m !== 'auto' && m !== 'manual')) return false;
       mode = m;
+      if (m === 'manual') usedManual = true;
       close();
       return true;
     },
@@ -83,7 +96,7 @@ export function createBattle({ now, hidden }) {
     /** Counts the visible time since the last tick; true when the pending hold's deadline passed (and it goes on). */
     tick() {
       const t = now();
-      const shown = !hidden();
+      const shown = !hidden() && !paused();
       const dt = shown && !wasHidden ? Math.max(0, t - last) : 0;
       last = t;
       wasHidden = !shown;
@@ -100,6 +113,10 @@ export function createBattle({ now, hidden }) {
       autoFromStart = false;
       mode = null;
       close();
+    },
+    /** Manual Battle was chosen in the round that began last, ended or not. */
+    get usedManual() {
+      return usedManual;
     },
     get view() {
       return { phase, mode, leftMs: left };

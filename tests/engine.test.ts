@@ -42,7 +42,7 @@ describe('playRound, normal world', () => {
     expect(ev[1]).toEqual({ e: 'summon', world: 'normal', queued: false, soldier: { id: 1, type: 0, level: 2, hp: 100, atk: 140, hpMult: 100, atkMult: 100, strength: 100, revived: false } })
   })
 
-  it('the protected first monster is the one config a Infantry L1 kills in one hit, with no crit draw (R5, h)', () => {
+  it('the protected first monster is the one config an Infantry L1 kills in one hit, with no crit draw (R5, h)', () => {
     const { ev, log } = play(QUIET, { opening: [0], protected: [0], ...KILLER })
     const m = of(ev, 'monster')[0]
     expect(m).toEqual({ e: 'monster', world: 'normal', stage: 1, tier: 1, config: 0, hp: 50, pay: 4_300, protected: true })

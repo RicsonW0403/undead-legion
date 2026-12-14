@@ -188,6 +188,55 @@ describe('createBattle', () => {
     expect(r.battle.holdBefore(HIT)).toBe(false)
   })
 
+  it('the mode stays manual between holds, and clears at bossFall or exitFeature (the fight is over)', () => {
+    const r = rig()
+    r.battle.begin('spin', false)
+    r.battle.holdBefore(BOSS)
+    r.battle.choose('manual')
+    r.battle.holdBefore(HIT)
+    r.battle.strike()
+    for (const e of ['bossCounter', 'fall', 'revive', 'takeover', 'horn']) {
+      expect(r.battle.holdBefore({ e })).toBe(false)
+      expect(r.battle.view).toEqual({ phase: 'none', mode: 'manual', leftMs: 0 })
+    }
+    expect(r.battle.holdBefore({ e: 'bossFall' })).toBe(false)
+    expect(r.battle.view.mode).toBeNull()
+    expect(r.battle.usedManual).toBe(true) // for the guard after the round
+    // a fight the soldiers lose has no bossFall: its exitFeature ends the mode
+    r.battle.end()
+    r.battle.begin('spin', false)
+    expect(r.battle.usedManual).toBe(false)
+    r.battle.holdBefore(BOSS)
+    r.battle.choose('manual')
+    expect(r.battle.holdBefore({ e: 'exitFeature', cleared: false })).toBe(false)
+    expect(r.battle.view.mode).toBeNull()
+  })
+
+  it('time while a modal is open does not count (paused), as when hidden', () => {
+    let clock = 0
+    let modal = false
+    const battle = createBattle({ now: () => clock, hidden: () => false, paused: () => modal })
+    battle.begin('spin', false)
+    battle.holdBefore(BOSS)
+    const run = (ms: number) => { for (let i = 0; i < ms; i += 16) { clock += 16; battle.tick() } }
+    run(5000)
+    modal = true
+    battle.tick()
+    run(60_000)
+    modal = false
+    expect(battle.tick()).toBe(false)
+    expect(battle.view.phase).toBe('choosing')
+    expect(battle.view.leftMs).toBeGreaterThan(CHOICE_MS - 5200)
+    expect(battle.view.leftMs).toBeLessThan(CHOICE_MS - 4900)
+    battle.choose('manual')
+    battle.holdBefore(HIT)
+    modal = true
+    battle.tick()
+    clock += STRIKE_MS * 2
+    expect(battle.tick()).toBe(false)
+    expect(battle.view.leftMs).toBe(STRIKE_MS)
+  })
+
   it('never holds anything but boss and bossHit', () => {
     const r = rig()
     r.battle.begin('spin', false)

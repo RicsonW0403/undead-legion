@@ -111,7 +111,8 @@ function check() {
   clearSim();
   if (!running) $('#sim-note').textContent = '';
   $('#simulate').disabled = bad.length > 0;
-  const saved = localStorage.getItem(RULES_KEY) != null;
+  let saved = false; // the game plays the saved rules only if they pass the checks (else it plays the sheet)
+  try { saved = checkRules(JSON.parse(localStorage.getItem(RULES_KEY))).length === 0; } catch { /* none or unreadable */ }
   status(bad.length ? `Not a valid number in: ${bad.join(', ')}. Nothing can be saved, exported or simulated until it is fixed.`
     : errs.length ? `${errs.length} problem${errs.length > 1 ? 's' : ''}: nothing can be saved until they are fixed.`
     : platform ? 'The rules pass the checks.'

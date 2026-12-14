@@ -32,7 +32,7 @@ it('starts with 1,000,000 demo coins and the sheet rules', async () => {
   expect(me.rules).toEqual(RULES)
 })
 
-it('a Infantry L1 that dies after one kill pays 43 at bet 100, settled with events, and is unseen until seen', async () => {
+it('an Infantry L1 that dies after one kill pays 43 at bet 100, settled with events, and is unseen until seen', async () => {
   const b = infantryBackend()
   const r = await b.spin(spinIn(100))
   expect(r.balance).toBe(START - 100 + 43)

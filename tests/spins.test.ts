@@ -436,7 +436,7 @@ describe('the player API', () => {
 })
 
 describe('a round that cannot be played is refunded', () => {
-  /** Valid rules whose round never ends: a Infantry of 100,000 HP with attack 1 heals 10,000 per kill of a 141-HP monster. */
+  /** Valid rules whose round never ends: an Infantry of 100,000 HP with attack 1 heals 10,000 per kill of a 141-HP monster. */
   const endless = (r: Rules) => {
     r.opening.soldier = [[PPM, 0, 0], [0, 0, 0], [0, 0, 0]]
     r.opening.feature = [0, 0, 0]

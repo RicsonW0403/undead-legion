@@ -856,7 +856,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const from = queueAt(Math.min(k, QUEUE_SHOWN));
         const x = snap(lerp(from.x, first.x, m));
         drawSoldier(st.queue[k], first, { dx: x - first.x, dy: -walkBob(t, m > 0 && m < 1), alpha: lerp(0.7, 1, m), labels: span(t, 0.8, 1) });
-        if (legion) entryReveal(st.queue[k], st, t, 0.35); // it enters the fight: its boosts are revealed
+        if (legion && !st.queue[k].revived) entryReveal(st.queue[k], st, t, 0.35); // it enters the fight: its boosts are revealed (a revived soldier's were shown at its summon)
       } else {
         drawQueue(st.queue, { hidden: legion });
         drawQueueCount(st.queue.length);

@@ -54,6 +54,8 @@ import * as sfx from './sfx.js';
 import { S } from './strings.js';
 import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
 
+/** After a round in which Manual Battle was used, Spin ignores clicks and Space/Enter this long (ms). */
+const SPIN_LOCK_MS = 600;
 const LINE_ROOM = 40; // CSS px kept free between the reels and the lane in portrait, for the line (two rows)
 const q = new URLSearchParams(location.search);
 const newKey = () => crypto.randomUUID().replaceAll('-', '');
@@ -183,18 +185,25 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
 
   // The Boss fight's pacing. Its clock is real time (never the playback speed); `skew` moves it ahead (test hook only).
   let skew = 0;
-  const battle = createBattle({ now: () => performance.now() + skew, hidden: () => document.hidden });
+  const battle = createBattle({ now: () => performance.now() + skew, hidden: () => document.hidden, paused: modalOpen });
   let battleDrawn = ''; // the battle's phase and seconds last drawn, so a held frame redraws the controls only on a change
   function drawBattle() {
-    const { phase, leftMs } = battle.view;
-    const key = `${phase} ${Math.ceil(leftMs / 1000)}`;
+    const { phase, mode, leftMs } = battle.view;
+    const key = `${phase} ${mode} ${Math.ceil(leftMs / 1000)}`;
     if (key !== battleDrawn) draw();
   }
+
+  let spinLockedUntil = 0; // a Spin click or Space/Enter before this (performance.now()) is ignored
+  const spinLocked = () => performance.now() < spinLockedUntil;
 
   const player = createPlayer({
     scene: { render(...args) { frames++; show(...args); } },
     onEvent: beatSound,
-    onDone: (end) => void game.onDone(end),
+    onDone: (end) => {
+      // A player who struck at the fight's rhythm may tap or press Space once more as the round ends: no paid Spin then.
+      if (battle.usedManual) spinLockedUntil = performance.now() + SPIN_LOCK_MS;
+      void game.onDone(end);
+    },
     holdBefore(i, ev) {
       const hold = battle.holdBefore(ev);
       if (hold) drawBattle();
@@ -231,8 +240,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   function draw() {
     const all = game.steps();
     const bv = battle.view;
-    battleDrawn = `${bv.phase} ${Math.ceil(bv.leftMs / 1000)}`;
-    const strike = bv.phase === 'strike'; // Spin is Strike; Auto and Buy stay off (a round is playing)
+    battleDrawn = `${bv.phase} ${bv.mode} ${Math.ceil(bv.leftMs / 1000)}`;
+    const strike = bv.phase === 'strike'; // a Strike is pending: the Spin button (Strike) is enabled; Auto and Buy stay off
     const spinOk = !st.auto && (st.loadFailed ? !st.busy : spinAllowed());
     // off while a round plays or settles, and while an unanswered spin waits to be sent again with its bet
     const betOk = game.canChangeBet();
@@ -289,9 +298,10 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       counter: sfx.counter, kill: sfx.kill, heal: () => sfx.chest('heal'), gold: () => sfx.chest('gold'),
       featureChest: () => sfx.chest('feature'), enterFeature: () => sfx.rumble(sec), fall: sfx.fall,
       legion: sfx.monster, boss: sfx.bossAppear, bossHit: () => sfx.hit(!!ev.crit), bossCounter: sfx.bossCounter,
-      horn: sfx.horn, revive: sfx.revive, bossFall: sfx.bossFall,
+      horn: sfx.horn, revive: sfx.revive, bossFall: () => sfx.bossFall(sec),
     };
-    if (legion && ev.e === 'takeover' && big(before.queue.find((q) => q.id === ev.soldier))) play.takeover = sfx.boostBig;
+    const taker = legion && ev.e === 'takeover' ? before.queue.find((q) => q.id === ev.soldier) : null;
+    if (taker && !taker.revived && big(taker)) play.takeover = sfx.boostBig; // a revived soldier's bells rang at its summon
     if (!Object.hasOwn(play, ev.e)) return;
     sounds?.push(ev.e);
     play[ev.e]();
@@ -328,6 +338,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     betUp: () => game.stepTo(1),
     spin() {
       if (striking()) return void game.strike();
+      if (spinLocked()) return;
       sfx.click();
       void game.spin();
     },
@@ -384,7 +395,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       ev.preventDefault();
       sfx.unlock();
       if (striking()) game.strike();
-      else if (game.idle()) void game.spin();
+      else if (game.idle() && !spinLocked()) void game.spin();
     } else if (k === 's' || k === 'S' || k === 'Escape') game.skip();
     else if (k === '1' || k === '2' || k === '4') game.setSpeed(Number(k));
   });
@@ -417,6 +428,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     get frame() { return frame; },
     get playing() { return player.playing; },
     get held() { return player.held; },
+    /** Spin is ignored for this long yet (ms), after a round in which Manual Battle was used. */
+    get spinLockMs() { return Math.max(0, spinLockedUntil - performance.now()); },
     /** The Boss fight's pacing: { phase: 'none' | 'choosing' | 'strike', mode, leftMs }. */
     get battle() { return battle.view; },
     /** Moves the Boss fight's clock `ms` ahead (the next held frame counts it, if the page is shown). */

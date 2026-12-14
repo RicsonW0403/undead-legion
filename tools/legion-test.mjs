@@ -839,8 +839,22 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
     && (await drawnTexts(page)).includes(S.undeadLord), JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
 
   // 3. Space releases one Strike: it lands the first hit, and the round holds again before the next bossHit
+  // (a sampler reads the button on every frame between the two Strikes)
+  await page.evaluate(() => {
+    const L = window.__legion;
+    const seen = (window.__between = []);
+    const sample = () => {
+      const btn = document.querySelector('#spin-btn');
+      if (!L.held) seen.push({ name: btn.querySelector('.act-name').textContent, disabled: btn.disabled, playing: L.playing });
+      if (!L.held || seen.length === 0) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
   await page.keyboard.press('Space');
   await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(1));
+  const between = await page.evaluate(() => window.__between);
+  check('3. between two Strikes the button reads "Strike ⚔" and is disabled (never Spin)',
+    between.length > 0 && between.every((x) => x.name === S.strike && x.disabled), JSON.stringify(between.slice(0, 4)));
   b = await battleOf(page);
   h = await hook(page);
   check('3. Space releases one Strike: one bossHit lands, then the round holds before the next', b.held && b.phase === 'strike'
@@ -849,6 +863,20 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   // 4. Skip while a Strike is pending: the round ends at once, everything closes, Spin is Spin again
   await page.click('#skip-btn');
   await settled(page, 1);
+  // a Spin click or Space within 600 ms of the end of a round that used Manual Battle does nothing
+  const lock = await page.evaluate(async () => {
+    const L = window.__legion;
+    const id = L.spin.id;
+    const btn = document.querySelector('#spin-btn');
+    while (btn.disabled) await new Promise((r) => requestAnimationFrame(r));
+    const left = L.spinLockMs;
+    btn.click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    return { left, started: L.playing || L.busy || L.spin.id !== id };
+  });
+  check('4. a Spin click or Space within 600 ms of the end of a Manual Battle round starts nothing',
+    lock.left > 0 && lock.left <= 600 && !lock.started, JSON.stringify(lock));
   await page.waitForTimeout(1000); // no timer fires later
   b = await battleOf(page);
   sb = await spinBtn(page);

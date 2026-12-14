@@ -95,7 +95,7 @@ export function createUI(on) {
  * Draws the controls from a view: { balance (cents or null), local, bet, win (text), canSpin, betDown, betUp (each
  * enabled), auto (left, or null while Auto is off), canAuto, playing (Skip shown), speedText, showTopUp, topUpBusy,
  * muted, home (show ⌂), homeHref, buy: { shown, enabled, from (the cheapest tier's cost, cents) } (Buy Feature, beside Spin),
- * battle: { phase, leftMs } (src/battle.js view: the dialog while 'choosing', Spin as Strike with its seconds while 'strike') }.
+ * battle: { phase, mode, leftMs } (src/battle.js view: the dialog while 'choosing'; Spin is Strike through a Manual fight, with its seconds while 'strike') }.
  */
 export function render(v) {
   const bal = $('#balance');
@@ -106,11 +106,13 @@ export function render(v) {
   $('#bet-down').disabled = !v.betDown;
   $('#bet-up').disabled = !v.betUp;
   const spin = $('#spin-btn');
-  const strike = v.battle?.phase === 'strike';
+  // Spin is Strike for the whole Manual fight: enabled with its seconds while a Strike is pending, else disabled and bare
+  const strike = v.battle?.mode === 'manual';
+  const pending = v.battle?.phase === 'strike';
   spin.disabled = !v.canSpin;
   spin.classList.toggle('strike', strike);
   spin.querySelector('.act-name').textContent = strike ? S.strike : S.spin;
-  spin.querySelector('.act-price').textContent = strike ? S.strikeLeft(seconds(v.battle.leftMs)) : S.spinCost(coins(v.bet));
+  spin.querySelector('.act-price').textContent = strike ? (pending ? S.strikeLeft(seconds(v.battle.leftMs)) : '') : S.spinCost(coins(v.bet));
   const dialog = $('#battle-dialog');
   dialog.hidden = v.battle?.phase !== 'choosing';
   if (!dialog.hidden) dialog.querySelector('.battle-left').textContent = S.battleCountdown(seconds(v.battle.leftMs));
