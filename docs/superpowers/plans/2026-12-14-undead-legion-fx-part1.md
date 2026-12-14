@@ -33,7 +33,7 @@ fighter sizes (decision 7). Part 3: R1–R7, F1–F3, F6–F10, K1–K3, K7–K1
 - Banners stay inside the battle window and off the reels (spec 10), using the layout's existing `bannerBand`.
 - Sounds are synthesised Web Audio in `src/sfx.js`, one function per L-xx (per chest kind for L-40 / L-41), honouring mute and the first-tap unlock.
 - Keep English and our layouts: every new word is in `S` (`src/strings.js`); from the spec take colours, sizes, timings, effects and sounds, not its 1280×720 screen.
-- Spec px → device px: `L.sp = L.laneW / 800` (the spec's battlefield is 800 px wide). Spec font px → device px: `specFont(px) = Math.round(L.font * px / 18.5)` (spec 24 px = today's damage number, `L.font × 1.3`).
+- Spec px → device px: `L.sp = L.laneW / 800` (the spec's battlefield is 800 px wide). Spec font px → device px: `specFont(px) = Math.round(L.font * px / 18.5)` (spec 24 px = today's damage number, `L.font × 1.3`). Screen shake alone: device px = `round(px × 0.4 × L.s)` (S2's 5 px = today's crit shake of 2 art px; by `L.sp` S1 would be under 1 CSS px).
 - Code style: semicolons in `src/`, none in `tests/` and `server/`. New `tests/*.test.ts` import JS modules under `// @ts-expect-error plain JS module without types`.
 - No change to the engine, the odds, the RTP, the server or the API; the admin page and the paytable are unchanged.
 - All suites keep passing: `npx vitest run`, `npx tsc --noEmit`, `source tools/env.sh && node tools/legion-test.mjs <base>`, `npm run build` then `node tools/e2e-test.mjs`, `node tools/admin-test.mjs <base>`, `node tools/perf-check.mjs <base>` (median frame ≤ 33 ms).
@@ -149,7 +149,7 @@ Run: `npx vitest run && npx tsc --noEmit` · Expected: PASS (scene tests unchang
   - `TRAIL = { fighter: { hold: 150, drain: 300 }, boss: { hold: 250, drain: 1000 }, gain: { hold: 150, drain: 250 } }`
   - `beatWarps(ev): { at, len, rate }[]`: hit / bossHit `[{ at: 300, len: crit ? 80 : 40, rate: 0 }]`; counter / bossCounter `[{ at: 360, len: 40, rate: 0 }]`; fall `[{ at: 0, len: 400, rate: 0.5 }]`; else `[]`
   - `beatClock(ev, t, reduced): { ms, anim }`: `ms = t × beatMs(ev)`, `anim = reduced ? ms : warp(ms, beatWarps(ev))`
-  - State: `initialState().bossTrail = null`; `bossTrail: { from: number, age: number } | null` (age in 1× ms since contact, as of the end of the last applied beat); `soldier.maxHp` and queue entries' `maxHp`; `monster.config`; `monster.struck: { dmg, crit }` between a killing `hit` and its `kill`
+  - State: `initialState().bossTrail = null`; `bossTrail: { from: number, age: number } | null` (age in 1× ms since contact, as of the end of the last applied beat); `soldier.maxHp` and queue entries' `maxHp`; `monster.config`; `monster.struck: { dmg, crit, from }` between a killing `hit` and its `kill` (`from`: the HP before that hit, for the trail)
 
 **Beat lengths (1×), from the spec's timelines:**
 
@@ -165,9 +165,11 @@ Run: `npx vitest run && npx tsc --noEmit` · Expected: PASS (scene tests unchang
 | `heal` / `gold` / `featureChest` | drop 700 + the opening as today 700 / 800 / 900 | 1400 / 1500 / 1600 |
 | `fall` | B9 tip 0–500 + fade 500–1100 = 1100 anim; ×0.5 for 400 ms adds 200; desaturation back 900–1400 | 1400 (700) |
 
-The fighter trail (150 + 300 = 450 ms) ends inside every beat it starts in (hit: 780 − 300 = 480; counter: 850 − 360 = 490), so
-only the Lord's (250 + 1000 = 1250 ms) is carried; after `bossHit` (480 left) + `bossCounter` (850) it has drained (1330 ≥ 1250), so
-a Strike-held `bossHit` frame shows none (Review Focus 1).
+The fighter trail (150 + 300 = 450 ms) ends inside the beat it starts in (hit: 780 − 300 = 480; counter: 850 − 360 = 490), except
+on a killing hit (490 / 530: 190 / 230 ms left), whose trail the kill beat continues from `monster.struck.from`. The Lord's trail
+(250 + 1000 = 1250 ms, "within 1.5 s" per K4 / FX-16) is carried in `bossTrail`; after `bossHit` (480 left) + `bossCounter` (850) it
+has drained (1330 ≥ 1250), so a Strike-held `bossHit` frame shows none (Review Focus 1). A full 1500 ms would leave a sliver
+frozen on that held frame.
 
 - [ ] **Step 1: Write the failing tests** (`tests/playback.test.ts`)
 
@@ -182,11 +184,13 @@ it('beat lengths follow the spec at 1×', () => {
 })
 it('beatClock: a crit freezes 300–380; reduced motion runs straight through; contact is at 300 either way', () => {
   const crit = { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }
-  expect(beatClock(crit, 340 / 530, false)).toEqual({ ms: 340, anim: 300 })
-  expect(beatClock(crit, 400 / 530, false).anim).toBe(320)
-  expect(beatClock(crit, 340 / 530, true)).toEqual({ ms: 340, anim: 340 })
-  expect(beatClock(crit, 300 / 530, true).anim).toBe(beatClock(crit, 300 / 530, false).anim)
-  expect(beatClock({ e: 'fall', soldier: 1 }, 200 / 1400, false).anim).toBe(100)
+  // ms / beatMs round trips are not exact in floating point: sample inside a segment, or use toBeCloseTo
+  const c = beatClock(crit, 340 / 530, false)
+  expect(c.ms).toBeCloseTo(340); expect(c.anim).toBe(300)
+  expect(beatClock(crit, 400 / 530, false).anim).toBeCloseTo(320)
+  expect(beatClock(crit, 340 / 530, true).anim).toBeCloseTo(340)
+  for (const reduced of [false, true]) expect(beatClock(crit, 300 / 530, reduced).anim).toBeCloseTo(300)
+  expect(beatClock({ e: 'fall', soldier: 1 }, 200 / 1400, false).anim).toBeCloseTo(100)
 })
 it('the Lord\'s trail: set at bossHit, aged by later beats, merged by a second hit, gone after a counter', () => {
   let s = { ...initialState(), soldier: sold(1), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
@@ -208,7 +212,7 @@ it('monster keeps its config; a killing hit leaves { dmg, crit } on it for the k
   let s = apply(initialState(), { e: 'monster', world: 'normal', stage: 1, tier: 2, config: 7, hp: 50, pay: 1_000, protected: false })
   expect(s.monster.config).toBe(7)
   expect(apply(s, { e: 'hit', dmg: 20, crit: false, monsterHp: 30 }).monster.struck).toBeUndefined()
-  expect(apply(s, { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }).monster.struck).toEqual({ dmg: 50, crit: true })
+  expect(apply(s, { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }).monster.struck).toEqual({ dmg: 50, crit: true, from: 50 })
 })
 ```
 
@@ -242,6 +246,8 @@ Run: `npx vitest run && npx tsc --noEmit` · Expected: PASS. A `tests/player.tes
   - `L.sp` (device px per spec px) and `L.labelsBelow` (boolean) on `computeLayout`'s result; `specFont(px)` inside `createScene`
   - `S.soldierLine(type, level, atk?)` → `"Infantry L1 · ATK 60"`, `"Infantry L1"` without `atk`; `S.monsterLine(tier, config, pay)` → `"Rotting Corpse-1 · 1.01×"` (`-n` = `config % 5 + 1`, left out when `config` is not an integer; pay by `mult`)
   - `drawBar(cx, y, { hp, max, color, trail?, gain? })` in `createScene`; `drawSoldier` / `drawMonster` take `{ hp, trail, gain }` (`trail`, `gain`: the value the white / pale segment reaches)
+  - Test helpers in `tests/scene.test.ts` (Tasks 4–6 reuse them): `fakeContext` also records property writes as `['=' + key, [value]]`; `textAt(calls, str): { x, y } | undefined`; `callsAt(state, beat, ms, opts = {}, w = 390, h = 673): Call[]` (one render at `t = ms / beatMs(beat)`, `lineRoom` 40); `textsAt(...same): string[]`; `bars(calls, color): number[]` (widths of the `fillRect`s drawn in `color` whose height is the bar's); `barW(hp, max, L): number`
+  - New colours are written in `src/` exactly as this plan writes them (upper-case hex), so tests can match `fillStyle`
 
 **Look (decisions 5, 8; spec 1 血条; video 2):** a bar `round(120·sp)` × `max(3, round(10·sp))`, a 1 px `#06040a` frame, empty
 `#2a1830`, fill soldier `#4CFF7A` / monster `#C07BFF`, the Lord's fill `#8A3FD1`; the white trail `#FFFFFF` (α .9) from the
@@ -259,7 +265,7 @@ labels below, the queue's "+n" moves over the head of the last shown queued sold
 head, or over the labels when they are above. The Lord keeps its labels beside it (only its fill colour and the trail change).
 
 **Values over a beat:** monster bar on `hit` and soldier bar on `counter` / `bossCounter` drop at contact (anim ≥ contact)
-with the trail `trailValue(old, new, ms − contact, TRAIL.fighter)`; the Lord's on `bossHit` likewise with `TRAIL.boss`, and
+with the trail `trailValue(old, new, ms − contact, TRAIL.fighter)` (a killing hit's goes on in the kill beat: `from` = `struck.from`, age = `beatMs(hit) − 300 + ms`, as the labels fade); the Lord's on `bossHit` likewise with `TRAIL.boss`, and
 in any later beat from `st.bossTrail` (`trailValue(from, boss.hp, age + ms, TRAIL.boss)`); the soldier's on `heal` jumps to
 the gain at `TL.drop.heal` and fills over `TRAIL.gain`. Max: monster `maxHp`, soldier `max(maxHp ?? hp, hp shown)`; values clamp to `[0, max]`.
 
@@ -287,14 +293,19 @@ it('320x568: the longest soldier and monster lines stay apart and inside the win
 })
 it('a hit drops the monster bar at contact and leaves a white trail that is gone 450 ms later', () => {
   // state: monster hp 100 / max 100; beat { e: 'hit', dmg: 40, crit: false, monsterHp: 60 }, t from beatClock ms
-  expect(bars(callsAt(300 + 40 + 60), '#C07BFF')).toContain(barW(60, 100))
-  expect(bars(callsAt(300 + 40 + 60), '#FFFFFF').length).toBe(1)
-  expect(bars(callsAt(780), '#FFFFFF').length).toBe(0)
+  // sampled at 560: the trail is draining (held to 450) and Task 4's white slash and glow are over
+  expect(bars(callsAt(st, hit, 560), '#C07BFF')).toContain(barW(60, 100, L))
+  expect(bars(callsAt(st, hit, 560), '#FFFFFF').length).toBe(1)
+  expect(bars(callsAt(st, hit, 779), '#FFFFFF').length).toBe(0)
+})
+it('a killing blow\'s trail goes on in the kill beat, from the HP before the hit', () => {
+  // monster { hp: 0, maxHp: 100, struck: { dmg: 40, crit: false, from: 40 } }, beat { e: 'kill', ... } at ms 100: one white bar segment
+  // ending at barW(40, 100, L); at ms 300 none
 })
 it('a heal shows the gain in pale green first, then the bar fills to it', () => {
   // soldier hp 100 / maxHp 180; beat { e: 'heal', amount: 60, soldierHp: 160 }
-  expect(bars(callsAt(1000 + 50), '#B8FFC8').length).toBe(1)
-  expect(bars(callsAt(1400), '#4CFF7A')).toContain(barW(160, 180))
+  expect(bars(callsAt(st, heal, 1050), '#B8FFC8').length).toBe(1)
+  expect(bars(callsAt(st, heal, 1400), '#4CFF7A')).toContain(barW(160, 180, L))
 })
 it('bars at their edges: a heal past the starting HP, a negative HP and an overkill stay inside the bar', () => {
   // soldier hp 150 maxHp 180 healed to 480 → fill = full width; counter to soldierHp −35 → fill 0, number "0";
@@ -361,12 +372,13 @@ Particles, glows and arcs use `fillRect` / `arc` only (no gradients: the fake co
 it('beatFx: S1 on a hit and a counter, S2 with 0.3° on a crit, from contact; tints by who is struck', () => {
   const at = (b: any, ms: number) => beatFx(b, ms / beatMs(b), false)
   const hit = { e: 'hit', dmg: 40, crit: false, monsterHp: 60 }, crit = { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }
+  // sampled 1 ms inside each segment (ms / beatMs is not exact in floating point)
   expect(at(hit, 299).shake).toBe(0)
-  expect(at(hit, 300 + 40).shake).toBeCloseTo(2)           // the shake starts when the freeze ends
-  expect(at(crit, 380)).toMatchObject({ shake: 5, rot: 0.3, tintMonster: '#FFD34D' })
-  expect(at(hit, 300).tintMonster).toBe('#FFFFFF')
-  expect(at({ e: 'counter', dmg: 20, soldierHp: 5 }, 400)).toMatchObject({ tintSoldier: '#FF6060' })
-  expect(at({ e: 'counter', dmg: 20, soldierHp: 5 }, 400).vignette).toBeGreaterThan(0)
+  expect(at(hit, 341).shake).toBeGreaterThan(1.9)          // S1 (2 px) starts when the freeze ends
+  expect(at(crit, 379)).toMatchObject({ shake: 5, rot: 0.3, tintMonster: '#FFD34D' })  // frozen at contact
+  expect(at(hit, 301).tintMonster).toBe('#FFFFFF')
+  expect(at({ e: 'counter', dmg: 20, soldierHp: 5 }, 390)).toMatchObject({ tintSoldier: '#FF6060' })
+  expect(at({ e: 'counter', dmg: 20, soldierHp: 5 }, 390).vignette).toBeGreaterThan(0)
 })
 it('the texts of a crit kill, a counter and the Lord\'s crit and counter', () => {
   expect(textsAt(mon, { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }, 420)).toEqual(expect.arrayContaining(['Critical! One hit!', '−50']))
@@ -377,8 +389,9 @@ it('the texts of a crit kill, a counter and the Lord\'s crit and counter', () =>
 })
 it('replay: two fresh scenes draw every beat of real scripts identically, and never call Math.random', () => {
   const spy = vi.spyOn(Math, 'random').mockImplementation(() => { throw new Error('Math.random while rendering') })
-  for (const ev of scripts()) { /* fold as the player does; at t = 0, .13, .37, .5, .71, 1 render into scene A and scene B */ }
-  expect(JSON.stringify(callsA)).toBe(JSON.stringify(callsB))
+  // both scenes get now: () => 0 (the ambient embers read the clock); compare and clear the two call lists after each frame
+  for (const ev of scripts()) { /* fold as the player does; at t = 0, .13, .37, .5, .71, 1 render into A and B, both reduced and not */ }
+  // per frame: expect(JSON.stringify(callsA)).toBe(JSON.stringify(callsB)); callsA.length = callsB.length = 0
   spy.mockRestore()
 })
 it('drawSprite: a tinted flash draws a second image; each tint is painted once', ...)  // tests/sprites.test.ts
@@ -389,7 +402,7 @@ Change the existing beatFx assertions that a normal hit and a non-crit `bossHit`
 `'−360!'` (twice). The reduced-motion assertions stay as they are (all zero), extended to `rot`, `vignette` stays allowed.
 
 - [ ] **Step 2: Run to verify they fail** · Run: `npx vitest run tests/scene.test.ts tests/sprites.test.ts` · Expected: FAIL
-- [ ] **Step 3: Implement** the table above. Beats Part 1 does not restyle keep today's look in the new unit: `enterFeature` and `boss` shake 5 spec px, `bossFall` 10 (today's 1 and 2 art px). `render` translates the window by `(rand(step, 1)·2 − 1)·shake·L.sp` per axis and rotates by `(rand(step, 2)·2 − 1)·rot`° about the window's centre, `step = floor(anim / 16)`, inside the existing clip.
+- [ ] **Step 3: Implement** the table above. Beats Part 1 does not restyle keep today's look in the new unit: `enterFeature` and `boss` shake 2.5 spec px, `bossFall` 5 (today's 1 and 2 art px). `render` translates the window by `Math.round((rand(step, 1)·2 − 1)·shake·0.4·L.s)` device px per axis and rotates by `(rand(step, 2)·2 − 1)·rot`° about the window's centre, `step = floor(anim / 16)`, inside the existing clip.
 - [ ] **Step 4: Run** `npx vitest run && npx tsc --noEmit` · Expected: PASS
 - [ ] **Step 5: Commit** `git add src/scene.js src/sprites.js src/strings.js tests/scene.test.ts tests/sprites.test.ts` · message `Hit feel: wind-up, dash and return, hit-stop, S1/S2 shake, coloured flashes, knockback with squash, slash, crit star, debris and the spec's numbers`
 
@@ -404,7 +417,7 @@ Change the existing beatFx assertions that a normal hit and a non-crit `bossHit`
 
 **Interfaces:**
 - Consumes: `burst`, `shakeAmp`, `rand` (Task 1); `TL`, `beatClock`, `monster.struck`, `beatMs` (Task 2); `floatText`, `beatFx`, the transforms (Task 4)
-- Produces: `S.streakLine(n, x)` → `"3 kills ×1.25"`; `S.stageBanner(n)` → `"Stage 4 · Monsters grow stronger"`; `beatFx(...).gray` (0..1)
+- Produces: `S.streakLine(n, x)` → `"3 kills ×1.25"`; `S.stageBanner(n)` → `"Stage 4 · Monsters grow stronger"`; `beatFx(...).gray` (0..1); test helpers `hudTotal(state, beat, ms): string` (the stats bar's right-aligned total) and `compositeOps(state, beat, ms, opts): string[]` (the `globalCompositeOperation` values written)
 
 **Kill (B5, B6; FX-10/11/12), animation ms of the kill beat:**
 - the soldier walks back from the monster to its platform over `TL.kill.soldierBack` (30–290, ease-in-out; the killing hit ended mid-return);
@@ -470,7 +483,7 @@ Update `renders kill beats with a streak…` (`game feel beats`): its `'×1.25'`
 
 **Interfaces:**
 - Consumes: `burst`, `sparks`, `land`, `SHAKE.land` (Task 1); `TL.drop` (Task 2); `bodyGlow` (Task 4)
-- Produces: `drawChest(kind, t, at)` (`at` = the landed chest's top-left; `t` 0..1 of the opening as today, its own drop removed)
+- Produces: `drawChest(kind, t, at)` (`at` = the landed chest's top-left; `t` 0..1 of the opening as today, its own drop removed); test helpers `chestDraws(state, beat, ms): { x, y }[]` (the device position of each 16·s × 16·s `drawImage` inside the lane) and `fillStyles(state, beat, ms): string[]`
 
 **The drop (decision 9), the first 700 ms (animation) of each chest beat:** colours `CHEST_GLOW = { heal: '#4CFF7A', gold:
 '#FFCF4A', feature: '#C07BFF' }`.
@@ -533,7 +546,7 @@ it('a heal flashes the soldier green as the gain shows; reduced motion does not'
 **Interfaces:**
 - Consumes: `TL`, `beatMs` (Task 2); `rand` (Task 1)
 - Produces:
-  - `beatCues(ev, before, { i, speed }): { sfx: string, args: unknown[] }[]`: `sfx` names an export of `src/sfx.js`; for the new functions `args = [{ at, pitch }]` (`at` seconds from the beat's start at this speed = 1× ms / 1000 / speed; `pitch` = `0.9 + 0.2·rand(i, layer)`, so ±10 % and the same on every replay); existing sounds keep their arguments (`reels(sec)`, `rumble(sec)`, `bossFall(sec)`, `chest(kind)` …). The table of today's `beatSound` (summon / coffin / boost bells / takeover) moves here unchanged.
+  - `beatCues(ev, before, { i, speed }): { sfx: string, args: unknown[] }[]`: `sfx` names an export of `src/sfx.js`; for the new functions `args = [{ at, pitch }]` (`at` seconds from the beat's start at this speed = 1× ms / 1000 / speed; `pitch` = `0.9 + 0.2·rand(i, layer)`, so ±10 % and the same on every replay); existing sounds keep their arguments (`reels(sec)`, `rumble(sec)`, `bossFall(sec)` …); `chest(kind, { at = 0 } = {})` gains a start delay. The table of today's `beatSound` (summon / coffin / boost bells / takeover) moves here unchanged.
   - `src/sfx.js`, each `(o = { at: 0, pitch: 1 })`, every frequency × `pitch`, start delayed by `at`:
     `rise` L-13 (low-pass noise 0.4 s + saw 70→110 Hz) · `swing` L-20 (noise sweep 2500→5000 Hz 0.08 s + 800 Hz short square) ·
     `impact` L-21 (low-pass noise + square 160→90 Hz; `o.heavy` lowers the noise for Heavy Armour, "更闷") · `thump` (video 1's low
@@ -546,8 +559,8 @@ it('a heal flashes the soldier green as the gain shows; reduced motion does not'
 
 **Cue table (1× ms):** `monster`: `rise` 0, `stageUp` 0 when `ev.stage > before.stage` · `hit` / `bossHit`: `swing` 300, `impact`
 330, `thump` 330, `critRing` 300 on a crit · `counter` / `bossCounter`: `monsterAttack` 0, `hurt` 360 · `kill`: `killChime` 0,
-`streakUp` 250 when `mult > 100`, `coinIn` 1080 · `heal` / `gold` / `featureChest`: `chestDrop` 0, `chestLand` 480, `chest(kind)`
-700 (today's opening sound) · `fall`: `soldierFall` 0. Cues never depend on reduced motion (contact is at the same real ms with and without it).
+`streakUp` 250 when `mult > 100`, `coinIn` 1080 · `heal` / `gold` / `featureChest`: `chestDrop` 0, `chestLand` 480, `chest(kind, { at })`
+at 700 (today's opening sound, given an `at`) · `fall`: `soldierFall` 0. Cues never depend on reduced motion (contact is at the same real ms with and without it).
 `main.js` keeps pushing `ev.e` to the test hook's `sounds` when a beat has any cue (as today: the same events make sound).
 
 - [ ] **Step 1: Write the failing tests** (`tests/cues.test.ts`)
