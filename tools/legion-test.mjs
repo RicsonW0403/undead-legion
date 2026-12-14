@@ -936,9 +936,14 @@ for (const size of [{ width: 320, height: 568 }, LANDSCAPE]) {
     await page.click('#scene', { position: { x: 40, y: 40 } });
     await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(0));
     check(`${sz}: a tap on the scene releases one Strike`, (await battleOf(page)).phase === 'strike');
+    // a click on Strike ⚔ itself: one Strike, and the button (disabled while the beat plays) keeps no focus, so S still skips
+    await page.click('#spin-btn');
+    await page.waitForFunction((i) => window.__legion.index > i, bossHitAt(0));
+    const focus = await page.evaluate(() => document.activeElement?.id ?? '');
+    check(`${sz}: a click on Strike ⚔ releases one Strike and leaves no focus on the button`, (await hook(page)).sounds.includes('bossHit') && focus !== 'spin-btn', focus);
     await page.keyboard.press('s');
     await settled(page, 1);
-    check(`${sz}: S (Skip) while held ends the round`, (await battleOf(page)).phase === 'none' && (await spinBtn(page)).name === S.spin);
+    check(`${sz}: S (Skip) right after a clicked Strike ends the round`, (await battleOf(page)).phase === 'none' && (await spinBtn(page)).name === S.spin);
   }, size);
 }
 

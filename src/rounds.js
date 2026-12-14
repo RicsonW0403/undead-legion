@@ -479,6 +479,7 @@ export function createRounds({
   function strike() {
     if (!player.playing || !battle.strike()) return false;
     player.release();
+    view.blurSpin(); // a clicked Strike keeps focus as it goes disabled: let S, Esc and the speed keys reach the page
     draw();
     return true;
   }
