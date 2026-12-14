@@ -21,6 +21,9 @@
 //   a tap), Skip while held, Auto Battle, an Auto run (no dialog), a reload mid-fight (asked again), the tab hidden
 //   during the choice, the 15 s default (the battle clock moved ahead: __legion.advanceBattle); the dialog placed over
 //   the lane at three sizes. Shots: shots/game-battle-dialog-390x844.png, shots/game-strike-844x390.png.
+// - the cabinet's lever at three sizes: a tap on it is a paid spin (start − bet, then + payout), nothing mid-round,
+//   between Auto rounds or while a Strike is pending; the reels beat swings it (not under reduced motion). Shots:
+//   shots/game-cabinet-{320x568,390x844,844x390}.png, and shots/game-cabinet-boss-320x568.png mid-Boss fight.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -104,6 +107,26 @@ const ERROR_LINES = [S.refunded, S.spinFailed, S.seenFailed, S.loadFailed, S.sto
 const errorBanner = (h) => (h.spin?.refunded ? 'refunded' : ERROR_LINES.find((x) => h.line.includes(x)) ?? null);
 const drawnTexts = (page) => page.evaluate(() => [...window.__texts]);
 const settled = (page, n = 1) => page.waitForFunction((n) => window.__legion.seenCount >= n && !window.__legion.playing, n);
+/**
+ * The cabinet's lever, in page px from the scene's layout: its knob's centre at rest and pulled down (the cabinet is
+ * 75 art px wide; the knob's centre is at art (71, 17) at rest and (71, 61) pulled).
+ */
+const leverAt = (page) => page.evaluate(() => {
+  const m = document.getElementById('main').getBoundingClientRect();
+  const { reels } = window.__legion.layout;
+  const r = reels.w / 75;
+  return { rest: { x: m.left + reels.x + 71 * r, y: m.top + reels.y + 17 * r }, down: { x: m.left + reels.x + 71 * r, y: m.top + reels.y + 61 * r } };
+});
+const clickLever = async (page) => { const { rest } = await leverAt(page); await page.mouse.click(rest.x, rest.y); };
+/** The canvas pixel at a page point: 'green' (the lever's knob, ready), 'stone' (its knob, off), else its rgb. */
+const pixelAt = (page, at) => page.evaluate(({ x, y }) => {
+  const c = document.getElementById('scene');
+  const r = c.getBoundingClientRect();
+  const k = c.width / r.width;
+  const [R, G, B] = c.getContext('2d').getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data;
+  if (G > R + 40 && G > B + 40) return 'green';
+  return Math.abs(R - G) < 40 && Math.abs(G - B) < 40 && R > 60 ? 'stone' : `rgb(${R},${G},${B})`;
+}, at);
 /** Whether the Auto / Manual Battle dialog shows. */
 const dialogShown = (page) => page.$eval('#battle-dialog', (el) => !el.hidden && el.getClientRects().length > 0);
 /**
@@ -265,6 +288,11 @@ await group('auto waits while hidden', `force=${BLANK},${BLANK},${BLANK}&speed=4
   await page.waitForTimeout(1200);
   const h = await hook(page);
   check('hidden: no next spin, Auto still on with its count', (await save(page)).spins.length === 1 && h.auto?.left === 10, JSON.stringify(h.auto));
+  await clickLever(page);
+  await page.waitForTimeout(400);
+  check('between two Auto rounds the lever is off (a stone knob) and a tap on it starts no spin',
+    (await save(page)).spins.length === 1 && !(await page.evaluate(() => window.__legion.lever)) && await pixelAt(page, (await leverAt(page)).rest) === 'stone',
+    `${(await save(page)).spins.length} spins`);
   await page.evaluate(() => { window.__hide = false; document.dispatchEvent(new Event('visibilitychange')); });
   await page.waitForFunction(() => window.__legion.seenCount >= 2 || window.__legion.playing);
   check('shown again: the next spin starts', (await save(page)).spins.length === 2 && (await hook(page)).auto?.left === 9);
@@ -493,6 +521,47 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     bad = await layoutProblems(page);
     check(`${tag}: no overflow with the longest line and a stop note`, bad.length === 0, bad.join('; '));
     await page.screenshot({ path: `shots/game-line-${tag}.png` });
+  }, size);
+}
+
+// ---------- the cabinet's lever: a paid spin like Spin's; nothing while a round plays ----------
+for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
+  const tag = `${size.width}x${size.height}`;
+  await group(`the lever ${tag}`, `force=${WIN}&speed=2`, async ({ page }) => {
+    const at = await leverAt(page);
+    check(`${tag}: idle, the lever can be pulled: a green knob at the top`, await page.evaluate(() => window.__legion.lever) && await pixelAt(page, at.rest) === 'green',
+      await pixelAt(page, at.rest));
+    await page.mouse.click(at.rest.x, at.rest.y);
+    await page.waitForFunction(() => window.__legion.playing);
+    check(`${tag}: a tap on the lever starts a paid spin: the balance shows start − bet, the knob turns to stone`, await balanceText(page) === coins(START - BET)
+      && !(await page.evaluate(() => window.__legion.lever)), await balanceText(page));
+    await page.waitForFunction(() => window.__legion.index >= 2);
+    await page.mouse.click(at.rest.x, at.rest.y); // mid-round: nothing
+    await page.keyboard.press('Space');
+    await settled(page);
+    const h = await hook(page);
+    const sv = await save(page);
+    check(`${tag}: a tap on the lever mid-round started nothing; the round played from its reels beat`, sv.spins.length === 1 && h.spin.events[0].e === 'reels', `${sv.spins.length} spins`);
+    check(`${tag}: after the end: start − bet + payout, WIN the payout, the lever ready again`, await balanceText(page) === coins(START - BET + h.spin.payout)
+      && await winText(page) === coins(h.spin.payout) && await page.evaluate(() => window.__legion.lever) && await pixelAt(page, at.rest) === 'green',
+      `${await balanceText(page)}, payout ${h.spin.payout}`);
+    await page.screenshot({ path: `shots/game-cabinet-${tag}.png` });
+    // The reels beat swings it: drawn at t = 0.14 the knob is down by the ledge, gone from the top; under reduced motion it stays up.
+    await page.evaluate(() => window.__legion.show(0, 0.14));
+    const swung = [await pixelAt(page, at.down), await pixelAt(page, at.rest)];
+    check(`${tag}: the reels beat pulls the lever down (its knob by the ledge at t = 0.14)`, swung[0] === 'green' && !['green', 'stone'].includes(swung[1]), JSON.stringify(swung));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => window.__legion.show(0, 0.14));
+    const still = [await pixelAt(page, at.down), await pixelAt(page, at.rest)];
+    check(`${tag}: reduced motion: the lever doesn't swing (its knob stays at the top)`, !['green', 'stone'].includes(still[0]) && ['green', 'stone'].includes(still[1]), JSON.stringify(still));
+    await page.emulateMedia({ reducedMotion: null });
+    // A second pull, as Spin would: another paid spin.
+    await page.evaluate(() => window.__legion.show(...window.__legion.frame));
+    await page.mouse.click(at.rest.x, at.rest.y);
+    await page.waitForFunction(() => window.__legion.playing);
+    check(`${tag}: the lever pulled again starts the next spin`, (await save(page)).spins.length === 2);
+    await page.click('#skip-btn');
+    await settled(page, 2);
   }, size);
 }
 
@@ -838,6 +907,14 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
     b.held && b.index === bossHitAt(0) && b.phase === 'strike' && b.mode === 'manual' && h.sounds.includes('boss') && !h.sounds.includes('bossHit')
     && (await drawnTexts(page)).includes(S.undeadLord), JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
 
+  // A tap on the lever while a Strike is pending does nothing: no Strike, no spin
+  await clickLever(page);
+  await page.waitForTimeout(400);
+  b = await battleOf(page);
+  h = await hook(page);
+  check('2. a tap on the lever while a Strike is pending does nothing (no Strike, no spin; its knob is stone)', b.held && b.index === bossHitAt(0) && b.phase === 'strike'
+    && !h.sounds.includes('bossHit') && (await save(page)).spins.length === 1 && await pixelAt(page, (await leverAt(page)).rest) === 'stone', JSON.stringify(b));
+
   // 3. Space releases one Strike: it lands the first hit, and the round holds again before the next bossHit
   // (a sampler reads the button on every frame between the two Strikes)
   await page.evaluate(() => {
@@ -963,6 +1040,16 @@ for (const size of [{ width: 320, height: 568 }, LANDSCAPE]) {
     if (sz === '320x568') await page.screenshot({ path: `shots/game-battle-dialog-${sz}.png` });
     await page.click('#battle-manual');
     await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(0));
+    const drawn = await drawnTexts(page);
+    await clickLever(page);
+    await page.waitForTimeout(300);
+    check(`${sz}: a tap on the lever while a Strike is pending does nothing`, (await battleOf(page)).phase === 'strike'
+      && !(await hook(page)).sounds.includes('bossHit') && (await save(page)).spins.length === 1);
+    if (sz === '320x568') {
+      check(`${sz}: mid-Boss fight, the framed window shows the Undead Lord, its HP and the stats bar`,
+        [S.undeadLord, S.feature].every((x) => drawn.includes(x)) && drawn.some((x) => /^Stage \d+$/.test(x)), drawn.filter((x) => /Lord|Stage|Feature/.test(x)).join(', '));
+      await page.screenshot({ path: `shots/game-cabinet-boss-${sz}.png` });
+    }
     const sb = await spinBtn(page);
     const layout = await layoutProblems(page);
     check(`${sz}: Strike ⚔ fits on the Spin button, nothing overflows`, sb.name === S.strike && !sb.disabled && layout.length === 0, `${JSON.stringify(sb)} ${layout.join('; ')}`);

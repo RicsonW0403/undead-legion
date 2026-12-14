@@ -56,6 +56,11 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 
 ## The game
 
+- **The screen.** Two framed pieces on a dark wall: a pixel-art slot cabinet (a crowned skull between grave candles on
+  top, the reels in three light column windows with a win marker under each, a lever on its right side) and the battle
+  window (a stone frame with a purple edge, its top a stats bar: Stage, Streak, Feature Spin, the round's total).
+  Landscape puts the cabinet left of the window, portrait above it. Tapping the lever is Spin, with the same cost and
+  rules; its knob is green when a spin could start, and every round's reels beat swings it (not under reduced motion).
 - **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
 - **The soldier fights alone.** It attacks first; a monster whose HP is at most the attack dies at once. Otherwise

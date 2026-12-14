@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { V59 } from './draws.ts'
 // @ts-expect-error plain JS module without types
-import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRows, percent, soldierRange, stepBet, validBet } from '../src/game.js'
+import { AUTO_COUNTS, autoNext, canSpin, FEATURE_TESTS, featureForce, paytableRows, percent, soldierRange, spinControls, stepBet, validBet } from '../src/game.js'
 // @ts-expect-error plain JS module without types
 import { forcedDraw } from '../src/local-backend.js'
 import { playRound } from '../server/engine.ts'
@@ -22,6 +22,22 @@ describe('percent', () => {
 describe('AUTO_COUNTS', () => {
   it('offers 10, 25, 50 and 100', () => {
     expect(AUTO_COUNTS).toEqual([10, 25, 50, 100])
+  })
+})
+
+describe('spinControls', () => {
+  it('the lever is enabled exactly when Spin would start a spin: never while Auto runs, a round plays (not allowed) or a Strike is pending', () => {
+    for (const auto of [null, { left: 3 }]) for (const loadFailed of [false, true]) for (const busy of [false, true])
+      for (const allowed of [false, true]) for (const strike of [false, true]) {
+        const c = spinControls({ auto, loadFailed, busy, allowed, strike })
+        const ready = !auto && (loadFailed ? !busy : allowed)
+        expect(c.ready).toBe(ready)
+        expect(c.spin).toBe(ready || strike)
+        expect(c.lever).toBe(c.spin && !strike)
+        expect(c.auto).toBe(ready && !loadFailed)
+      }
+    expect(spinControls({ auto: null, loadFailed: false, busy: false, allowed: true, strike: false }).lever).toBe(true)
+    expect(spinControls({ auto: null, loadFailed: false, busy: false, allowed: false, strike: true })).toEqual({ ready: false, spin: true, auto: false, lever: false })
   })
 })
 

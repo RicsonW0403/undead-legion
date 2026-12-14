@@ -1,4 +1,4 @@
-// The page's game logic without the DOM: when Spin is allowed, the bet steps, whether Auto goes on after a round
+// The page's game logic without the DOM: when Spin (and the cabinet's lever) is allowed, the bet steps, whether Auto goes on after a round
 // (and why it stops), and the rows of the paytable. Shared by local and server mode.
 import { mult } from './format.js';
 import { PPM } from '../server/legion-rules.ts';
@@ -9,6 +9,17 @@ export const AUTO_COUNTS = [10, 25, 50, 100];
 /** Spin is allowed when nothing is playing or pending and the known balance covers the bet. */
 export function canSpin({ playing, balance, bet, busy }) {
   return !playing && !busy && balance != null && balance >= bet;
+}
+
+/**
+ * Which spin controls can be pressed now: `ready` (a press would start a spin, or retry the load), `spin` (the Spin
+ * button, which is Strike ⚔ while a Strike is pending), `auto`, and `lever` (the cabinet's lever: Spin's rules, but it
+ * never strikes). `allowed`: a spin may start (rounds.js spinAllowed); `loadFailed`: Spin tries the load again then;
+ * `strike`: a Strike is pending.
+ */
+export function spinControls({ auto, loadFailed, busy, allowed, strike }) {
+  const ready = !auto && (loadFailed ? !busy : allowed);
+  return { ready, spin: ready || strike, auto: ready && !loadFailed, lever: ready && !strike };
 }
 
 /**

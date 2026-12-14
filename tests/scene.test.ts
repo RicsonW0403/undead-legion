@@ -6,7 +6,7 @@ import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { apply, initialState } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
-import { beatFx, createScene } from '../src/scene.js'
+import { beatFx, computeLayout, createScene, leverFx, leverHit } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
 import { drawSprite } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
@@ -362,5 +362,102 @@ describe('V7.2 beats', () => {
     expect(peak(cases[8][2], 'shake')).toBe(0)
     expect(peak(cases[11][2], 'flashSoldier')).toBeGreaterThan(0)
     for (const [, , b] of cases) for (const k of ['shake', 'flashSoldier', 'flashMonster'] as const) expect(peak(b, k, true)).toBe(0)
+  })
+})
+
+describe('the cabinet and the battle window', () => {
+  // The phone sizes' scenes (CSS px at dpr 1: the page minus its bars), and the reel and lane scales they had before
+  // the cabinet: its symbols are never smaller.
+  const SIZES = [
+    { name: '320x568', w: 320, h: 397, s: 2, rs: 3 },
+    { name: '390x844', w: 390, h: 673, s: 2, rs: 5 },
+    { name: '844x390', w: 844, h: 293, s: 3, rs: 4 },
+  ]
+  type Box = { x: number; y: number; w: number; h: number }
+  const inside = (a: Box, b: Box) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h
+  const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+  for (const z of SIZES) {
+    it(`${z.name}: the symbols keep their size, and the lane its scale`, () => {
+      const L = computeLayout(z.w, z.h, 1, 40)
+      expect([L.s, L.rs]).toEqual([z.s, z.rs])
+    })
+
+    it(`${z.name}: the cabinet, the lever and the window are inside the scene, apart; the lane is inside the window`, () => {
+      const L = computeLayout(z.w, z.h, 1, 40)
+      const sc = scene({}, z.w, z.h)
+      sc.render(initialState())
+      const lay = sc.layout()
+      const canvas = { x: 0, y: 0, w: z.w, h: z.h }
+      for (const k of ['reels', 'window', 'lever'] as const) expect(inside(lay[k], canvas), k).toBe(true)
+      expect(overlap(lay.reels, lay.window)).toBe(false)
+      expect(overlap(lay.lever, lay.window)).toBe(false)
+      if (!lay.landscape) expect(lay.lever.w).toBeGreaterThanOrEqual(44 - 0.5) // in portrait there is room beside the cabinet for a 44 px target
+      // the platforms, the fighters on them and the Undead Lord stand inside the window's inside, under its stats bar
+      const top = L.laneTop + L.hudH
+      expect(L.platforms[0]).toBeGreaterThanOrEqual(L.laneX)
+      expect(L.platforms[4] + 32 * L.s).toBeLessThanOrEqual(L.laneX + L.laneW)
+      expect(L.py + 10 * L.s).toBeLessThanOrEqual(L.laneBottom)
+      expect(L.py + 2 * L.s - 48 * L.s).toBeGreaterThanOrEqual(top)
+      expect(lay.lane.top).toBe(lay.window.y)
+      expect(lay.lane.bottom).toBeLessThanOrEqual(lay.window.y + lay.window.h)
+    })
+
+    it(`${z.name}: a tap on the knob or the lever's plate pulls it; on the reels, the crest or the lane it does not`, () => {
+      const sc = scene({}, z.w, z.h)
+      sc.render(initialState())
+      const lay = sc.layout()
+      const r = lay.reels.w / 75 // the cabinet is 75 art px wide
+      const knob = { x: lay.reels.x + 71 * r, y: lay.reels.y + 17 * r } // the knob's centre at rest
+      const plate = { x: lay.reels.x + 71 * r, y: lay.reels.y + 45 * r }
+      expect(leverHit(lay, knob.x, knob.y)).toBe(true)
+      expect(leverHit(lay, plate.x, plate.y)).toBe(true)
+      expect(leverHit(lay, lay.reels.x + 35 * r, lay.reels.y + 39 * r)).toBe(false) // the middle reel
+      expect(leverHit(lay, lay.reels.x + 60 * r, lay.reels.y + 30 * r)).toBe(false) // the right reel
+      expect(leverHit(lay, lay.reels.x + 35 * r, lay.reels.y + 3 * r)).toBe(false) // the crest
+      expect(leverHit(lay, lay.lane.x + lay.lane.w / 2, lay.lane.ground - 10)).toBe(false)
+      expect(leverHit(null, knob.x, knob.y)).toBe(false)
+    })
+  }
+
+  it('the 320x568 Strike tap at (40, 40) stays off the lever', () => {
+    const sc = scene({}, 320, 397)
+    sc.render(initialState())
+    expect(leverHit(sc.layout(), 40, 40)).toBe(false)
+  })
+
+  it('leverFx: a reels beat pulls the lever down and lets it back up; no other beat moves it; reduced motion lights the knob instead', () => {
+    const ts = Array.from({ length: 101 }, (_, k) => k / 100)
+    const reels = { e: 'reels', world: 'normal', cells: [0, 1, 2, 3, 4, 5, 0, 1, 2] }
+    const swing = ts.map((t) => leverFx(reels, t, false).swing)
+    expect(swing[0]).toBe(0)
+    expect(Math.max(...swing)).toBe(1)
+    expect(swing.findIndex((v) => v === 1)).toBeLessThan(20)
+    expect(swing.slice(35).every((v) => v === 0)).toBe(true)
+    for (const b of [null, { e: 'hit' }, { e: 'summon' }, { e: 'end' }, 'reels']) for (const t of ts) expect(leverFx(b, t, false)).toEqual({ swing: 0, flash: 0 })
+    for (const t of ts) expect(leverFx(reels, t, true).swing).toBe(0)
+    expect(Math.max(...ts.map((t) => leverFx(reels, t, true).flash))).toBeGreaterThan(0)
+  })
+
+  it("setLever says when the lever's look changed (the page draws again then), and every beat renders with it on or off", () => {
+    const sc = scene()
+    expect(sc.setLever(false)).toBe(false)
+    expect(sc.setLever(true)).toBe(true)
+    expect(sc.setLever(true)).toBe(false)
+    for (const on of [true, false]) {
+      sc.setLever(on)
+      for (const t of [0, 0.1, 0.2, 0.5, 1]) expect(() => sc.render(initialState(), { e: 'reels', world: 'normal', cells: [0, 0, 0, 1, 2, 3, 4, 5, 0] }, t)).not.toThrow()
+    }
+  })
+
+  it('the stats bar holds Stage, Streak, Feature Spin and the total on one line, at every size', () => {
+    const st = { ...initialState(), world: 'feature', featureTier: 3, stage: 3, streak: 15, total: 652_100, soldier: { id: 1, type: 1, level: 2, hp: 100, atk: 10, hpMult: 100, atkMult: 100 } }
+    for (const z of SIZES) {
+      const calls: Call[] = []
+      scene({}, z.w, z.h, calls).render(st)
+      const L = computeLayout(z.w, z.h, 1) // the test scenes keep no line room
+      const bar = calls.filter(([k, a]) => k === 'fillText' && Math.abs(Number(a[2]) - (L.laneTop + Math.round(L.hudH / 2) + 1)) < 1).map(([, a]) => String(a[0]))
+      expect(bar, z.name).toEqual(['Stage 3', 'Streak 15', 'Feature Spin', '65.21×'])
+    }
   })
 })

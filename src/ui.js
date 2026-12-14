@@ -17,7 +17,7 @@ const stat = (id, name) => { $(`#${id} .stat-label`).textContent = name; };
 /**
  * Fills in the words and wires the controls. `on`: betDown(), betUp(), spin(), auto() (Auto or Stop pressed),
  * autoPick(n), speed(), skip(), topUp(), paytable(), history(), buy(), mute(), home(event), tap() (any press: unlocks sound),
- * battle(mode) (the Auto / Manual Battle dialog: 'auto' or 'manual'), sceneTap() (a tap on the canvas: a Strike),
+ * battle(mode) (the Auto / Manual Battle dialog: 'auto' or 'manual'), sceneTap(event) (a tap on the canvas: the lever, or a Strike),
  * and in local mode only featureTest(kind): the Auto menu then also offers the test triggers (FEATURE_TESTS).
  */
 export function createUI(on) {
@@ -68,7 +68,7 @@ export function createUI(on) {
   // The dialog's button is hidden as it is pressed: its focus is dropped, so Space and Enter reach the page (a Strike).
   wire('#battle-auto', (e) => { e.currentTarget.blur(); on.battle?.('auto'); });
   wire('#battle-manual', (e) => { e.currentTarget.blur(); on.battle?.('manual'); });
-  $('#scene').addEventListener('click', () => { on.tap?.(); on.sceneTap?.(); });
+  $('#scene').addEventListener('click', (e) => { on.tap?.(); on.sceneTap?.(e); });
   menu.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-n], button[data-test]');
     if (!b) return;
@@ -212,14 +212,15 @@ export function showLine(line, note = null) {
 export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) => s.textContent).filter(Boolean).join(' · ');
 
 /**
- * Puts the line over free sky or ground, from the scene's layout (CSS px): landscape, on the ground under the lane (clear of Skip);
- * portrait, between the reels and the lane (above the reels when only that gap fits it; else hanging just below the
- * reels, over the top of the lane, so it never covers a symbol).
+ * Puts the line over free sky or ground, from the scene's layout (CSS px): landscape, on the ground under the lane inside
+ * the battle window (clear of Skip); portrait, between the cabinet and the battle window (above the cabinet when only
+ * that gap fits it; else hanging just below the cabinet, over the window's top, so it never covers a symbol).
  */
 export function placeLine(layout) {
   const el = $('#line');
   if (!layout) return;
   const { landscape, width, height, reels, lane } = layout;
+  const win = layout.window ?? { y: lane.top };
   // The width first: it decides how many rows the text wraps to, and so the height.
   // In landscape the line shares the ground strip with Skip (the scene's bottom-right corner): it keeps clear of it.
   const skip = $('#skip-btn');
@@ -229,10 +230,11 @@ export function placeLine(layout) {
   let cx = width / 2;
   let cy;
   if (landscape) {
+    const bottom = lane.bottom ?? height;
     cx = lane.x + lane.w / 2;
-    cy = height - lane.ground >= h + 4 ? (lane.ground + height) / 2 : height - h / 2 - 2;
+    cy = bottom - lane.ground >= h + 4 ? (lane.ground + bottom) / 2 : bottom - h / 2 - 2;
   } else {
-    const below = lane.top - (reels.y + reels.h);
+    const below = win.y - (reels.y + reels.h);
     if (below >= h + 4) cy = reels.y + reels.h + below / 2;
     else if (reels.y >= h + 4) cy = reels.y / 2;
     else cy = reels.y + reels.h + 2 + h / 2;

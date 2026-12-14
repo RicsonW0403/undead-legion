@@ -665,6 +665,55 @@ export const SPRITES = {
       '....000000000000000000000000....',
     ],
   },
+  // The slot cabinet's crest (not a game role, so not in ASSETS): a crowned skull with green-glowing eyes over two
+  // crossed bones, between two grave candles with green flames. Its bottom four rows stand on the cabinet's top.
+  cabinetCrest: {
+    w: 32, h: 11,
+    palette: ['#120c16', '#ece4cc', '#bdb197', '#7a6f5c', '#f0c050', '#a8701e', '#8cff6a', '#d9d0ba', '#4ad04a', '#e6ffb8', '#b45cff', '#1c0c22', '#4a3e52'],
+    rows: [
+      '..8........4...44...4........8..',
+      '.898.......44.4444.44.......898.',
+      '.898.11...04444aa44440...11.898.',
+      '.000.112..055555555550..211.000.',
+      '07730..120111111111111021..07730',
+      '07730...201bbb1111bbb102...07730',
+      '07730....01b6b1111b6b10....07730',
+      '07730....02bbb1bb1bbb20....07730',
+      '07730...1.021111111120.1...07730',
+      '0ccc0.12...0212112120...21.0ccc0',
+      'ccccc11.....00000000.....11ccccc',
+    ],
+  },
+  // The cabinet lever's knob (not a game role): a soul-gem orb with a sheen, green while the lever can be pulled.
+  leverKnob: {
+    w: 8, h: 8,
+    palette: ['#0c0a10', '#1c5a26', '#4ec050', '#8cf070', '#123a18', '#eaffd8'],
+    rows: [
+      '..0000..',
+      '.023320.',
+      '02553220',
+      '02532220',
+      '02322210',
+      '02222140',
+      '.011440.',
+      '..0000..',
+    ],
+  },
+  // The knob of a lever that can't be pulled now: the same orb, dark stone.
+  leverKnobOff: {
+    w: 8, h: 8,
+    palette: ['#0c0a10', '#34303c', '#56526a', '#787488', '#24202c', '#a8a4b4'],
+    rows: [
+      '..0000..',
+      '.023320.',
+      '02553220',
+      '02532220',
+      '02322210',
+      '02222140',
+      '.011440.',
+      '..0000..',
+    ],
+  },
   // Label icon: hit points.
   iconHeart: {
     w: 7, h: 7,

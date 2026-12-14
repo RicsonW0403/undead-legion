@@ -25,26 +25,49 @@
 // (longer) exitFeature beat, alone first, then while the normal world returns. A round capped at bossFall ends with the Lord gone (its HP is 0).
 //
 // Everything is drawn at an integer pixel scale chosen from the canvas size, with smoothing off, on a backing store of
-// CSS size × devicePixelRatio, so pixels stay crisp. Landscape: the reels on the left, the battle lane on the right.
-// Portrait: the reels above the lane. The lane has 5 stone platforms: the soldier stands on the leftmost with the
-// queue behind it, the monster on the rightmost, and the middle ones are walking room.
+// CSS size × devicePixelRatio, so pixels stay crisp. Two framed objects on a dark wall: the slot cabinet (an iron body
+// with a crowned-skull crest, the reels in three light column windows, a win marker under each column, and a lever on
+// its right side) and the battle window (a stone frame with a purple edge; its top is the stats bar: Stage, Streak,
+// Feature Spin and the round's total). Landscape: the cabinet on the left, the window on the right. Portrait: the
+// cabinet above the window. The wall, the cabinet's body and the frame are painted once per size and world into an
+// offscreen canvas; the reels, the lever, the stats and everything inside the window are drawn each frame, the
+// window's contents clipped to its inside (only they shake). The lever is pulled by each reels beat (leverFx) and
+// looks ready (a green knob) while setLever(true) says a spin could start.
+// The lane has 5 stone platforms: the soldier stands on the leftmost with the queue behind it, the monster on the
+// rightmost, and the middle ones are walking room.
 import { ASSETS } from './assets.js';
 import { mult } from './format.js';
 import { BIG_BOOST } from './playback.js';
 import { SPRITES, drawSprite, hasSprite } from './sprites.js';
 import { S } from './strings.js';
 
-const REEL = 64; // art px: a 3×3 grid of 20 px cells inside a 2 px frame
-const CELL = 20;
+// The slot cabinet, in art px at the reel scale: a crest standing on the body's top, three column windows (each a
+// 16 px symbol in an 18 px cell, three cells tall, inside a 1 px bevel), a ledge under them with a win marker per
+// column, and the lever on the right (its 8 px knob overhangs the body's right edge).
+const CELL = 18;
+const COL_W = CELL + 2; // a column window with its bevel
+const COL_H = 3 * CELL + 2;
+const COL_X = [3, 25, 47]; // the column windows' left edges
+const BODY_W = 70;
+const BODY_Y = 7; // the body's top: the crest's top 7 rows stand above it
+const COL_Y = BODY_Y + 4;
+const LEDGE_Y = COL_Y + COL_H; // the win markers' ledge, 5 px, under the windows
+const CAB_W = 75; // the body and the lever
+const CAB_H = LEDGE_Y + 5; // 72: the crest, the body and the ledge
+const CREST_X = 19; // the 32 px crest, centred on the body
+const LEVER_X = 67; // the knob's left column (8 px wide; the arm is its middle two, in a 4 px outline)
+const PIVOT_Y = COL_Y + COL_H / 2; // the lever's pivot, level with the middle row
+const ARM = 22; // pivot to the knob's centre
+const FRAME = 4; // the battle window's frame, art px at the lane scale (its top is the stats bar)
 const FIGHTER = 24;
 const PLATFORM_W = 32;
 const PLATFORM_H = 8;
 const QUEUE_MARGIN = 8; // art px left of the first platform, where the queue stands (at least)
 const QUEUE_MARGIN_MAX = 28;
 const QUEUE_SHOWN = 2;
-const LANE_MIN = QUEUE_MARGIN + 4 * 30 + PLATFORM_W; // 160 art px: platforms 30 apart at the tightest
-const GAP_MIN = 30;
+const GAP_MIN = 28;
 const GAP_MAX = 46;
+const LANE_MIN = QUEUE_MARGIN + 4 * GAP_MIN + PLATFORM_W; // 152 art px: platforms 28 apart at the tightest
 const LORD = 48; // the Undead Lord's box, twice a fighter's height
 const COFFIN_W = 16;
 const COFFIN_H = 24;
@@ -97,53 +120,71 @@ const COFFIN_ROWS = rowSpans(ASSETS.coffin);
 
 /**
  * Where everything goes, in device pixels, for a canvas of W×H device pixels. `lineRoom` (CSS px): in portrait, a
- * band kept free between the reels and the lane for the page's line of text.
+ * band kept free between the cabinet and the battle window for the page's line of text, when there is room for it
+ * (the reels' size comes first).
+ *
+ * The cabinet is drawn at the reel scale `rs`, the battle window (its frame, and the lane inside it) at the lane scale
+ * `s`. L.laneTop and L.hudH are the window's top and its stats bar, so the lane's inside starts at L.laneTop + L.hudH;
+ * L.laneX and L.laneW are the inside's left and width, L.laneBottom its bottom.
  */
-function computeLayout(W, H, dpr, lineRoom = 0) {
+export function computeLayout(W, H, dpr, lineRoom = 0) {
   const css = px => Math.round(px * dpr);
   const pad = css(8);
   const landscape = W > H * 1.2;
-  const room = landscape ? 0 : css(lineRoom);
   const font = s => css(clamp(Math.round((4 * s) / dpr + 3), 11, 16));
-  const hudH = s => Math.round(font(s) * 1.9);
+  const hudH = s => Math.round(font(s) * 1.9); // the stats bar along the window's top
   const labelsH = s => Math.round(font(s) * 3.2) + 4 * s;
-  const laneH = s => hudH(s) + labelsH(s) + (FIGHTER + PLATFORM_H + 4) * s;
+  const below = s => 2 * s + Math.round(font(s) * 0.7); // ground under the platforms, for the queue's "+n"
+  const laneH = s => labelsH(s) + (FIGHTER + PLATFORM_H + 4) * s + below(s); // the window's inside, at its least
+  const winW = s => (LANE_MIN + 2 * FRAME) * s;
+  const winH = s => hudH(s) + laneH(s) + FRAME * s;
+  const my = css(landscape ? 2 : 4); // above and below the cabinet (its crest is near the top)
+  const mx = landscape ? pad : css(6); // beside the cabinet
 
   let s = 1;
   for (let k = 12; k > 1; k--) {
     const fits = landscape
-      ? (REEL + LANE_MIN) * k + 3 * pad <= W && REEL * k <= H - 2 * pad && laneH(k) <= H - pad
-      : LANE_MIN * k <= W && REEL * k + laneH(k) + 3 * pad + room <= H;
+      ? CAB_W * k + winW(k) + 3 * pad <= W && CAB_H * k <= H - 2 * my && winH(k) <= H - 2 * my
+      : winW(k) <= W && CAB_W * k <= W - 2 * mx && CAB_H * k + winH(k) + 3 * my <= H;
     if (fits) { s = k; break; }
   }
-  // The reels may be drawn larger than the lane when there is room (an integer scale of their own).
+  // The cabinet may be drawn larger than the lane when there is room (an integer scale of its own).
   let rs = s;
   for (let k = s + 3; k > s; k--) {
     const fits = landscape
-      ? REEL * k + LANE_MIN * s + 3 * pad <= W && REEL * k <= H - 2 * pad
-      : REEL * k <= W - 2 * pad && REEL * k + laneH(s) + 3 * pad + room <= H;
+      ? CAB_W * k + winW(s) + 3 * pad <= W && CAB_H * k <= H - 2 * my
+      : CAB_W * k <= W - 2 * mx && CAB_H * k + winH(s) + 3 * my <= H;
     if (fits) { rs = k; break; }
   }
 
   const L = { W, H, dpr, s, rs, landscape, pad, font: font(s), hudH: hudH(s) };
+  const win = {};
   if (landscape) {
-    L.rx = pad;
-    L.ry = Math.round((H - REEL * rs) / 2);
-    L.laneX = L.rx + REEL * rs + pad;
-    L.laneW = W - pad - L.laneX;
-    L.laneTop = pad;
-    const spare = H - pad - laneH(s);
-    L.py = H - Math.round(clamp(spare * 0.45, pad, 40 * s)) - (PLATFORM_H + 2) * s; // platform tops
+    L.cabX = pad;
+    L.cabY = Math.round((H - CAB_H * rs) / 2);
+    win.x = L.cabX + CAB_W * rs + pad;
+    win.w = W - pad - win.x;
+    win.y = clamp(Math.floor((H - winH(s)) / 2), my, pad);
+    win.h = H - 2 * win.y;
   } else {
-    L.laneX = 0;
-    L.laneW = W;
-    const spare = H - REEL * rs - laneH(s) - 3 * pad - room;
-    const below = Math.round(clamp(spare * 0.3, pad, 24 * s));
-    L.py = H - below - (PLATFORM_H + 2) * s;
-    L.laneTop = L.py + (PLATFORM_H + 2) * s - laneH(s);
-    L.rx = Math.round((W - REEL * rs) / 2);
-    L.ry = Math.max(pad, Math.round((L.laneTop - room - REEL * rs) / 2));
+    const minH = winH(s);
+    const spare = Math.max(0, H - CAB_H * rs - minH - 3 * my);
+    const room = Math.min(css(lineRoom), spare);
+    win.h = minH + Math.min(Math.round((spare - room) / 2), 48 * s); // half what is left over goes to the window's sky
+    win.x = clamp(Math.floor((W - winW(s)) / 2), 0, pad);
+    win.w = W - 2 * win.x;
+    win.y = H - my - win.h;
+    L.cabX = Math.round((W - CAB_W * rs) / 2);
+    L.cabY = my + Math.max(0, Math.round((win.y - room - 2 * my - CAB_H * rs) / 2));
   }
+  L.win = win;
+  L.laneTop = win.y;
+  L.laneX = win.x + FRAME * s;
+  L.laneW = win.w - 2 * FRAME * s;
+  L.laneBottom = win.y + win.h - FRAME * s;
+  const inside = L.laneBottom - L.laneTop - L.hudH;
+  const ground = below(s) + Math.round(clamp((inside - laneH(s)) * (landscape ? 0.45 : 0.3), 0, (landscape ? 40 : 24) * s));
+  L.py = L.laneBottom - ground - (PLATFORM_H + 2) * s; // platform tops
   // The queue's room grows first (up to QUEUE_MARGIN_MAX), then the gaps between platforms.
   const laneArt = Math.floor(L.laneW / s);
   const margin = clamp(laneArt - 4 * GAP_MIN - PLATFORM_W - 2, QUEUE_MARGIN, QUEUE_MARGIN_MAX);
@@ -163,15 +204,20 @@ const SKY = {
   feature: ['#090204', '#120407', '#1e060a', '#2c080b', '#3e0d0b', '#561808'],
 };
 
+/** The battle window's inside (device px), where the backdrop and the lane are drawn. */
+const insideOf = L => ({ x: L.laneX, y: L.laneTop + L.hudH, w: L.laneW, h: L.laneBottom - L.laneTop - L.hudH });
+
+/** The world's backdrop, the size of the battle window's inside (drawn at its top-left corner). */
 function paintBackdrop(world, L) {
+  const inside = insideOf(L);
   const c = document.createElement('canvas');
-  c.width = L.W;
-  c.height = L.H;
+  c.width = Math.max(1, inside.w);
+  c.height = Math.max(1, inside.h);
   const g = c.getContext('2d');
   const s = L.s;
-  const gw = Math.ceil(L.W / s) + 1;
-  const gh = Math.ceil(L.H / s) + 1;
-  const ground = Math.floor(L.groundY / s);
+  const gw = Math.ceil(inside.w / s) + 1;
+  const gh = Math.ceil(inside.h / s) + 1;
+  const ground = Math.floor((L.groundY - inside.y) / s);
   const px = (x, y, w, h, color) => { g.fillStyle = color; g.fillRect(x * s, y * s, w * s, h * s); };
 
   // Sky in bands, dithered where one band meets the next.
@@ -271,6 +317,142 @@ function rocks(px, gw, base, maxH, color, edge, seed) {
   }
 }
 
+// ---------- the room, the cabinet and the battle window's frame, painted once per size and world ----------
+
+const IRON = { edge: '#07050b', shade: '#17131e', body: '#2a2434', lit: '#463e56', rivet: '#7a7088', glint: '#d0c8dc' };
+const STONE = { body: '#3a3444', lit: '#5c546a', shade: '#231e2a', fleck: '#2e2838', band: '#130e1b', bandLit: '#261e31' };
+const BONE = { hi: '#ece4cc', mid: '#bdb197', lo: '#7a6f5c' };
+const FRAME_GLOW = '#a050f0'; // the window's purple edge
+const CAB_GLOW = { normal: [110, 230, 110], feature: [255, 120, 40] }; // the cabinet's accent: sickly green, ember in hell
+
+/** Rings of `rgb` fading outwards around a box: a glow, painted once (no per-frame blur). */
+function glowAround(g, x, y, w, h, unit, rgb, rings = 4, strength = 0.07) {
+  for (let i = rings; i >= 1; i--) {
+    g.fillStyle = `rgba(${rgb.join(', ')}, ${strength * (rings + 1 - i)})`;
+    g.fillRect(x - i * unit, y - i * unit, w + 2 * i * unit, h + 2 * i * unit);
+  }
+}
+
+function paintChrome(world, L) {
+  const c = document.createElement('canvas');
+  c.width = L.W;
+  c.height = L.H;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  const s = L.s;
+  // The room: a dark wall of faint stone courses.
+  g.fillStyle = '#0c0a12';
+  g.fillRect(0, 0, L.W, L.H);
+  const course = 8 * s;
+  for (let y = 0, row = 0; y < L.H; y += course, row++) {
+    g.fillStyle = '#08070d';
+    g.fillRect(0, y, L.W, s);
+    for (let x = (row % 2) * 8 * s, k = 0; x < L.W; x += 16 * s, k++) {
+      g.fillRect(x, y, s, course);
+      if (hash(row * 131 + k * 7) > 0.7) { g.fillStyle = '#100e18'; g.fillRect(x + s, y + s, 15 * s, course - s); g.fillStyle = '#08070d'; }
+    }
+  }
+  paintFrame(g, L);
+  paintCabinet(g, L, CAB_GLOW[world] ?? CAB_GLOW.normal);
+  return c;
+}
+
+/** The battle window: a thick stone frame with a purple edge, its top the stats bar's dark plate. */
+function paintFrame(g, L) {
+  const s = L.s;
+  const { x, y, w, h } = L.win;
+  const P = (px, py, pw, ph, color) => { g.fillStyle = color; g.fillRect(px, py, pw, ph); };
+  glowAround(g, x, y, w, h, s, [150, 70, 230], 4, 0.06);
+  P(x, y, w, h, IRON.edge);
+  P(x + s, y + s, w - 2 * s, h - 2 * s, STONE.body);
+  for (let py = y + s; py < y + h - s; py += s) {
+    for (let px = x + s; px < x + w - s; px += s) {
+      const r = hash(px * 7 + py * 13);
+      if (r > 0.9) P(px, py, s, s, STONE.fleck);
+      else if (r > 0.86) P(px, py, s, s, STONE.lit);
+    }
+  }
+  P(x + s, y + s, w - 2 * s, s, STONE.lit);
+  P(x + s, y + s, s, h - 2 * s, STONE.lit);
+  P(x + s, y + h - 2 * s, w - 2 * s, s, STONE.shade);
+  P(x + w - 2 * s, y + s, s, h - 2 * s, STONE.shade);
+  // The purple edge around the inside, and the stats bar's plate over the top.
+  const top = L.laneTop + L.hudH;
+  P(L.laneX - s, top - s, L.laneW + 2 * s, L.laneBottom - top + 2 * s, FRAME_GLOW);
+  P(L.laneX, y + s, L.laneW, top - y - 2 * s, STONE.band);
+  P(L.laneX, y + s, L.laneW, s, STONE.bandLit);
+  // Bone studs down the sides: on the stats bar's level, then every 32 px, then at the bottom corners.
+  const stud = (px, py) => { P(px, py, 2 * s, 2 * s, BONE.mid); P(px, py, s, s, BONE.hi); P(px + s, py + s, s, s, BONE.lo); };
+  const ys = [y + Math.round(L.hudH / 2) - s];
+  for (let py = top + 20 * s; py < L.laneBottom - 16 * s; py += 32 * s) ys.push(py);
+  ys.push(L.laneBottom - 2 * s);
+  for (const py of ys) { stud(x + s, py); stud(x + w - 3 * s, py); }
+}
+
+/** The slot cabinet's body: iron, rivets, the three recessed column windows, the win markers' ledge, the crest and the lever's plate. */
+function paintCabinet(g, L, glowRgb) {
+  const r = L.rs;
+  const ox = L.cabX;
+  const oy = L.cabY;
+  const P = (x, y, w, h, color) => { g.fillStyle = color; g.fillRect(ox + x * r, oy + y * r, w * r, h * r); };
+  const bodyH = CAB_H - BODY_Y;
+  glowAround(g, ox, oy + BODY_Y * r, BODY_W * r, bodyH * r, L.s, glowRgb, 3, 0.06);
+  // The body, its bevel and a brushed-iron grain.
+  P(0, BODY_Y, BODY_W, bodyH, IRON.edge);
+  P(1, BODY_Y + 1, BODY_W - 2, bodyH - 2, IRON.body);
+  for (let y = BODY_Y + 2; y < CAB_H - 2; y++) {
+    for (let x = 2; x < BODY_W - 2; x++) if (hash(x * 977 + y * 131) > 0.93) P(x, y, 1, 1, IRON.shade);
+  }
+  P(1, BODY_Y + 1, BODY_W - 2, 1, IRON.lit);
+  P(1, BODY_Y + 1, 1, bodyH - 2, IRON.lit);
+  P(1, CAB_H - 2, BODY_W - 2, 1, IRON.shade);
+  P(BODY_W - 2, BODY_Y + 1, 1, bodyH - 2, IRON.shade);
+  // The accent: a thin glowing line over the windows and along the ledge.
+  const accent = `rgb(${glowRgb.map(v => Math.round(v * 0.45)).join(', ')})`;
+  P(2, COL_Y - 1, BODY_W - 4, 1, accent);
+  P(2, LEDGE_Y + 3, BODY_W - 4, 1, accent);
+  // The column windows, sunk into the body: shadow on the top and left, light on the bottom and right.
+  for (const x of COL_X) {
+    P(x - 1, COL_Y - 1, COL_W + 2, COL_H + 2, IRON.edge);
+    P(x, COL_Y, COL_W, COL_H, '#0e0b13');
+    P(x, COL_Y + COL_H - 1, COL_W, 1, '#6a6078');
+    P(x + COL_W - 1, COL_Y, 1, COL_H, '#6a6078');
+    // The win marker under the column, unlit.
+    markerAt(P, x, '#3e3648', IRON.edge);
+  }
+  // Rivets.
+  const rivet = (x, y) => { P(x, y, 2, 2, IRON.rivet); P(x, y, 1, 1, IRON.glint); P(x + 1, y + 1, 1, 1, IRON.shade); };
+  for (const x of [3, BODY_W - 5]) { rivet(x, BODY_Y + 1); rivet(x, LEDGE_Y + 1); }
+  for (const x of [COL_X[1] - 2, COL_X[2] - 2]) rivet(x, LEDGE_Y + 1);
+  // The lever's plate, bolted to the right side, with the slot the arm swings in.
+  P(LEVER_X, PIVOT_Y - 9, 8, 18, IRON.edge);
+  P(LEVER_X + 1, PIVOT_Y - 8, 6, 16, STONE.body);
+  P(LEVER_X + 1, PIVOT_Y - 8, 6, 1, STONE.lit);
+  P(LEVER_X + 1, PIVOT_Y - 8, 1, 16, STONE.lit);
+  P(LEVER_X + 2, PIVOT_Y - 5, 4, 10, IRON.edge);
+  rivet(LEVER_X + 3, PIVOT_Y - 8);
+  rivet(LEVER_X + 3, PIVOT_Y + 6);
+  // The crest, standing on the top, with its candles' glow.
+  g.save();
+  g.fillStyle = 'rgba(140, 255, 106, .16)';
+  for (const cx of [CREST_X + 2, CREST_X + 29]) {
+    g.fillRect(ox + (cx - 2) * r, oy, 5 * r, 4 * r);
+    g.fillRect(ox + (cx - 1) * r, oy, 3 * r, 5 * r);
+  }
+  g.restore();
+  drawSprite(g, 'cabinetCrest', ox + CREST_X * r, oy, r);
+}
+
+/** A column's win marker on the ledge: a small notch pointing up at the column, in `color`. */
+function markerAt(P, colX, color, edge) {
+  const cx = colX + COL_W / 2; // between two art px
+  const y = LEDGE_Y;
+  P(cx - 1, y, 2, 1, color);
+  P(cx - 2, y + 1, 4, 1, color);
+  P(cx - 3, y + 2, 6, 1, color);
+  if (edge) P(cx - 3, y + 3, 6, 0, edge);
+}
+
 // ---------- beats ----------
 
 const clamp01 = v => clamp(v, 0, 1);
@@ -284,6 +466,12 @@ const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 /** list[i] for an integer i in range, else null: a bad index from a state or an event draws nothing. */
 const pick = (list, i) => (Number.isInteger(i) && i >= 0 && i < list.length ? list[i] : null);
 const isObj = v => v != null && typeof v === 'object';
+
+// The reel drums: light inside, like a physical machine's; a spinning strip is blurred by the drum's colour; the
+// drum darkens towards its top and bottom edges (it curves away).
+const DRUM = { normal: '#d3c9b1', hell: '#dac2ac', blur: 'rgba(214, 202, 178, .4)',
+  curve: ['rgba(40, 28, 20, .42)', 'rgba(40, 28, 20, .24)', 'rgba(40, 28, 20, .1)'] };
+const PULL = [0.12, 0.16, 0.34]; // a reels beat: the lever is down by PULL[0], held, and back up by PULL[2]
 
 // Fractions of a beat.
 const CONTACT = 0.3; // a hit or counter lands
@@ -337,6 +525,17 @@ export function beatFx(beat, t, reduced) {
   return fx;
 }
 
+/**
+ * The lever at progress t of a beat: a reels beat (every round starts with one, however it was started) pulls it down
+ * and lets it back up. `swing` 0..1 (down at 1); `reduced` (prefers-reduced-motion): no swing, the knob lights instead.
+ */
+export function leverFx(beat, t, reduced) {
+  if (!isObj(beat) || beat.e !== 'reels') return { swing: 0, flash: 0 };
+  const k = clamp01(num(t));
+  const p = k < PULL[0] ? easeIn(k / PULL[0]) : k < PULL[1] ? 1 : 1 - easeOut(span(k, PULL[1], PULL[2]));
+  return reduced ? { swing: 0, flash: 0.6 * p } : { swing: p, flash: 0 };
+}
+
 /** Any value as a SceneState with every field present and of the right kind. */
 function normalize(raw) {
   const s = isObj(raw) ? raw : {};
@@ -361,6 +560,12 @@ function normalize(raw) {
   };
 }
 
+/** Whether (x, y), CSS px over the canvas, is on the lever of a scene's layout(). */
+export function leverHit(layout, x, y) {
+  const b = layout?.lever;
+  return !!b && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+}
+
 // ---------- the scene ----------
 
 /**
@@ -371,6 +576,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const ctx = canvas.getContext('2d');
   let L = null;
   const backdrops = new Map();
+  const chromes = new Map(); // the room, the cabinet and the window's frame, per world
+  let leverOn = false;
   const motionQuery = reducedMotion === undefined ? globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
   const reduced = () => (reducedMotion === undefined ? !!motionQuery?.matches : !!reducedMotion);
 
@@ -384,11 +591,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.imageSmoothingEnabled = false; // resizing the backing store resets it
     L = computeLayout(W, H, dpr, lineRoom);
     backdrops.clear();
+    chromes.clear();
   }
 
   function backdrop(world) {
     if (!backdrops.has(world)) backdrops.set(world, paintBackdrop(world, L));
     return backdrops.get(world);
+  }
+  function chrome(world) {
+    if (!chromes.has(world)) chromes.set(world, paintChrome(world, L));
+    return chromes.get(world);
   }
 
   /** Runs draw() at `alpha` (multiplied into the current alpha). */
@@ -428,7 +640,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (t < a) return;
     const k = span(t, a, 1);
     const half = textWidth(str, size, weight) / 2 + L.pad;
-    const cx = clamp(x, half, Math.max(half, L.W - half)); // kept inside the canvas
+    const cx = clamp(x, L.laneX + half, Math.max(L.laneX + half, L.laneX + L.laneW - half)); // kept inside the window
     const floor = L.laneTop + L.hudH + Math.round(size * 0.6); // never over the HUD row
     faded(span(t, a, a + 0.06) * (1 - span(t, 0.8, 1)), () => {
       text(str, cx, Math.max(floor, y - snap(easeOut(k) * rise * L.s)), { size, color, align: 'center', weight, stroke });
@@ -455,55 +667,98 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const top = name => (hasSprite(name) ? spriteTop(name) : 0);
   const shownHp = hp => String(Math.max(0, Math.round(num(hp))));
 
-  // ----- reels -----
-  /** The 3×3 reels showing `cells`; with `spin` (0..1) the columns spin and stop left to right on `cells`. */
+  // ----- the cabinet: reels and lever -----
+  /**
+   * The reels in the cabinet's three column windows, showing `cells`; with `spin` (0..1) the columns spin and stop
+   * left to right on `cells`. A winning cell (its symbol shows 3 or more times) is lit gold, and so is the marker
+   * under its column.
+   */
   function drawReels(cells, hell, spin = null) {
-    const { rx, ry, rs } = L;
-    const P = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(rx + x * rs, ry + y * rs, w * rs, h * rs); };
-    P(0, 0, REEL, REEL, '#05040a');
-    P(1, 1, REEL - 2, REEL - 2, hell ? '#5a2a2a' : '#4a4658');
-    P(2, 2, REEL - 4, REEL - 4, hell ? '#2c1214' : '#26222e');
-    for (const [x, y] of [[1, 1], [REEL - 3, 1], [1, REEL - 3], [REEL - 3, REEL - 3]]) P(x, y, 2, 2, hell ? '#c8642a' : '#8a8498');
+    const r = L.rs;
+    const ox = L.cabX;
+    const oy = L.cabY;
+    const P = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(ox + x * r, oy + y * r, w * r, h * r); };
     const shown = Array.isArray(cells) && cells.length === 9 ? cells.map(c => pick(ASSETS.symbols, c) && c) : null;
     const counts = [0, 0, 0, 0, 0, 0];
     if (shown) for (const c of shown) if (c !== null) counts[c]++;
     const settled = spin === null || spin >= REEL_STOP[2] + 0.04;
-    for (let i = 0; i < 9; i++) {
-      const cx = 2 + (i % 3) * CELL;
-      const cy = 2 + Math.floor(i / 3) * CELL;
-      const sym = shown ? shown[i] : null;
-      const win = settled && sym !== null && counts[sym] >= 3;
-      P(cx + 1, cy + 1, CELL - 2, CELL - 2, win ? '#ffd04a' : '#08070c');
-      P(cx + 2, cy + 2, CELL - 4, CELL - 4, win ? '#3a2a12' : '#14111c');
-      P(cx + 2, cy + 2, CELL - 4, 1, win ? '#5a4218' : '#1e1a28');
-    }
+    const drum = hell ? DRUM.hell : DRUM.normal;
     for (let col = 0; col < 3; col++) {
-      const x = 2 + col * CELL;
+      const x = COL_X[col] + 1; // the window's inside: CELL wide, 3 CELL tall
+      const y = COL_Y + 1;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox + x * r, oy + y * r, CELL * r, 3 * CELL * r);
+      ctx.clip();
+      P(x, y, CELL, 3 * CELL, drum);
+      let lit = false;
       if (spin !== null && spin < REEL_STOP[col]) {
-        // A strip of symbols running down the column, inside the column's window.
+        // A strip of symbols running down the column, blurred by the drum's colour.
         const pos = spin * 18 + col * 0.37;
         const base = Math.floor(pos);
         const off = Math.round((pos - base) * CELL);
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(rx + x * rs, ry + 2 * rs, CELL * rs, (REEL - 4) * rs);
-        ctx.clip();
-        for (let r = -1; r < 3; r++) {
-          const sym = Math.floor(hash((base - r) * 7 + col * 101) * ASSETS.symbols.length);
-          drawSprite(ctx, ASSETS.symbols[sym], rx + (x + 2) * rs, ry + (2 + r * CELL + off + 2) * rs, rs, { alpha: 0.75 });
+        for (let k = -1; k < 3; k++) {
+          const sym = Math.floor(hash((base - k) * 7 + col * 101) * ASSETS.symbols.length);
+          drawSprite(ctx, ASSETS.symbols[sym], ox + (x + 1) * r, oy + (y + k * CELL + off + 1) * r, r, { alpha: 0.8 });
         }
-        ctx.fillStyle = 'rgba(8, 6, 14, .28)';
-        ctx.fillRect(rx + x * rs, ry + 2 * rs, CELL * rs, (REEL - 4) * rs);
-        ctx.restore();
-        continue;
+        P(x, y, CELL, 3 * CELL, DRUM.blur);
+      } else {
+        // Stopped: the symbols land a little low and settle.
+        const settle = spin === null ? 0 : Math.round((1 - span(spin, REEL_STOP[col], REEL_STOP[col] + 0.06)) * 3);
+        for (let row = 0; row < 3; row++) {
+          const sym = shown ? shown[row * 3 + col] : null;
+          if (settled && sym !== null && counts[sym] >= 3) {
+            lit = true;
+            P(x, y + row * CELL, CELL, CELL, '#d0901e');
+            P(x + 1, y + row * CELL + 1, CELL - 2, CELL - 2, '#ffe39a');
+          }
+          if (sym !== null) drawSprite(ctx, ASSETS.symbols[sym], ox + (x + 1) * r, oy + (y + row * CELL + 1 + settle) * r, r);
+        }
       }
-      // Stopped: the symbols land a little low and settle.
-      const settle = spin === null ? 0 : Math.round((1 - span(spin, REEL_STOP[col], REEL_STOP[col] + 0.06)) * 3);
-      for (let row = 0; row < 3; row++) {
-        const sym = shown ? shown[row * 3 + col] : null;
-        if (sym !== null) drawSprite(ctx, ASSETS.symbols[sym], rx + (x + 2) * rs, ry + (2 + row * CELL + 2 + settle) * rs, rs);
+      // The drum curves away at its top and bottom.
+      DRUM.curve.forEach((c, k) => { P(x, y + k, CELL, 1, c); P(x, y + 3 * CELL - 1 - k, CELL, 1, c); });
+      ctx.restore();
+      if (lit) {
+        markerAt(P, COL_X[col], '#ffd04a');
+        ctx.save();
+        ctx.globalAlpha = 0.3;
+        P(COL_X[col] + 6, LEDGE_Y - 1, 8, 4, '#ffd04a');
+        ctx.restore();
       }
     }
+  }
+
+  /**
+   * The lever: `enabled` (a spin could start now) shows a green knob, else a stone one. `swing` (0..1) pulls it down
+   * and back up: its knob passes the pivot (the arm foreshortened) to below it. `flash` lights the knob.
+   */
+  function drawLever(enabled, swing, flash) {
+    const r = L.rs;
+    const ox = L.cabX;
+    const oy = L.cabY;
+    const P = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(ox + x * r, oy + y * r, w * r, h * r); };
+    const knobTop = Math.round(PIVOT_Y - ARM * Math.cos(Math.PI * clamp01(swing))) - 4;
+    const a = Math.min(knobTop + 4, PIVOT_Y);
+    const b = Math.max(knobTop + 4, PIVOT_Y);
+    const ax = LEVER_X + 3; // the arm's two columns
+    // The arm: a bone shaft in a dark outline, a bone collar under the knob, then the pivot's iron boss over its foot.
+    P(ax - 1, a, 4, b - a, IRON.edge);
+    P(ax, a, 1, b - a, enabled ? BONE.hi : '#6a6676');
+    P(ax + 1, a, 1, b - a, enabled ? BONE.mid : '#4a4656');
+    const collar = knobTop + (knobTop + 4 < PIVOT_Y ? 8 : -2);
+    P(ax - 1, collar, 4, 2, IRON.edge);
+    P(ax - 1, collar, 4, 1, enabled ? BONE.mid : '#5a5666');
+    P(ax - 2, PIVOT_Y - 3, 6, 6, IRON.edge);
+    P(ax - 1, PIVOT_Y - 2, 4, 4, enabled ? IRON.rivet : '#4a4454');
+    P(ax - 1, PIVOT_Y - 2, 2, 1, enabled ? IRON.glint : '#6a6676');
+    if (enabled) {
+      ctx.save();
+      ctx.globalAlpha = 0.22;
+      P(LEVER_X, knobTop - 1, 8, 10, '#8cff6a');
+      P(LEVER_X - 1, knobTop, 10, 8, '#8cff6a');
+      ctx.restore();
+    }
+    drawSprite(ctx, enabled ? 'leverKnob' : 'leverKnobOff', ox + LEVER_X * r, oy + knobTop * r, r, { flash });
   }
 
   // ----- the lane -----
@@ -1119,8 +1374,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const size = Math.round(L.font * 1.05);
     const sizeOf = p => (p.big ? Math.round(size * 1.3) : size);
     const w = Math.max(...parts.map(p => textWidth(p.str, sizeOf(p), 900)));
-    // Kept inside the canvas.
-    const cx = align === 'center' ? clamp(x, w / 2 + L.pad, Math.max(w / 2 + L.pad, L.W - w / 2 - L.pad)) : Math.min(x, L.W - w - L.pad);
+    // Kept inside the window.
+    const lo = L.laneX + L.pad;
+    const hi = L.laneX + L.laneW - L.pad;
+    const cx = align === 'center' ? clamp(x, lo + w / 2, Math.max(lo + w / 2, hi - w / 2)) : Math.min(x, hi - w);
     const line = Math.round(size * (parts.some(p => p.big) ? 1.6 : 1.25));
     // Centred lines grow upwards from y; left ones downwards, past the second line upwards too (kept off the platforms).
     const y0 = align === 'center' ? y - (parts.length - 1) * line : y - Math.max(0, parts.length - 2) * line;
@@ -1166,45 +1423,51 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
+  /**
+   * The stats bar on the window's top: Stage, the soldier's kill streak (2 or more), Feature Spin and its tier's pips,
+   * and on the right the round's total. Its letters get smaller if they would not fit on one line.
+   */
   function drawHud(st, total) {
-    const size = L.font;
-    const h = Math.round(size * 1.5);
-    const y = L.laneTop + Math.round((L.hudH - h) / 2);
-    const left = Math.max(L.laneX + L.pad, L.gx);
-    const right = Math.min(L.laneX + L.laneW - L.pad, L.platforms[4] + PLATFORM_W * L.s);
-    const padX = Math.round(size * 0.5);
-    // Stage, on the left.
-    const stage = S.stage(st.stage);
-    pill(left, y, textWidth(stage, size) + 2 * padX, h);
-    text(stage, left + padX, y + h / 2 + 1, { size });
-    // The current soldier's kill streak, under the stage label.
-    if (st.streak >= 2) {
-      const str = S.streak(st.streak);
-      const y2 = y + h + Math.round(size * 0.25);
-      pill(left, y2, textWidth(str, size) + 2 * padX, h);
-      text(str, left + padX, y2 + h / 2 + 1, { size, color: '#ff9a3a' });
-    }
-    // The round's total so far, on the right.
-    const big = Math.round(size * 1.25);
+    const cy = L.laneTop + Math.round(L.hudH / 2) + 1;
+    const left = L.laneX + Math.round(L.font * 0.5);
+    const right = L.laneX + L.laneW - Math.round(L.font * 0.5);
+    const items = [{ str: S.stage(st.stage), color: '#efe6d2' }];
+    if (st.streak >= 2) items.push({ str: S.streak(st.streak), color: '#ff9a3a' });
+    const feature = st.world === 'feature';
+    if (feature) items.push({ str: S.feature, color: '#f0c0ff', pips: true });
     const shown = mult(total);
-    const tw = textWidth(shown, big, 900);
-    pill(right - tw - 2 * padX, y - Math.round((big - size) / 2), tw + 2 * padX, h + (big - size));
-    text(shown, right - padX, y + h / 2 + 1, { size: big, color: '#ffd04a', align: 'right', weight: 900 });
-    // Feature Spin and its tier, in the middle.
-    if (st.world === 'feature') {
-      const label = S.feature;
-      const pip = Math.max(3, Math.round(size * 0.42));
-      const w = textWidth(label, size) + padX + 3 * (pip + 3);
-      const cx = Math.round((left + right) / 2);
-      const x0 = cx - Math.round(w / 2);
-      pill(x0 - padX, y, w + 2 * padX, h, 'rgba(40, 10, 60, .8)');
-      text(label, x0, y + h / 2 + 1, { size, color: '#f0c0ff' });
-      for (let k = 0; k < 3; k++) {
-        const px = x0 + textWidth(label, size) + padX + k * (pip + 3);
-        ctx.fillStyle = k < st.featureTier ? '#e070ff' : '#3a2448';
-        ctx.fillRect(px, Math.round(y + (h - pip) / 2), pip, pip);
+    let size = L.font;
+    let gap;
+    let pip;
+    const widthAt = (sz) => {
+      gap = Math.round(sz * 1.1);
+      pip = Math.max(3, Math.round(sz * 0.42));
+      return items.reduce((w, it) => w + textWidth(it.str, sz) + (it.pips ? Math.round(sz * 0.4) + 3 * (pip + 2) : 0), 0)
+        + gap * items.length + textWidth(shown, Math.round(sz * 1.25), 900);
+    };
+    const least = Math.round(9 * L.dpr);
+    while (size > least && widthAt(size) > right - left) size--;
+    widthAt(size);
+    let x = left;
+    items.forEach((it, k) => {
+      if (k > 0) {
+        // a bone dot between two items
+        ctx.fillStyle = '#6a5e7a';
+        ctx.fillRect(Math.round(x - gap / 2 - L.s / 2), cy - L.s, L.s, L.s);
       }
-    }
+      text(it.str, x, cy, { size, color: it.color });
+      x += textWidth(it.str, size);
+      if (it.pips) {
+        x += Math.round(size * 0.4);
+        for (let p = 0; p < 3; p++) {
+          ctx.fillStyle = p < st.featureTier ? '#e070ff' : '#3a2448';
+          ctx.fillRect(x + p * (pip + 2), Math.round(cy - pip / 2), pip, pip);
+        }
+        x += 3 * (pip + 2);
+      }
+      x += gap;
+    });
+    text(shown, right, cy, { size: Math.round(size * 1.25), color: '#ffd04a', align: 'right', weight: 900 });
   }
 
   /** A band across the lane with `str` in it, its letters made smaller if it would not fit. Returns { cy, h }. */
@@ -1223,28 +1486,30 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     return { cy, h };
   }
 
-  /** The forest burning into hell from the bottom up: hell below the fire line, flames along it. */
+  /** The forest burning into hell from the bottom up: hell below the fire line, flames along it (inside the window). */
   function drawBurn(t, steady) {
     const s = L.s;
+    const inside = insideOf(L);
+    const bottom = inside.y + inside.h;
     const flame = 12 * s;
     const k = span(t, BURN[0], BURN[1]);
-    const line = Math.round(lerp(L.H + flame, -flame, k) / s) * s;
-    ctx.drawImage(backdrop('normal'), 0, 0);
-    if (line < L.H) {
+    const line = inside.y + Math.round(lerp(inside.h + flame, -flame, k) / s) * s;
+    ctx.drawImage(backdrop('normal'), inside.x, inside.y);
+    if (line < bottom) {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0, line, L.W, L.H - line);
+      ctx.rect(inside.x, line, inside.w, bottom - line);
       ctx.clip();
-      ctx.drawImage(backdrop('feature'), 0, 0);
+      ctx.drawImage(backdrop('feature'), inside.x, inside.y);
       ctx.restore();
     }
     if (k > 0 && k < 1) {
       // Tongues of fire, re-drawn a few times a beat (held still under reduced motion), and a glow above them.
       const seed = steady ? 0 : Math.floor(t * 30);
       ctx.fillStyle = 'rgba(255, 110, 30, .18)';
-      ctx.fillRect(0, line - 3 * flame, L.W, 3 * flame);
-      for (let x = 0; x < L.W; x += 2 * s) {
-        const h = Math.round((3 + hash(x / s + seed * 977) * 9) * s);
+      ctx.fillRect(inside.x, line - 3 * flame, inside.w, 3 * flame);
+      for (let x = inside.x; x < inside.x + inside.w; x += 2 * s) {
+        const h = Math.round((3 + hash((x - inside.x) / s + seed * 977) * 9) * s);
         ctx.fillStyle = '#d8401a';
         ctx.fillRect(x, line - h, 2 * s, h + s);
         ctx.fillStyle = '#ff9a2a';
@@ -1255,18 +1520,20 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
   }
 
+  /** Embers rising over hell, inside the window, on the ambient clock. */
   function drawEmbers() {
     const s = L.s;
-    const n = Math.floor((L.W * L.H) / (s * s * 260));
-    const ground = L.groundY / s;
+    const inside = insideOf(L);
+    const n = Math.floor((inside.w * inside.h) / (s * s * 260));
+    const ground = Math.max(1, (L.groundY - inside.y) / s);
     const clock = now() / 1000;
     for (let i = 0; i < n; i++) {
-      const x = Math.floor(hash(i * 5 + 11) * L.W / s);
+      const x = Math.floor(hash(i * 5 + 11) * inside.w / s);
       const rate = 3 + hash(i * 5 + 15) * 6; // art px a second, rising
       const y = Math.floor((((hash(i * 5 + 12) * ground - clock * rate) % ground) + ground) % ground);
       ctx.fillStyle = hash(i * 5 + 13) > 0.6 ? '#ffc040' : '#ff5a1a';
       ctx.globalAlpha = 0.35 + 0.65 * hash(i * 5 + 14);
-      ctx.fillRect(x * s, y * s, s, s);
+      ctx.fillRect(inside.x + x * s, inside.y + y * s, s, s);
     }
     ctx.globalAlpha = 1;
   }
@@ -1288,41 +1555,37 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const fx = beatFx(b, raw, reduced());
     const back = e === 'exitFeature' && st.paused.length > 0; // returning to the paused forest
 
+    // The world the reels and the cabinet's glow are in (it changes halfway through the way in or out of Feature Spin).
+    const hell = e === 'enterFeature' ? k >= 0.45 : back ? k < 0.4 : st.world === 'feature';
     ctx.save();
     ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(chrome(hell ? 'feature' : 'normal'), 0, 0);
+
+    // The battle window: everything in it is kept inside it, and only it shakes.
+    const inside = insideOf(L);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(inside.x, inside.y, inside.w, inside.h);
+    ctx.clip();
     if (fx.shake > 0) {
       // Whole device pixels, a new direction every few frames; the backdrop is overdrawn so no edge shows.
       const amp = fx.shake * L.s;
       const step = Math.floor(k * 40);
       ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, L.W, L.H);
+      ctx.fillRect(inside.x, inside.y, inside.w, inside.h);
       ctx.translate(Math.round((hash(step * 2 + 1) * 2 - 1) * amp), Math.round((hash(step * 2 + 2) * 2 - 1) * amp));
     }
-    // The backdrop, and the reels.
-    let hell = st.world === 'feature';
     if (e === 'enterFeature') {
       drawBurn(k, reduced());
-      hell = k >= 0.45;
       if (k >= BURN[1]) drawEmbers();
     } else if (back) {
-      ctx.drawImage(backdrop('feature'), 0, 0);
-      faded(span(k, 0.05, 0.45), () => ctx.drawImage(backdrop('normal'), 0, 0));
-      hell = k < 0.4;
+      ctx.drawImage(backdrop('feature'), inside.x, inside.y);
+      faded(span(k, 0.05, 0.45), () => ctx.drawImage(backdrop('normal'), inside.x, inside.y));
     } else {
-      ctx.drawImage(backdrop(st.world), 0, 0);
-      if (hell) drawEmbers();
+      ctx.drawImage(backdrop(st.world), inside.x, inside.y);
+      if (st.world === 'feature') drawEmbers();
     }
-    const cells = e === 'reels' ? b.cells : hell && !back ? st.featureReels ?? st.reels : st.reels;
-    drawReels(cells, hell, e === 'reels' ? k : null);
-
     const total = drawLane(st, b, k, fx);
-    const hud = back && k >= 0.4
-      ? { ...st, world: 'normal', featureTier: 0, stage: num(st.paused[st.paused.length - 1].stage, 1) }
-      : st;
-    // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
-    const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
-    drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, total);
-
     if (e === 'enterFeature' && k >= 0.62) {
       const tier = pick([1, 2, 3], num(b.tier) - 1);
       faded(span(k, 0.62, 0.72), () => drawBanner(tier ? S.tierBanner(tier) : S.feature,
@@ -1338,6 +1601,21 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
     drawV72Banners(st, b, raw);
     if (st.banner) drawBanner(st.banner);
+    ctx.restore();
+
+    // The cabinet: the reels in their windows, and the lever (pulled by a reels beat).
+    const cells = e === 'reels' ? b.cells : hell && !back ? st.featureReels ?? st.reels : st.reels;
+    drawReels(cells, hell, e === 'reels' ? k : null);
+    const pull = leverFx(b, raw, reduced());
+    drawLever(leverOn || pull.swing > 0, pull.swing, pull.flash); // in hand while it swings
+
+    // The stats bar on the window's top.
+    const hud = back && k >= 0.4
+      ? { ...st, world: 'normal', featureTier: 0, stage: num(st.paused[st.paused.length - 1].stage, 1) }
+      : st;
+    // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
+    const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
+    drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, total);
     ctx.restore();
   }
 
@@ -1382,17 +1660,37 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
   }
 
-  /** Where the reels and the lane are, in CSS px, so the page can put a line of text over free sky or ground; null before resize(). */
+  /**
+   * Where things are, in CSS px, so the page can place its line and dialog and find the lever; null before resize().
+   * `reels`: the whole cabinet (crest and lever too); `lane`: the battle window's inside (`top` is the window's top,
+   * over its stats bar; `ground` the platforms' bottom, `bottom` the inside's); `window`: the framed window;
+   * `lever`: where a tap pulls the lever.
+   */
   function layout() {
     if (!L) return null;
     const c = v => v / L.dpr;
-    const reel = c(REEL * L.rs);
+    const r = L.rs;
+    // The lever's knob, arm and plate, widened to the right (as far as the free room goes) to a 44 px target.
+    const lx = L.cabX + (BODY_W - 3) * r;
+    const right = L.cabX + CAB_W * r;
+    const free = L.landscape ? L.win.x - right : L.W - right;
+    const lw = right - lx + clamp(Math.round(44 * L.dpr) - (right - lx), 0, Math.max(0, free - Math.round(2 * L.dpr)));
+    const ly = L.cabY + (PIVOT_Y - ARM - 5) * r;
     return {
       landscape: L.landscape, width: c(L.W), height: c(L.H),
-      reels: { x: c(L.rx), y: c(L.ry), w: reel, h: reel },
-      lane: { x: c(L.laneX), w: c(L.laneW), top: c(L.laneTop), ground: c(L.py + (PLATFORM_H + 2) * L.s) },
+      reels: { x: c(L.cabX), y: c(L.cabY), w: c(CAB_W * r), h: c(CAB_H * r) },
+      lane: { x: c(L.laneX), w: c(L.laneW), top: c(L.laneTop), ground: c(L.py + (PLATFORM_H + 2) * L.s), bottom: c(L.laneBottom) },
+      window: { x: c(L.win.x), y: c(L.win.y), w: c(L.win.w), h: c(L.win.h) },
+      lever: { x: c(lx), y: c(ly), w: c(lw), h: c(L.cabY + (PIVOT_Y + 8) * r - ly) },
     };
   }
 
-  return { render, resize, layout };
+  /** Whether the lever looks ready to pull (a spin could start now). Returns true when that changed: draw again then. */
+  function setLever(on) {
+    if (leverOn === !!on) return false;
+    leverOn = !!on;
+    return true;
+  }
+
+  return { render, resize, layout, setLever };
 }

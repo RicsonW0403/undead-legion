@@ -26,7 +26,7 @@
 // its soldier's first kill drops a Feature Spin chest (game.js featureForce). It costs the bet like any spin.
 // Nothing spends coins on load: a round starts only from Spin or Auto (or replays the unseen one).
 //
-// One spin: Spin (or Space/Enter) → backend.spin({ key, bet }) → the balance shows shownBalance(balance, spin, false)
+// One spin: Spin (or Space/Enter, or a tap on the cabinet's lever) → backend.spin({ key, bet }) → the balance shows shownBalance(balance, spin, false)
 // (the bet taken off, the win held back) and WIN the placeholder while the events play → on the end (or Skip) the
 // real balance, WIN and the result line, the jingle on a win, then seen(id). A spin the backend has not marked seen
 // (a reload mid-round) is replayed on load with the banner "Replaying your last round" and marked seen after.
@@ -37,18 +37,21 @@
 // Strike (Spin reads "Strike ⚔" with its seconds; Auto and Buy are off; Space, Enter and a tap on the canvas strike
 // too; 8 s, then it goes on). The holds are real time whatever the speed, and count only while the page is visible.
 // They pace the round; they never change it.
+// The cabinet's lever (src/scene.js) follows Spin's rules (game.js spinControls): it starts a spin exactly when Spin
+// would, through the same handler (the spin lock included), and never strikes: a tap on it while a Strike is pending
+// does nothing. Its knob is green while it can be pulled; each round's reels beat swings it.
 import { createBattle } from './battle.js';
 import { coins } from './format.js';
 import { openHistory } from './history.js';
 import { createHubLink } from './hub.js';
-import { featureForce, soldierRange } from './game.js';
+import { featureForce, soldierRange, spinControls } from './game.js';
 import { createLocalBackend, forcedDraw, localRules, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
 import { BIG_BOOST, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
 import { createPlayer } from './player.js';
 import { createRounds, errorLine } from './rounds.js';
 import { cryptoInt } from './random.js';
-import { createScene } from './scene.js';
+import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
 import { S } from './strings.js';
@@ -161,6 +164,7 @@ function showcase(state) {
   const scene = createScene(document.getElementById('scene'));
   render({ balance: 100_000_000, local: true, bet: 100, win: coins(Math.trunc(state.total / 100)), speedText: S.speeds[0] });
   scene.resize();
+  scene.setLever(true);
   scene.render(state);
   new ResizeObserver(() => { scene.resize(); scene.render(state); }).observe(document.getElementById('scene'));
 }
@@ -237,18 +241,24 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   });
   const { st, spinAllowed } = game;
 
+  /**
+   * Spin, Auto and the lever: which can be pressed now. While a Strike is pending the Spin button (Strike) is enabled;
+   * Auto, Buy and the lever stay off.
+   */
+  const controls = () => spinControls({ auto: st.auto, loadFailed: st.loadFailed, busy: st.busy, allowed: spinAllowed(), strike: battle.view.phase === 'strike' });
+
   function draw() {
     const all = game.steps();
     const bv = battle.view;
     battleDrawn = `${bv.phase} ${bv.mode} ${Math.ceil(bv.leftMs / 1000)}`;
-    const strike = bv.phase === 'strike'; // a Strike is pending: the Spin button (Strike) is enabled; Auto and Buy stay off
-    const spinOk = !st.auto && (st.loadFailed ? !st.busy : spinAllowed());
+    const can = controls();
+    const spinOk = can.ready;
     // off while a round plays or settles, and while an unanswered spin waits to be sent again with its bet
     const betOk = game.canChangeBet();
     render({
       balance: st.shown, local, bet: st.bet, win: st.win,
-      canSpin: spinOk || strike,
-      canAuto: spinOk && !st.loadFailed,
+      canSpin: can.spin,
+      canAuto: can.auto,
       betDown: betOk && st.bet > all[0],
       betUp: betOk && st.bet < all[all.length - 1],
       auto: st.auto,
@@ -266,6 +276,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       battle: bv,
     });
     placeBattle(scene.layout());
+    // The lever looks ready exactly when a pull would spin; nothing else redraws an idle scene.
+    if (scene.setLever(can.lever) && !player.playing) scene.render(...frame);
   }
 
   if (local) {
@@ -332,21 +344,36 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     });
   }
 
+  /** Spin pressed (the button, or the lever): a Strike while one is pending, else a spin unless the lock holds. */
+  function pressSpin() {
+    if (striking()) return void game.strike();
+    if (spinLocked()) return;
+    sfx.click();
+    void game.spin();
+  }
+  /** The cabinet's lever: Spin's rules and handler, only when Spin could start a spin (never a Strike). */
+  const pullLever = () => { if (controls().lever) pressSpin(); };
+  /** A point (a pointer event) over the lever, from the scene's layout. */
+  const onLever = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return leverHit(scene.layout(), e.clientX - r.left, e.clientY - r.top);
+  };
+  canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = onLever(e) && controls().lever ? 'pointer' : ''; });
+
   createUI({
     tap: () => sfx.unlock(),
     betDown: () => game.stepTo(-1),
     betUp: () => game.stepTo(1),
-    spin() {
-      if (striking()) return void game.strike();
-      if (spinLocked()) return;
-      sfx.click();
-      void game.spin();
-    },
+    spin: pressSpin,
     battle(mode) {
       sfx.click();
       game.chooseBattle(mode);
     },
-    sceneTap: () => { if (striking()) game.strike(); },
+    // A tap on the lever pulls it (and does nothing else, even while a Strike is pending); anywhere else it strikes.
+    sceneTap(e) {
+      if (onLever(e)) return pullLever();
+      if (striking()) game.strike();
+    },
     auto() {
       if (st.auto) return game.stopAuto('user');
       if (!st.loadFailed && spinAllowed()) toggleAutoMenu();
@@ -442,6 +469,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     get busy() { return st.busy; },
     get line() { return lineText(); },
     get layout() { return scene.layout(); },
+    /** Whether the cabinet's lever can be pulled now (its knob green). */
+    get lever() { return controls().lever; },
     skip: () => game.skip(),
     setSpeed: (s) => game.setSpeed(s),
     reload: () => game.load(),
