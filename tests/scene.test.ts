@@ -4,15 +4,13 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { ASSETS } from '../src/assets.js'
-// @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
 import { TRAIL, apply, beatMs, initialState } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
-import { SPRITES, drawSprite } from '../src/sprites.js'
+import { drawSprite } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
@@ -518,7 +516,7 @@ describe('the cabinet and the battle window', () => {
     }
   })
 
-  it('390x844: the Total banner sits in the sky, clear of the fighters\' heads (their labels are below their feet)', () => {
+  it('390x844: the Total banner sits in the sky, clear of the fighters\' labels over their heads', () => {
     const calls: Call[] = []
     const sc = createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
     const st = { ...initialState(), soldier: { id: 1, type: 0, level: 1, hp: 180, atk: 60, hpMult: 100, atkMult: 100 },
@@ -528,14 +526,16 @@ describe('the cabinet and the battle window', () => {
     const { cy, h } = bannerBand(L, 1.8)
     const banner = textAt(calls, S.totalBanner('0.46×'))
     expect(banner?.y).toBe(cy + 1)
-    const standTop = L.py + 2 * L.s - 24 * L.s // a fighter's 24 px box on its platform
-    const spriteTop = (name: string) => Math.floor(SPRITES[name].rows.findIndex((r: string) => /[^.]/.test(r)) / (SPRITES[name].res ?? 1))
-    for (const [str, name] of [['530', ASSETS.monsters[1]], ['180', ASSETS.soldiers[0]]] as const) {
+    // the labels' top row is the type line (its text centred in its line)
+    const typeH = Math.round(Math.round(L.font * 0.8) * 1.35)
+    for (const str of [S.monsterLine(2, undefined, 101), S.soldierLine(0, 60)]) {
       const label = textAt(calls, str)
       expect(label, str).toBeTruthy()
-      expect(label!.y, str).toBeGreaterThan(L.py) // under the platform
-      expect(cy + h / 2, str).toBeLessThanOrEqual(standTop + spriteTop(name) * L.s - 4)
+      const labelTop = label!.y - 1 - typeH / 2
+      expect(cy + h / 2, str).toBeLessThanOrEqual(labelTop - 4)
     }
+    expect(textAt(calls, '530')).toBeTruthy()
+    expect(textAt(calls, '180')).toBeTruthy()
   })
 
   it('at dpr 2 and 3, and on a desktop, the reel scale is never below what the reels had before the cabinet', () => {
@@ -603,34 +603,42 @@ describe('health bars and labels', () => {
     expect(S.monsterLine(2, 1.5, 10_100)).toBe('Rotting Corpse · 1.01×')
   })
 
-  it('labelsBelow: below the feet at 390x844, over the head at 320x568 and 844x390, at dpr 1, 2 and 3', () => {
+  it('L.sp is device px per spec px (the spec\'s battlefield is 800 px wide)', () => {
     for (const dpr of [1, 2, 3]) {
-      for (const [w, h, below] of [[390, 673, true], [320, 397, false], [844, 293, false]] as const) {
+      for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
         const lay = computeLayout(w * dpr, h * dpr, dpr, 40)
-        expect(lay.labelsBelow, `${w}x${h}@${dpr}`).toBe(below)
         expect(lay.sp, `${w}x${h}@${dpr}`).toBe(lay.laneW / 800)
       }
     }
   })
 
-  it('labels: the bar, the HP number and the type line, below the feet at 390x844, over the head at 320x568', () => {
+  it('labels: the type line, the HP number and the bar over the head, in the room the layout keeps, at every size', () => {
     const st = { ...initialState(), soldier: { id: 1, type: 0, level: 1, hp: 180, atk: 60, maxHp: 180 },
       monster: { tier: 2, config: 5, hp: 530, maxHp: 530, pay: 10_100 } }
-    for (const [w, h, below] of [[390, 673, true], [320, 397, false]] as const) {
+    for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
       const calls: Call[] = []
       createScene(fakeCanvas(w, h, calls), { reducedMotion: false, lineRoom: 40 }).render(st)
       const lay = computeLayout(w, h, 1, 40)
-      expect(lay.labelsBelow).toBe(below)
       const at = (str: string) => textAt(calls, str)
-      for (const str of ['Infantry · ATK 60', 'Rotting Corpse-1 · 1.01×', '180', '530']) expect(at(str), str).toBeTruthy()
-      expect(at('180')!.y > lay.py, `${w}`).toBe(below)
-      expect(at('530')!.y > lay.py, `${w}`).toBe(below)
-      // below: the bar, then the number, then the type line; above, mirrored
-      const order = [at('Infantry · ATK 60')!.y, at('180')!.y]
-      expect(order[0] > order[1], `${w}`).toBe(below)
-      // the bars are full, and no level pips are drawn (they were squares, gold for each level and dark for the rest)
-      expect(bars(calls, '#4CFF7A', lay)).toEqual([Math.round(120 * lay.sp)])
-      expect(bars(calls, '#C07BFF', lay)).toEqual([Math.round(120 * lay.sp)])
+      for (const str of ['Infantry · ATK 60', 'Rotting Corpse-1 · 1.01×', '180', '530']) expect(at(str), `${w}: ${str}`).toBeTruthy()
+      const standTop = lay.py + 2 * lay.s - 24 * lay.s // a fighter's 24 px box on its platform
+      const typeH = Math.round(Math.round(lay.font * 0.8) * 1.35)
+      for (const [type, hp] of [['Infantry · ATK 60', '180'], ['Rotting Corpse-1 · 1.01×', '530']]) {
+        // the type line on top, then the number, then the bar, all over the head
+        expect(at(type)!.y, `${w}: ${type}`).toBeLessThan(at(hp)!.y)
+        expect(at(hp)!.y, `${w}: ${hp}`).toBeLessThan(standTop + 24 * lay.s)
+        // the block's top is inside the room the layout keeps for labels (under the stats bar)
+        const labelTop = at(type)!.y - 1 - typeH / 2
+        expect(labelTop, `${w}: ${type}`).toBeGreaterThanOrEqual(standTop - lay.labelsH)
+        expect(labelTop, `${w}: ${type}`).toBeGreaterThanOrEqual(lay.laneTop + lay.hudH)
+      }
+      const fills = [...barRects(calls, '#4CFF7A', lay), ...barRects(calls, '#C07BFF', lay)]
+      expect(fills.map((r) => r[2]), `${w}`).toEqual([Math.round(120 * lay.sp), Math.round(120 * lay.sp)])
+      for (const [, y] of fills) {
+        expect(y, `${w}`).toBeGreaterThan(at('180')!.y)
+        expect(y, `${w}`).toBeLessThan(standTop + 24 * lay.s)
+      }
+      // no level pips are drawn (they were squares, gold for each level and dark for the rest)
       const pip = Math.max(4, Math.round(lay.font * 0.5))
       for (const c of ['#ffd04a', '#3a3444']) expect(rectsIn(calls, c).filter(([, , pw, ph]) => pw === pip && ph === pip), c).toEqual([])
     }
@@ -771,13 +779,13 @@ describe('health bars and labels', () => {
     })
   })
 
-  it('the queue\'s "+n": over the last shown queued soldier\'s head with labels below; under the platforms with labels above', () => {
+  it('the queue\'s "+n" stays under the platforms, clear of the labels over the heads', () => {
     const st = { ...fighting(), queue: [2, 3, 4, 5].map((id) => sol({ id })) }
     for (const [w, h] of [[390, 673], [320, 397]] as const) {
       const lay = computeLayout(w, h, 1, 40)
       const plus = textAt(callsAt(st, null, 0, {}, w, h), '+2')
       expect(plus, `${w}`).toBeTruthy()
-      expect(plus!.y < lay.py, `${w}`).toBe(lay.labelsBelow)
+      expect(plus!.y, `${w}`).toBeGreaterThan(lay.py)
     }
   })
 
