@@ -1,0 +1,561 @@
+{
+  "boss-1": {
+    "w": 123,
+    "h": 94,
+    "cols": [
+      0,
+      122
+    ],
+    "top": 0,
+    "feet": 93,
+    "facing": "front",
+    "block": 9.915,
+    "src": "Undead_Legion_Armored_Giant_Bosses_Transparent/Armored_Giant_Bosses_Transparent/Armored_Giant_Boss_1_Transparent.png"
+  },
+  "boss-2": {
+    "w": 127,
+    "h": 96,
+    "cols": [
+      0,
+      126
+    ],
+    "top": 0,
+    "feet": 95,
+    "facing": "front",
+    "block": 9.75,
+    "src": "Undead_Legion_Armored_Giant_Bosses_Transparent/Armored_Giant_Bosses_Transparent/Armored_Giant_Boss_2_Transparent.png"
+  },
+  "boss-3": {
+    "w": 123,
+    "h": 94,
+    "cols": [
+      0,
+      122
+    ],
+    "top": 0,
+    "feet": 93,
+    "facing": "front",
+    "block": 10.053,
+    "src": "Undead_Legion_Armored_Giant_Bosses_Transparent/Armored_Giant_Bosses_Transparent/Armored_Giant_Boss_3_Transparent.png"
+  },
+  "chest-feature": {
+    "w": 73,
+    "h": 60,
+    "cols": [
+      0,
+      72
+    ],
+    "top": 0,
+    "feet": 59,
+    "facing": "front",
+    "block": 15,
+    "src": "Chest_Symbols_Pixel_Set/Chest_Symbols_Pixel_Set/Legendary_Purple_Chest.png"
+  },
+  "chest-gold": {
+    "w": 61,
+    "h": 52,
+    "cols": [
+      0,
+      60
+    ],
+    "top": 0,
+    "feet": 51,
+    "facing": "front",
+    "block": 17,
+    "src": "Chest_Symbols_Pixel_Set/Chest_Symbols_Pixel_Set/Golden_Chest.png"
+  },
+  "chest-heal": {
+    "w": 59,
+    "h": 46,
+    "cols": [
+      0,
+      58
+    ],
+    "top": 0,
+    "feet": 45,
+    "facing": "front",
+    "block": 13,
+    "src": "Chest_Symbols_Pixel_Set/Chest_Symbols_Pixel_Set/Green_Chest.png"
+  },
+  "monster-1-4": {
+    "w": 58,
+    "h": 41,
+    "cols": [
+      0,
+      57
+    ],
+    "top": 0,
+    "feet": 40,
+    "facing": "front",
+    "block": 6.073,
+    "src": "Undead_Legion_Monsters_Lv1-8/Slime/Slime_Lv04.png"
+  },
+  "monster-1-5": {
+    "w": 65,
+    "h": 44,
+    "cols": [
+      0,
+      64
+    ],
+    "top": 0,
+    "feet": 43,
+    "facing": "front",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Slime/Slime_Lv05.png"
+  },
+  "monster-1-6": {
+    "w": 75,
+    "h": 48,
+    "cols": [
+      0,
+      74
+    ],
+    "top": 0,
+    "feet": 47,
+    "facing": "front",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Slime/Slime_Lv06.png"
+  },
+  "monster-1-7": {
+    "w": 91,
+    "h": 52,
+    "cols": [
+      0,
+      90
+    ],
+    "top": 0,
+    "feet": 51,
+    "facing": "front",
+    "block": 6.058,
+    "src": "Undead_Legion_Monsters_Lv1-8/Slime/Slime_Lv07.png"
+  },
+  "monster-1-8": {
+    "w": 82,
+    "h": 64,
+    "cols": [
+      0,
+      81
+    ],
+    "top": 0,
+    "feet": 63,
+    "facing": "front",
+    "block": 9,
+    "src": "Undead_Legion_Monsters_Lv1-8/Slime/Slime_Lv08.png"
+  },
+  "monster-2-4": {
+    "w": 56,
+    "h": 43,
+    "cols": [
+      0,
+      55
+    ],
+    "top": 0,
+    "feet": 42,
+    "facing": "left",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Skeleton/Skeleton_Lv04.png"
+  },
+  "monster-2-5": {
+    "w": 72,
+    "h": 45,
+    "cols": [
+      0,
+      71
+    ],
+    "top": 0,
+    "feet": 44,
+    "facing": "left",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Skeleton/Skeleton_Lv05.png"
+  },
+  "monster-2-6": {
+    "w": 82,
+    "h": 48,
+    "cols": [
+      0,
+      81
+    ],
+    "top": 0,
+    "feet": 47,
+    "facing": "left",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Skeleton/Skeleton_Lv06.png"
+  },
+  "monster-2-7": {
+    "w": 96,
+    "h": 53,
+    "cols": [
+      0,
+      95
+    ],
+    "top": 0,
+    "feet": 52,
+    "facing": "left",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Skeleton/Skeleton_Lv07.png"
+  },
+  "monster-2-8": {
+    "w": 89,
+    "h": 64,
+    "cols": [
+      0,
+      88
+    ],
+    "top": 0,
+    "feet": 63,
+    "facing": "left",
+    "block": 8.953,
+    "src": "Undead_Legion_Monsters_Lv1-8/Skeleton/Skeleton_Lv08.png"
+  },
+  "monster-3-4": {
+    "w": 53,
+    "h": 43,
+    "cols": [
+      0,
+      52
+    ],
+    "top": 0,
+    "feet": 42,
+    "facing": "front",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Zombie/Zombie_Lv04.png"
+  },
+  "monster-3-5": {
+    "w": 72,
+    "h": 45,
+    "cols": [
+      0,
+      71
+    ],
+    "top": 0,
+    "feet": 44,
+    "facing": "front",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Zombie/Zombie_Lv05.png"
+  },
+  "monster-3-6": {
+    "w": 75,
+    "h": 48,
+    "cols": [
+      0,
+      74
+    ],
+    "top": 0,
+    "feet": 47,
+    "facing": "front",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Zombie/Zombie_Lv06.png"
+  },
+  "monster-3-7": {
+    "w": 91,
+    "h": 53,
+    "cols": [
+      0,
+      90
+    ],
+    "top": 0,
+    "feet": 52,
+    "facing": "front",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Zombie/Zombie_Lv07.png"
+  },
+  "monster-3-8": {
+    "w": 80,
+    "h": 63,
+    "cols": [
+      0,
+      79
+    ],
+    "top": 0,
+    "feet": 62,
+    "facing": "front",
+    "block": 9.048,
+    "src": "Undead_Legion_Monsters_Lv1-8/Zombie/Zombie_Lv08.png"
+  },
+  "monster-4-4": {
+    "w": 67,
+    "h": 43,
+    "cols": [
+      0,
+      66
+    ],
+    "top": 0,
+    "feet": 42,
+    "facing": "front",
+    "block": 6.07,
+    "src": "Undead_Legion_Monsters_Lv1-8/Demon/Demon_Lv04.png"
+  },
+  "monster-4-5": {
+    "w": 84,
+    "h": 45,
+    "cols": [
+      0,
+      83
+    ],
+    "top": 0,
+    "feet": 44,
+    "facing": "front",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Demon/Demon_Lv05.png"
+  },
+  "monster-4-6": {
+    "w": 90,
+    "h": 48,
+    "cols": [
+      0,
+      89
+    ],
+    "top": 0,
+    "feet": 47,
+    "facing": "front",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Demon/Demon_Lv06.png"
+  },
+  "monster-4-7": {
+    "w": 111,
+    "h": 52,
+    "cols": [
+      0,
+      110
+    ],
+    "top": 0,
+    "feet": 51,
+    "facing": "front",
+    "block": 6.058,
+    "src": "Undead_Legion_Monsters_Lv1-8/Demon/Demon_Lv07.png"
+  },
+  "monster-4-8": {
+    "w": 79,
+    "h": 63,
+    "cols": [
+      0,
+      78
+    ],
+    "top": 0,
+    "feet": 62,
+    "facing": "front",
+    "block": 9,
+    "src": "Undead_Legion_Monsters_Lv1-8/Demon/Demon_Lv08.png"
+  },
+  "monster-5-4": {
+    "w": 61,
+    "h": 43,
+    "cols": [
+      0,
+      60
+    ],
+    "top": 0,
+    "feet": 42,
+    "facing": "left",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Death_Knight/Death_Knight_Lv04.png"
+  },
+  "monster-5-5": {
+    "w": 75,
+    "h": 45,
+    "cols": [
+      0,
+      74
+    ],
+    "top": 0,
+    "feet": 44,
+    "facing": "left",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Death_Knight/Death_Knight_Lv05.png"
+  },
+  "monster-5-6": {
+    "w": 83,
+    "h": 48,
+    "cols": [
+      0,
+      82
+    ],
+    "top": 0,
+    "feet": 47,
+    "facing": "left",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Death_Knight/Death_Knight_Lv06.png"
+  },
+  "monster-5-7": {
+    "w": 103,
+    "h": 53,
+    "cols": [
+      0,
+      102
+    ],
+    "top": 0,
+    "feet": 52,
+    "facing": "left",
+    "block": 6,
+    "src": "Undead_Legion_Monsters_Lv1-8/Death_Knight/Death_Knight_Lv07.png"
+  },
+  "monster-5-8": {
+    "w": 88,
+    "h": 64,
+    "cols": [
+      0,
+      87
+    ],
+    "top": 0,
+    "feet": 63,
+    "facing": "left",
+    "block": 8.953,
+    "src": "Undead_Legion_Monsters_Lv1-8/Death_Knight/Death_Knight_Lv08.png"
+  },
+  "soldier-heavyArmour-1": {
+    "w": 30,
+    "h": 47,
+    "cols": [
+      0,
+      29
+    ],
+    "top": 0,
+    "feet": 46,
+    "facing": "right",
+    "block": 19,
+    "src": "Soldiers_Pixel_9_HD/Heavy_Armour_Level_1.png"
+  },
+  "soldier-heavyArmour-2": {
+    "w": 37,
+    "h": 47,
+    "cols": [
+      0,
+      36
+    ],
+    "top": 0,
+    "feet": 46,
+    "facing": "right",
+    "block": 20,
+    "src": "Soldiers_Pixel_9_HD/Heavy_Armour_Level_2.png"
+  },
+  "soldier-heavyArmour-3": {
+    "w": 44,
+    "h": 47,
+    "cols": [
+      0,
+      43
+    ],
+    "top": 0,
+    "feet": 46,
+    "facing": "right",
+    "block": 20,
+    "src": "Soldiers_Pixel_9_HD/Heavy_Armour_Level_3.png"
+  },
+  "soldier-infantry-1": {
+    "w": 31,
+    "h": 43,
+    "cols": [
+      0,
+      30
+    ],
+    "top": 0,
+    "feet": 42,
+    "facing": "right",
+    "block": 20,
+    "src": "Soldiers_Pixel_9_HD/Infantry_Level_1.png"
+  },
+  "soldier-infantry-2": {
+    "w": 34,
+    "h": 44,
+    "cols": [
+      0,
+      33
+    ],
+    "top": 0,
+    "feet": 43,
+    "facing": "right",
+    "block": 20,
+    "src": "Soldiers_Pixel_9_HD/Infantry_Level_2.png"
+  },
+  "soldier-infantry-3": {
+    "w": 41,
+    "h": 45,
+    "cols": [
+      0,
+      40
+    ],
+    "top": 0,
+    "feet": 44,
+    "facing": "right",
+    "block": 20,
+    "src": "Soldiers_Pixel_9_HD/Infantry_Level_3.png"
+  },
+  "soldier-knight-1": {
+    "w": 46,
+    "h": 45,
+    "cols": [
+      0,
+      45
+    ],
+    "top": 0,
+    "feet": 44,
+    "facing": "right",
+    "block": 19,
+    "src": "Soldiers_Pixel_9_HD/Knight_Level_1.png"
+  },
+  "soldier-knight-2": {
+    "w": 44,
+    "h": 48,
+    "cols": [
+      0,
+      43
+    ],
+    "top": 0,
+    "feet": 47,
+    "facing": "right",
+    "block": 19,
+    "src": "Soldiers_Pixel_9_HD/Knight_Level_2.png"
+  },
+  "soldier-knight-3": {
+    "w": 48,
+    "h": 52,
+    "cols": [
+      0,
+      47
+    ],
+    "top": 0,
+    "feet": 51,
+    "facing": "right",
+    "block": 19,
+    "src": "Soldiers_Pixel_9_HD/Knight_Level_3.png"
+  },
+  "sym-heavyArmour": {
+    "w": 24,
+    "h": 27,
+    "cols": [
+      0,
+      23
+    ],
+    "top": 0,
+    "feet": 26,
+    "facing": "front",
+    "block": 31,
+    "src": "Slot_Symbols_Pixel_Set/Slot_Symbols_Pixel_Set/Heavy_Shield.png"
+  },
+  "sym-infantry": {
+    "w": 30,
+    "h": 30,
+    "cols": [
+      0,
+      29
+    ],
+    "top": 0,
+    "feet": 29,
+    "facing": "front",
+    "block": 25,
+    "src": "Slot_Symbols_Pixel_Set/Slot_Symbols_Pixel_Set/Soldier_Sword.png"
+  },
+  "sym-knight": {
+    "w": 67,
+    "h": 78,
+    "cols": [
+      0,
+      66
+    ],
+    "top": 0,
+    "feet": 77,
+    "facing": "front",
+    "block": 13,
+    "src": "Slot_Symbols_Pixel_Set/Slot_Symbols_Pixel_Set/Knight_Horse_Head.png"
+  }
+}
