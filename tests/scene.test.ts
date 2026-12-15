@@ -952,6 +952,29 @@ describe('hit feel', () => {
     expect(writes(callsAt(mon, hit, 200), 'fillStyle')).not.toContain('#E8E2CF')
   })
 
+  it('a number that ends with its beat fades out by the beat\'s end; a killing blow\'s goes on (the kill beat continues it)', () => {
+    const alphaOf = (calls: Call[], str: string) => {
+      let a = 1
+      const stack: number[] = []
+      for (const [k, x] of calls) {
+        if (k === 'save') stack.push(a)
+        else if (k === 'restore') a = stack.pop() ?? 1
+        else if (k === '=globalAlpha') a = Number(x[0])
+        else if (k === 'fillText' && x[0] === str) return a
+      }
+      return 0
+    }
+    for (const [state, b, str] of [[mon, hit, '−40'], [mon, counter, '−20'], [mon, counter, S.counterNote],
+      [lord, { e: 'bossHit', dmg: 1_200, crit: false, bossHp: 23_629 }, '−1,200'], [lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, '−600']] as const) {
+      const end = beatMs(b)
+      expect(alphaOf(callsAt(state, b, end - 60), str), `${str} fading`).toBeLessThan(1)
+      expect(alphaOf(callsAt(state, b, end - 1), str), `${str} at the end`).toBeLessThan(0.05)
+    }
+    // the killing blow's number is still up at its beat's end (Task 5 carries it on)
+    const kill = { e: 'hit', dmg: 50, crit: false, monsterHp: 0 }
+    expect(alphaOf(callsAt(mon, kill, beatMs(kill) - 1), '−50')).toBe(1)
+  })
+
   it('a Strike-held bossHit (t = 0) draws nothing of the hit: no slash, shards, star, glow, number or shake', () => {
     const calls: Call[] = []
     createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
@@ -1008,12 +1031,17 @@ describe('hit feel', () => {
     }
     const apart = (a: any, b: any) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0
     const st = { ...mon, soldier: sol({ hp: 180, maxHp: 180 }), monster: { ...mon.monster, hp: 65, maxHp: 130 } }
+    const strong = { ...lord, soldier: sol({ type: 1, hp: 700, atk: 12_960, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
     const shots: [object, object, number, string[], string[]][] = [
       [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry · ATK 50', '180', 'Skeleton Soldier-1 · 1.00×', '0']],
       [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry · ATK 50', '180', 'Skeleton Soldier-1 · 1.00×', '25']],
       [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65', S.counterNote], ['Infantry · ATK 50', '115', 'Skeleton Soldier-1 · 1.00×', '65']],
       [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600', S.bossCounterNote], ['Heavy Armour', '100', 'Undead Lord', '24,829 / 26,090']],
       [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour', '700', 'Undead Lord', '24,469 / 26,090']],
+      // long numbers on the Lord (too wide beside its labels: on its robe under them), mid-pop and after
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 280, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700', 'Undead Lord', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700', 'Undead Lord', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour', '700', 'Undead Lord', '1,261 / 26,090']],
     ]
     for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
       for (const [state, beat, ms, words, labels] of shots) {

@@ -810,10 +810,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     faded(1 - span(age, life * 0.75, life), () => {
       for (const r of rows) {
         const px = age < 120 ? Math.round(r.size * (1 + ((r.pop ?? 1) - 1) * Math.sin((Math.PI * age) / 120))) : r.size;
+        // Between `left` and `right` where it fits there, else anywhere in the lane (the lane wins: never clipped).
         const half = textWidth(r.str, px, r.weight) / 2;
-        const lo = Math.max(L.laneX + L.pad, left ?? -Infinity) + half;
-        const hi = Math.max(lo, Math.min(L.laneX + L.laneW - L.pad, right ?? Infinity) - half);
-        text(r.str, clamp(x, lo, hi), top + r.h / 2, { size: px, color: r.color ?? '#ffffff', align: 'center', weight: r.weight });
+        const laneLo = L.laneX + L.pad + half;
+        const laneHi = Math.max(laneLo, L.laneX + L.laneW - L.pad - half);
+        const lo = Math.max(laneLo, (left ?? -Infinity) + half);
+        const hi = Math.min(laneHi, (right ?? Infinity) - half);
+        text(r.str, lo <= hi ? clamp(x, lo, hi) : clamp(x, laneLo, laneHi), top + r.h / 2, { size: px, color: r.color ?? '#ffffff', align: 'center', weight: r.weight });
         top += r.h + gap;
       }
     });
@@ -1798,15 +1801,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // else (a short window) at body height in the room [lo, hi] the attacker has left, their top kept at `ceil` (the
     // heads, and the Lord's labels: they never rise into any labels).
     const heads = Math.max(first.y + top(soldierName(sol)) * s, mon ? last.y + top(monsterName(mon, st.world)) * s : 0);
-    const numbers = (lines, over, age, { lo, hi, ceil = heads, right = null }) => {
+    const numbers = (lines, over, age, { lo, hi, ceil = heads, right = null, life }) => {
       const { h, last: lastH } = stackOf(lines);
-      if (over.y + lastH / 2 - h >= L.laneTop + L.hudH + lineGap()) floatLines(lines, over.x, over.y, age, { right });
-      else floatLines(lines, (lo + hi) / 2, ceil + h - lastH / 2, age, { left: lo, right: hi, ceil });
+      if (over.y + lastH / 2 - h >= L.laneTop + L.hudH + lineGap()) floatLines(lines, over.x, over.y, age, { right, life });
+      else floatLines(lines, (lo + hi) / 2, ceil + h - lastH / 2, age, { left: lo, right: hi, ceil, life });
     };
+    // A number lives to its beat's end from contact (so it fades out with the beat), but a killing blow's 800 ms: the
+    // kill beat carries it on.
+    const lifeFrom = contact => (b && b.e === 'hit' && b.monsterHp === 0 ? 800 : (b ? beatMs(b) : 0) - contact);
     const roomGap = midGap();
     const counterNumbers = (note, attacker, ceil) => numbers([{ str: S.damage(shownHp(b.dmg)), size: specFont(24), color: TINT.soldier },
       { str: note, size: Math.round(L.font * 0.8), color: '#a8a0b0', weight: 800 }], aboveSoldier, ms - TL.counter.contact,
-    { lo: attacker + roomGap, hi: L.laneX + L.laneW - L.pad, ceil, right: soldierRightEdge() });
+    { lo: attacker + roomGap, hi: L.laneX + L.laneW - L.pad, ceil, right: soldierRightEdge(), life: lifeFrom(TL.counter.contact) });
     const soldierBody = { x: mid(solBox), y: sol ? body(soldierName(sol), first) : first.y + 12 * s };
     switch (e) {
       case 'hit': {
@@ -1816,7 +1822,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         strike(monBox.left + kx, mid(monBox) + kx, body(monsterName(mon, st.world), last), !!b.crit);
         const dmg = { str: S.damage(shownHp(b.dmg)), size: specFont(24), color: TINT.white };
         const lines = b.crit ? [{ str: S.critKill, size: specFont(32), color: TINT.crit, pop: 1.2 }, dmg] : [dmg];
-        numbers(lines, aboveMonster, ms - TL.hit.contact, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap });
+        numbers(lines, aboveMonster, ms - TL.hit.contact, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: lifeFrom(TL.hit.contact) });
         break;
       }
       case 'bossHit': {
@@ -1830,7 +1836,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const lines = b.crit
           ? [{ str: times > 1 ? S.critTimes(times) : S.crit, size: specFont(24), color: TINT.crit }, { str: S.critDamage(dmg), size: specFont(44), color: TINT.crit, pop: 1.2 }]
           : [{ str: S.lordDamage(dmg), size: specFont(28), color: TINT.white }];
-        floatLines(lines, onLord.x, onLord.y, ms - TL.hit.contact, { left: lordLabelsAt(boss ?? {}, num(boss?.hp)).right + roomGap });
+        // Right of the Lord's labels when the widest line (at its pop) fits there; else on its robe under them.
+        const labels = lordLabelsAt(boss ?? {}, num(boss?.hp));
+        const widest = Math.max(...lines.map(l => textWidth(l.str, Math.round(l.size * (l.pop ?? 1)), 900)));
+        if (widest <= L.laneX + L.laneW - L.pad - (labels.right + roomGap)) {
+          floatLines(lines, onLord.x, onLord.y, ms - TL.hit.contact, { left: labels.right + roomGap, life: lifeFrom(TL.hit.contact) });
+        } else {
+          const { h, last: lastH } = stackOf(lines);
+          const ceil = labels.bottom + lineGap();
+          floatLines(lines, onLord.x, ceil + h - lastH / 2, ms - TL.hit.contact, { ceil, life: lifeFrom(TL.hit.contact) });
+        }
         break;
       }
       case 'counter':
