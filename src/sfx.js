@@ -191,6 +191,19 @@ export function thump(o) { t(70, 40, 0.12, o, { vol: 0.25 }); }
 export function critRing(o) { t(1800, 2600, 0.3, o, { vol: 0.1 }); t(90, 40, 0.2, o, { vol: 0.2 }); }
 /** L-23 a monster attacks: a saw 220 to 110 Hz and band-pass noise. */
 export function monsterAttack(o) { t(220, 110, 0.2, o, { type: 'sawtooth', vol: 0.1 }); nz(0.12, 600, 600, o, { vol: 0.12 }); }
+// A raspy rising call with a lower, falling tail.
+export function horseRoar(o) {
+  t(110, 260, 0.17, o, { type: 'sawtooth', vol: 0.08 });
+  nz(0.36, 1450, 320, o, { q: 1.6, vol: 0.19 });
+  t(195, 62, 0.31, { ...o, at: (o?.at ?? 0) + 0.09 }, { type: 'triangle', vol: 0.16 });
+}
+
+export function hammerCrash(o) {
+  t(105, 34, 0.24, o, { vol: 0.25 });
+  nz(0.18, 2600, 180, o, { type: 'lowpass', vol: 0.2 });
+  t(860, 670, 0.19, o, { type: 'triangle', vol: 0.08 });
+}
+
 /** L-24 the soldier is hurt: a square 300 to 150 Hz. */
 export function hurt(o) { t(300, 150, 0.15, o, { type: 'square', vol: 0.09 }); }
 /** L-25 a kill: band-pass noise and three high square dings. */

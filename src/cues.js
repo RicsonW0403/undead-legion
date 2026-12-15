@@ -1,6 +1,7 @@
 // The sound cues of a beat: pure (no AudioContext), so they can be tested. Each cue names an export of sfx.js and its
 // arguments; the new L-xx sounds take { at, pitch, ... }: `at` seconds from the beat's start at this speed, `pitch`
 // 0.9–1.1 by beat and layer (seeded, so a replay sounds the same). The times are the 1× ms of the beat's visuals.
+import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
 import { beatMs, BIG_BOOST, TL } from './playback.js';
 
@@ -46,7 +47,9 @@ export function beatCues(ev, before, { i, speed }) {
       if (ev.crit) add('critRing', TL.hit.contact);
       break;
     case 'counter': case 'bossCounter':
-      add('monsterAttack', 0);
+      if (ev.e === 'counter' && horseRoars(before?.monster)) add('horseRoar', TL.counter.windup);
+      else add('monsterAttack', 0);
+      if (ev.e === 'bossCounter') add('hammerCrash', TL.counter.contact);
       add('hurt', TL.counter.contact);
       break;
     case 'kill': {

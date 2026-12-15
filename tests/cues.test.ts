@@ -15,6 +15,18 @@ const at = (cs: any[], name: string) => cs.find((c) => c.sfx === name)?.args[0].
 const names = (cs: any[]) => cs.map((c) => c.sfx)
 
 describe('beat cues', () => {
+  it('only Death Knight levels 5–7 roar, and giants crash at contact', () => {
+    const counter = (tier: number, config: number) =>
+      beatCues({ e: 'counter' }, { monster: { tier, config } }, { i: 1, speed: 1 })
+    for (const config of [1, 2, 3, 6, 7, 8]) {
+      expect(at(counter(5, config), 'horseRoar')).toBe(0.15)
+      expect(names(counter(5, config))).not.toContain('monsterAttack')
+    }
+    for (const cues of [counter(5, 0), counter(5, 4), counter(4, 2)]) {
+      expect(names(cues)).toEqual(['monsterAttack', 'hurt'])
+    }
+    expect(at(beatCues({ e: 'bossCounter' }, st, { i: 1, speed: 2 }), 'hammerCrash')).toBe(0.135)
+  })
   it('a hit: swing at contact, impact and thump 30 ms later, a ring on a crit; scaled by speed', () => {
     const hit = beatCues({ e: 'hit', dmg: 9, crit: false, monsterHp: 5 }, st, { i: 7, speed: 1 })
     expect([at(hit, 'swing'), at(hit, 'impact'), at(hit, 'thump')]).toEqual([0.22, 0.25, 0.25])

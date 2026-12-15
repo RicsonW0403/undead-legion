@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Undead Legion · Animation preview</title>
+<style>
+body{margin:0 auto;max-width:1240px;padding:20px;background:#161421;color:#f5ebda;font:16px system-ui}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:sticky;top:0;background:#161421;padding:12px 0}
+h1{font-size:20px;margin:0 auto 0 0}
+button{font:inherit;background:#332d48;color:inherit;border:0;border-radius:6px;padding:8px 14px;cursor:pointer}
+[aria-pressed=true]{color:#211723;background:#ffca78}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px}
+figure{margin:0;text-align:center;background:#292539;border-radius:8px;padding:0 0 14px}
+canvas{width:100%;image-rendering:pixelated}
+</style>
+<header><h1>Undead Legion · 52 fighters</h1><button aria-pressed="true">Idle</button><button aria-pressed="false">Attack</button><button>Pause</button><button>Next frame</button></header>
+<main></main>
+<script>
+const actors=[], buttons=document.querySelectorAll('button');
+let attack=false, paused=matchMedia('(prefers-reduced-motion: reduce)').matches, tick=0;
+buttons[0].onclick=buttons[1].onclick=e=>{
+  attack=e.target===buttons[1];
+  buttons[0].ariaPressed=String(!attack);
+  buttons[1].ariaPressed=String(attack);
+  tick=0;
+  paint();
+};
+buttons[2].onclick=()=>{paused=!paused;buttons[2].textContent=paused?'Play':'Pause'};
+if(paused) buttons[2].textContent='Play';
+buttons[3].onclick=()=>{
+  paused=true;
+  buttons[2].textContent="Play";
+  tick=attack ? [1,2,3,5,5,6,0,0,0][tick%9] : (tick+1)%6;
+  paint();
+};
+function add(id,label,count){
+  for(let i=1;i<=count;i++){
+    const figure=document.createElement('figure');
+    figure.innerHTML='<canvas width="320" height="180"></canvas><figcaption>'+label+' · '+i+'</figcaption>';
+    document.querySelector('main').append(figure);
+    const g=figure.firstChild.getContext('2d'), img=new Image();
+    g.imageSmoothingEnabled=false;
+    img.onload=()=>{actors.push({img,g});paint()};
+    img.src=id+'-'+i+'.png';
+  }
+}
+['infantry','heavyArmour','knight'].forEach((id,i)=>add('soldier-'+id,['Infantry','Heavy Armour','Knight'][i],3));
+['Slime','Skeleton','Zombie','Demon','Death Knight'].forEach((name,i)=>add('monster-'+(i+1),name,8));
+add('boss','Armored Giant',3);
+function paint(){
+  for(const {img,g} of actors){
+    const w=img.width/6,h=img.height/2,k=Math.min(222/h,336/w);
+    const cell=attack?[0,1,2,3,3,4,5,0,0][tick%9]:tick%6;
+    g.clearRect(0,0,320,180);
+    g.drawImage(img,w*cell,attack && tick%9<7?h:0,w,h,160-w*k/2,90-h*k/2,w*k,h*k);
+  }
+}
+setInterval(()=>{if(!paused){tick++;paint()}},150);
+</script>

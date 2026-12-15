@@ -403,6 +403,7 @@ function canvasFor(name, tint = null) {
 // from import time (so sizes and boxes work before any image loads); `loadArt` attaches the pictures. One that has not
 // loaded, or failed to, draws nothing.
 let registry = MANIFEST;
+const motion = new Map();
 const images = new Map();      // name -> a loaded image
 const silhouettes = new Map(); // `${name}:${tint}` -> the picture's alpha silhouette in that tint
 const imageInfo = new Map();   // name -> its frozen spriteInfo, until loadArt swaps the manifest
@@ -418,10 +419,16 @@ const hasImage = name => typeof name === 'string' && Object.hasOwn(registry, nam
 export function loadArt({ image = () => new Image(), manifest = MANIFEST } = {}) {
   registry = manifest;
   images.clear();
+  motion.clear();
   silhouettes.clear();
   imageInfo.clear();
   const loaded = [], failed = [];
   return Promise.all(Object.keys(manifest).map(name => new Promise(resolve => {
+    if (manifest === MANIFEST && typeof Image !== 'undefined' && /^(soldier|monster|boss)-/.test(name)) {
+      const sheet = new Image();
+      sheet.src = new URL(`./art/motion/${name}.png`, import.meta.url).href;
+      motion.set(name, sheet);
+    }
     const img = image();
     // Each picture settles once: loaded, failed, or (no answer within ART_TIMEOUT ms) failed, so boot never hangs.
     let timer = null;
@@ -480,16 +487,16 @@ export function spriteInfo(name) {
 }
 
 /** The picture in `tint` ('#rrggbb' lower case) with its alpha kept: drawn into a canvas, then filled source-in. */
-function silhouette(name, tint) {
-  const key = `${name}:${tint}`;
+function silhouette(name, tint, sheet) {
+  const key = `${name}:${tint}:${!!sheet}`;
   let c = silhouettes.get(key);
   if (!c) {
-    const { w, h } = registry[name];
+    const { w, h } = sheet ? { w: sheet.width, h: sheet.height } : registry[name];
     c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const g = c.getContext('2d');
-    g.drawImage(images.get(name), 0, 0);
+    g.drawImage(sheet || images.get(name), 0, 0);
     g.globalCompositeOperation = 'source-in';
     g.fillStyle = tint;
     g.fillRect(0, 0, w, h);
@@ -505,7 +512,7 @@ function silhouette(name, tint) {
  * `flip` mirrors it (to face left), `flash` (0..1) lays its silhouette in `tint` (white by default) over it, `alpha`
  * fades it. An unknown name, or a picture that is not loaded, draws nothing.
  */
-export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, alpha = 1, tint = '#ffffff', size = null } = {}) {
+export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, alpha = 1, tint = '#ffffff', size = null, frame = null } = {}) {
   if (!hasSprite(name)) return; // an unknown name draws nothing
   const info = spriteInfo(name);
   if (info.image && !images.has(name)) return;
@@ -521,10 +528,20 @@ export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, al
   } else {
     ctx.translate(Math.round(x), Math.round(y));
   }
-  ctx.drawImage(info.image ? images.get(name) : canvasFor(name), 0, 0, w, h);
+  const atlas = frame == null ? null : motion.get(name);
+  const sheet = atlas?.naturalWidth ? atlas : null;
+  function paint(source) {
+    if (!sheet) return ctx.drawImage(source, 0, 0, w, h);
+    const fw = sheet.width / 6, fh = sheet.height / 2;
+    const px = Math.round((fw - info.w) * w / (2 * info.w));
+    const py = Math.round((fh - info.h) * h / (2 * info.h));
+    ctx.drawImage(source, frame % 6 * fw, Math.floor(frame / 6) * fh, fw, fh,
+      -px, -py, w + 2 * px, h + 2 * py);
+  }
+  paint(sheet || (info.image ? images.get(name) : canvasFor(name)));
   if (flash > 0) {
     ctx.globalAlpha *= Math.min(1, flash);
-    ctx.drawImage(info.image ? silhouette(name, tintKey(tint)) : canvasFor(name, tintKey(tint)), 0, 0, w, h);
+    paint(info.image ? silhouette(name, tintKey(tint), sheet) : canvasFor(name, tintKey(tint)));
   }
   ctx.restore();
 }

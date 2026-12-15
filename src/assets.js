@@ -10,3 +10,9 @@ export const ASSETS = {
   chests: { heal: 'chestGreen', gold: 'chestGold', feature: 'chestPurple' },
   platform: 'platform',
 };
+
+// Monster configurations cycle through the five in-game levels, 4 through 8.
+export const stepOf = m => (Number.isInteger(m?.config) ? ((m.config % 5) + 5) % 5 : 0);
+export function horseRoars(monster) {
+  return monster?.tier === 5 && [1, 2, 3].includes(stepOf(monster));
+}

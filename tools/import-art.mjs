@@ -11,7 +11,8 @@ import { alphaMask, blockScores, blockSize, crop, cutBackdrop, downscale, keepMa
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const DROPS = join(root, '.orca/drops');
-const OUT = join(root, 'src/art');
+const sourceDir = process.env.ANIMATION_SOURCES;
+const OUT = sourceDir || join(root, 'src/art');
 
 // ---- The table: one entry per sprite. `inset` is the fraction cut off each side first; `crop` a source-px rectangle
 // [x0, y0, x1, y1) for a picture keepMain can't clean; `rows` the fallback pixel height where no grid shows.
@@ -50,6 +51,7 @@ const MONSTER_CUT = { tol: 12, shadow: { minLum: 12, maxLum: 70 }, edges: 'tlr' 
 // The Death Knight slices carry the sheet's frame down their right edge (x 861–869), which leaves specks beside the
 // figure; Lv8 also has the divider (x 54–65) and the Demon's wing past it on the left.
 const MONSTER_CROP = {
+  'monster-5-3': [0, 0, 858, 246],
   'monster-5-4': [0, 0, 858, 261], 'monster-5-5': [0, 0, 858, 270], 'monster-5-6': [0, 0, 858, 294],
   'monster-5-7': [0, 0, 858, 318], 'monster-5-8': [69, 0, 858, 615],
 };
@@ -67,11 +69,11 @@ for (const [type, file] of Object.entries(SOLDIER_FILES)) for (const L of [1, 2,
   TABLE.push({ name, src: `Soldiers_Pixel_9_HD/${file}_Level_${L}.png`, kind: 'opaque', ...SOLDIER_CUT, ...SOLDIERS[name] });
 }
 MONSTERS.forEach((F, t) => {
-  for (const lv of [4, 5, 6, 7, 8]) {
+  for (const lv of [...(sourceDir ? [1, 2, 3] : []), 4, 5, 6, 7, 8]) {
     const name = `monster-${t + 1}-${lv}`;
     TABLE.push({
       name, src: `Undead_Legion_Monsters_Lv1-8/${F}/${F}_Lv0${lv}.png`, kind: 'opaque', facing: MONSTER_FACING[F],
-      ...MONSTER_CUT, rows: MONSTER_ROWS[t + 1][lv - 4], crop: MONSTER_CROP[name],
+      ...MONSTER_CUT, rows: lv < 4 ? 27 + lv * 3 : MONSTER_ROWS[t + 1][lv - 4], crop: MONSTER_CROP[name],
     });
   }
 });
@@ -98,7 +100,7 @@ const opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : unde
 const only = opt('--only')?.split(',');
 const sheetPath = opt('--sheet') ?? join(tmpdir(), 'undead-legion-art-contact.png');
 if (only) for (const n of only) if (!TABLE.some(e => e.name === n)) throw new Error(`unknown sprite ${n}`);
-const entries = only ? TABLE.filter(e => only.includes(e.name)) : TABLE;
+const entries = sourceDir ? TABLE.filter(e => wanted(e.name)) : only ? TABLE.filter(e => only.includes(e.name)) : TABLE;
 
 // ---- The page: decode and encode through a canvas, pixels as base64.
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
@@ -230,10 +232,12 @@ const writeSheet = async (path, list, cols) => {
   writeFileSync(path, Buffer.from(await page.evaluate(([c, n]) => window.sheet(c, n), [list, cols]), 'base64'));
   console.log(path);
 };
-await writeSheet(sheetPath, cells, 5);
-const base = sheetPath.replace(/\.png$/, '');
-for (const [group, test, cols] of [
-  ['soldiers', n => n.startsWith('soldier-'), 3], ['monsters', n => n.startsWith('monster-'), 5],
-  ['giants', n => n.startsWith('boss-'), 3], ['chests-symbols', n => /^(chest|sym)-/.test(n), 3],
-]) await writeSheet(`${base}-${group}.png`, cells.filter(c => test(c.name)), cols);
+if (!sourceDir) {
+  await writeSheet(sheetPath, cells, 5);
+  const base = sheetPath.replace(/\.png$/, '');
+  for (const [group, test, cols] of [
+    ['soldiers', n => n.startsWith('soldier-'), 3], ['monsters', n => n.startsWith('monster-'), 5],
+    ['giants', n => n.startsWith('boss-'), 3], ['chests-symbols', n => /^(chest|sym)-/.test(n), 3],
+  ]) await writeSheet(`${base}-${group}.png`, cells.filter(c => test(c.name)), cols);
+}
 await browser.close();

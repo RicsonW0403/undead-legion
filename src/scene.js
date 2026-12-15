@@ -43,7 +43,7 @@
 // rightmost, and the middle ones are walking room. Each fighter's labels are a health bar (a hit leaves a white "just
 // lost" trail that drains; a heal shows its gain in pale green, then the bar fills to it), the HP number and a type
 // line, standing over the fighter's head (the bar just over it) in the room the layout keeps for them.
-import { ASSETS } from './assets.js';
+import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
 import { BIG_BOOST, TL, TRAIL, beatClock, beatMs } from './playback.js';
@@ -978,6 +978,39 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
+  function shockwave(x, y, age, seed) {
+    if (!(age >= 0 && age < 300)) return;
+    const k = age / 300;
+    ctx.save();
+    ctx.globalAlpha *= 1 - k;
+    ctx.strokeStyle = CLAWS.purple;
+    ctx.lineWidth = Math.max(1, Math.round((1 - k) * 7 * L.sp));
+    ctx.beginPath();
+    ctx.arc(x, y, (8 + 42 * easeOut(k)) * L.sp, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    if (seed != null && !reduced()) debris(seed, x, y, age, -1, CLAWS.purple);
+  }
+
+  function wingGust(x, y, age, color) {
+    if (!(age >= 0 && age < 240)) return;
+    const k = age / 240;
+    const travel = reduced() ? 0 : (12 - 36 * easeOut(k)) * L.sp;
+    ctx.save();
+    ctx.globalAlpha *= 1 - k;
+    ctx.lineCap = 'round';
+    for (const r of [30, 41]) {
+      for (const [tint, thickness] of [[color, 6], ['#fffce5', 2]]) {
+        ctx.strokeStyle = tint;
+        ctx.lineWidth = Math.max(1, thickness * L.sp);
+        ctx.beginPath();
+        ctx.arc(x + travel + 32 * L.sp, y, r * L.sp, Math.PI - .67, Math.PI + .67);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   /** B4's claws at (x, y): three parallel arcs raked down across the body in 90 ms (`age` ms from contact), fading over 200 ms. */
   function claws(x, y, age, color) {
     const RAKE = 90;
@@ -1281,8 +1314,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const queueAt = k => ({ x: Math.round(standAt(0).x - (k + 1) * L.queueStep * L.s), y: standAt(0).y });
   /** A soldier's level, 1..3 (anything else, an old state's missing one, is 1). */
   const levelOf = sol => ([1, 2, 3].includes(sol?.level) ? sol.level : 1);
-  /** A monster's level step, config % 5 (0..4 for Lv4..Lv8; 0 when config is not an integer). */
-  const stepOf = m => (Number.isInteger(m?.config) ? ((m.config % 5) + 5) % 5 : 0);
   /** The picture of a soldier (by type and level) or a monster (its tier's family at its level), or null. */
   const soldierName = sol => (isObj(sol) ? pick(ASSETS.soldiers, sol.type)?.[levelOf(sol) - 1] ?? null : null);
   const monsterName = m => (isObj(m) ? pick(ASSETS.monsters, m.tier - 1)?.[stepOf(m)] ?? null : null);
@@ -1507,10 +1538,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * `flash` lays its silhouette in `tint` over it; `sx`, `sy` scale it about its feet and `rot` turns it about its back
    * foot (degrees). Its labels stay by the platform.
    */
-  function drawSoldier(sol, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, typeOnly = false } = {}) {
+  function drawSoldier(sol, at, { frame, dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, typeOnly = false } = {}) {
     const rest = soldierArt(sol, at);
     if (!rest) return;
-    drawFighter(soldierName(sol), rest, 'left', { dx, dy, alpha, flash, tint, sx, sy, rot, rise },
+    drawFighter(soldierName(sol), rest, 'left', { frame, dx, dy, alpha, flash, tint, sx, sy, rot, rise },
       // Labels stay by the platform while the fighter lunges.
       labels > 0 ? () => faded(labels, () => drawSoldierLabels(sol, rest, at, { hp: hp ?? sol.hp, trail, gain, typeOnly })) : null);
   }
@@ -1519,9 +1550,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * A fighter's picture `name` in its box at rest (`rest`, artAt's) moved by (dx, dy): `rise` (0..1) brings it up out
    * of the ground at its feet, else it is posed about its feet (`back`: its back foot's side), then `labels()` draws.
    */
-  function drawFighter(name, rest, back, { dx, dy, alpha, flash, tint, sx, sy, rot, rise }, labels) {
+  function drawFighter(name, rest, back, { frame, dx, dy, alpha, flash, tint, sx, sy, rot, rise }, labels) {
     const box = moved(rest, dx, dy);
-    const look = { flip: box.flip, flash, tint, size: [box.w, box.h] };
+    const look = { frame: reduced() || rise < 1 ? null : frame ?? Math.floor(now() / 180 + box.x) % 6, flip: box.flip, flash, tint, size: [box.w, box.h] };
     faded(alpha, () => {
       if (rise < 1) {
         ctx.save();
@@ -1541,10 +1572,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * A monster at `at` (+dx, dy), facing left; the options as drawSoldier's (`rot` about its back foot, on the right;
    * `rise` (0..1) brings it up out of the ground at its feet).
    */
-  function drawMonster(m, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, rise = 1 } = {}) {
+  function drawMonster(m, at, { frame, dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, rise = 1 } = {}) {
     const rest = monsterArt(m, at);
     if (!rest) return;
-    drawFighter(monsterName(m), rest, 'right', { dx, dy, alpha, flash, tint, sx, sy, rot, rise },
+    drawFighter(monsterName(m), rest, 'right', { frame, dx, dy, alpha, flash, tint, sx, sy, rot, rise },
       labels > 0 ? () => faded(labels, () => drawMonsterLabels(m, rest, { hp: hp ?? m.hp, trail })) : null);
   }
 
@@ -1875,10 +1906,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * back); `trail`: its bar's; `flash`, `tint`, `sx`, `sy` and `rot` as drawSoldier's (it turns about its back foot, on
    * the right). A picture that has not loaded draws nothing; its labels still do.
    */
-  function drawLord(boss, { dx = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp = boss.hp, trail = null, rise = 1 } = {}) {
+  function drawLord(boss, { frame, dx = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp = boss.hp, trail = null, rise = 1 } = {}) {
     const box = lordBox();
     const name = ASSETS.boss[(giant?.tier ?? 1) - 1];
-    const look = { flip: box.flip, flash, tint, size: [box.w, box.h] };
+    const look = { frame: reduced() || rise < 1 ? null : frame ?? Math.floor(now() / 180 + box.x) % 6, flip: box.flip, flash, tint, size: [box.w, box.h] };
     faded(alpha, () => {
       ctx.save();
       ctx.beginPath();
@@ -2030,6 +2061,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const solBox = soldierArt(sol, first) ?? boxAt(first);
     const monBox = monsterArt(mon, last) ?? boxAt(last);
     const reachTo = (target, apart) => Math.max(0, Math.min(mid(target) - mid(solBox) - apart * L.sp, target.left - solBox.right + 2 * s));
+    // The fourth attack cell lands at contact and holds through hit-stop.
+    function attackFrame(contact) {
+      if (anim < contact) return 6 + Math.floor(3 * anim / contact);
+      return anim < contact + 90 ? 9 : anim < contact + 165 ? 10 : anim < contact + 245 ? 11 : 0;
+    }
     const sinceHit = anim - TL.hit.contact;
     const sinceCounter = anim - TL.counter.contact;
     // The struck body's knock-back (out and back in 180 ms, with its squash), in animation ms from contact.
@@ -2107,6 +2143,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     } else if (sol) {
       const o = { flash: fx.flashSoldier, tint: fx.tintSoldier };
       if (e === 'hit' || e === 'bossHit') {
+        o.frame = attackFrame(TL.hit.contact);
         const m = strikeMotion(anim, num(sol.type), e === 'hit' ? reachTo(monBox, 70) : reachTo(lord, 150), L.sp);
         o.dx = Math.round(m.dx);
         o.rot = m.rot;
@@ -2192,6 +2229,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         bodyGlow(mid(monBox) + o.dx, bodyY(monBox), GLOW_R * L.sp, fx.tintMonster, fx.flashMonster);
       }
       if (e === 'counter') {
+        o.frame = attackFrame(TL.counter.contact);
         const m = counterMotion(anim, reachTo(monBox, 80), L.sp);
         o.dx = -Math.round(m.dx);
         o.sy = m.sy;
@@ -2244,6 +2282,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         bodyGlow(mid(lord) + o.dx, Math.round((lord.top + lord.feet) / 2), 130 * L.sp, fx.tintMonster, fx.flashMonster);
       }
       if (e === 'bossCounter') {
+        o.frame = attackFrame(TL.counter.contact);
         const m = counterMotion(anim, reachTo(lord, 170), L.sp);
         o.dx = -Math.round(m.dx);
         o.sy = m.sy;
@@ -2361,12 +2400,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       }
       case 'counter':
-        // B4: claws across the soldier (purple from the Lich King) and its red number.
-        claws(soldierBody.x, soldierBody.y, ms - TL.counter.contact, num(mon?.tier) === 5 ? CLAWS.purple : CLAWS.soul);
+        if (horseRoars(mon)) shockwave(soldierBody.x, soldierBody.y, ms - TL.counter.contact);
+        else if (mon?.tier === 4) wingGust(soldierBody.x, soldierBody.y, ms - TL.counter.contact,
+          stepOf(mon) >= 3 ? '#ffaf32' : '#ff4d48');
+        else claws(soldierBody.x, soldierBody.y, ms - TL.counter.contact, num(mon?.tier) === 5 ? CLAWS.purple : CLAWS.soul);
         counterNumbers(monBox.right - reachTo(monBox, 80), heads);
         break;
       case 'bossCounter':
-        claws(soldierBody.x, soldierBody.y, ms - TL.counter.contact, CLAWS.purple);
+        shockwave(soldierBody.x, soldierBody.y, ms - TL.counter.contact, hitNow.seed);
         counterNumbers(lord.right - reachTo(lord, 170), Math.max(heads, boss ? lordLabelsAt(boss, num(boss.hp)).bottom + lineGap() : 0));
         break;
       case 'bossFall':
