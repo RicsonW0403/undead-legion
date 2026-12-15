@@ -47,7 +47,7 @@ import { createHubLink } from './hub.js';
 import { featureForce, soldierRange, spinControls } from './game.js';
 import { createLocalBackend, forcedDraw, localRules, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
-import { BIG_BOOST, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
+import { annotate, BIG_BOOST, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
 import { createPlayer } from './player.js';
 import { createRounds, errorLine } from './rounds.js';
 import { cryptoInt } from './random.js';
@@ -476,6 +476,6 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     setSpeed: (s) => game.setSpeed(s),
     reload: () => game.load(),
     /** Draws beat n of the round on screen at progress t, as ?beat=n does (for screenshots). */
-    show(n, t = 0.5) { show(stateAt(trace.events, n - 1), trace.events[n], t); },
+    show(n, t = 0.5) { const beats = annotate(trace.events); show(stateAt(beats, n - 1), beats[n], t); },
   };
 }

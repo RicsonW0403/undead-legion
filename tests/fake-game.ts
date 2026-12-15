@@ -69,9 +69,10 @@ export type FakeBackend = ReturnType<typeof fakeBackend>
 /**
  * The rounds on a fake player: play() starts a round, finish() plays it to its end (onDone), skip() skips it.
  * `waitMs`: how long a seen() or a spin request may take before its waiting line shows (the page's defaults if absent).
+ * `pauseAt`: each round pauses on that beat (the page's ?beat=N).
  * `shows`: every frame the rounds drew themselves (view.show); `reels`: the reels the fake view says are on screen.
  */
-export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; sleep?: (ms: number) => Promise<void>; waitMs?: { seen?: number; spin?: number }; battle?: unknown } = {}) {
+export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; sleep?: (ms: number) => Promise<void>; waitMs?: { seen?: number; spin?: number }; battle?: unknown; pauseAt?: number } = {}) {
   const hub = { balance: 0, close: 0 }
   const lines: (string | null)[] = []
   const notes: (string | null)[] = [] // the note under each line, in step with `lines`
@@ -109,6 +110,7 @@ export function fakeGame(backend: FakeBackend, opts: { hidden?: () => boolean; s
     onNoSession: () => void ended.push('no_session'),
     ...(opts.waitMs ? { waitMs: opts.waitMs } : {}),
     ...(opts.battle ? { battle: opts.battle } : {}),
+    ...(opts.pauseAt != null ? { pauseAt: opts.pauseAt } : {}),
   })
   return { game, st: game.st, player, hub, lines, notes, jingles, ended, shows, view }
 }

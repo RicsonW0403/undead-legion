@@ -7,10 +7,12 @@ import { S } from '../src/strings.js'
 // @ts-expect-error plain JS module without types
 import { coins } from '../src/format.js'
 // @ts-expect-error plain JS module without types
-import { initialState } from '../src/playback.js'
+import { annotate, initialState, stateAt } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { createBattle } from '../src/battle.js'
-import { PAY_UNIT, RULES } from '../server/legion-rules.ts'
+import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
+import { playRound } from '../server/engine.ts'
+import { forced } from './draws.ts'
 import { deferred, fakeBackend, fakeGame, flush, played } from './fake-game.ts'
 
 describe('Auto runs', () => {
@@ -874,5 +876,28 @@ describe('Auto Battle and Manual Battle', () => {
     expect(begins).toHaveLength(4)
     // every round's end (and Skip) ends the battle before the next round begins it
     expect(log.join(' ').split('begin').slice(1, -1).every((between) => between.includes('end'))).toBe(true)
+  })
+})
+
+describe('?beat', () => {
+  it('?beat holds a kill with its look-ahead', async () => {
+    // A real script whose first kill drops a heal: the kill's beat (and so the state after it) depends on the look-ahead.
+    const events = playRound(RULES, forced({ opening: [0], heal: [0] }, seededDraw(6)), { record: true, reelDraw: seededDraw(7) }).events!
+    const a = annotate(events)
+    const n = a.findIndex((x: any) => x.e === 'kill')
+    expect(a[n].ahead.chests).toEqual(['heal'])
+    for (const at of [n, n + 1]) {
+      const b = fakeBackend({ balance: 10_000 })
+      b.next.push({ spin: played(9, { events }), balance: 10_000 })
+      const g = fakeGame(b, { pauseAt: at })
+      await g.game.load()
+      await g.game.spin()
+      await flush()
+      expect(g.shows.at(-1)![1]).toEqual(a[at])
+      expect(g.shows.at(-1)![0]).toEqual(stateAt(a, at - 1))
+      expect(g.player.plays).toBe(0)
+    }
+    // The held chest beat sits on the annotated fold: the kill's pay has finished rolling in, as it has when played.
+    expect(stateAt(a, n)).not.toEqual(stateAt(events, n))
   })
 })

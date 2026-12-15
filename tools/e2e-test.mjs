@@ -189,7 +189,7 @@ try {
   const lineText = (frame) => frame.$eval('#line', (el) => (el.hidden ? '' : el.querySelector('.line-text').textContent));
   const playingNow = (frame) => frame.$eval('#skip-btn', (el) => !el.classList.contains('off') && !el.disabled);
   const waitPlaying = (frame) => frame.waitForFunction(() => { const s = document.querySelector('#skip-btn'); return !s.classList.contains('off') && !s.disabled; });
-  const waitEnded = (frame) => frame.waitForFunction(() => document.querySelector('#skip-btn').classList.contains('off'), null, { timeout: 30_000 });
+  const waitEnded = (frame) => frame.waitForFunction(() => document.querySelector('#skip-btn').classList.contains('off'), null, { timeout: 40_000 });
   const spinsRows = () => sql`select id, status, payout, refunded, seen_at from legion_spins_v2 order by id`;
   const movesOf = () => platform.moves.map((m) => [m.kind, m.amount]);
 

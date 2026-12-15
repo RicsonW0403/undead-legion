@@ -51,7 +51,7 @@
 // run's own rounds drive it: a slow seen() from an older run, or from a manual round, never moves a newer run.
 import { coins, mult } from './format.js';
 import { autoNext, canSpin, nearestBet, stepBet, validBet } from './game.js';
-import { initialState, resultLine, shownBalance, SPEEDS, stateAt } from './playback.js';
+import { annotate, initialState, resultLine, shownBalance, SPEEDS, stateAt } from './playback.js';
 import { onWallet, waitForSpin } from './server-backend.js';
 import { S } from './strings.js';
 
@@ -203,7 +203,8 @@ export function createRounds({
       const n = Math.min(pauseAt, events.length - 1);
       st.paused = true;
       trace.paused = n;
-      view.show(stateAt(events, n - 1), events[n], 0.5);
+      const beats = annotate(events); // as the player plays them, so the held frame is the played one
+      view.show(stateAt(beats, n - 1), beats[n], 0.5);
       draw();
       return;
     }

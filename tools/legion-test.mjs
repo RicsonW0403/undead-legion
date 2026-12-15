@@ -86,7 +86,7 @@ async function open(params = '', size = PORTRAIT, { autoBattle = true } = {}) {
     CanvasRenderingContext2D.prototype.fillText = function (str, ...rest) { window.__texts.add(String(str)); return fillText.call(this, str, ...rest); };
   });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(20_000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // networkidle: the dev server's client can reload a fresh page once, just after it connects

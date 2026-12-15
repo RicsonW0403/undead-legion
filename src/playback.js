@@ -1,12 +1,34 @@
 // The playback model: pure, no DOM. An event script is folded into a SceneState (the shape src/scene.js reads), each
 // event gets a duration, and the balance stays held back until the round has played.
 import { coins } from './format.js';
+import { trailValue, warp } from './fx.js';
 import { PAY_UNIT } from '../server/legion-rules.ts';
 import { S } from './strings.js';
 
-export const BEAT_MS = { reels: 1400, summon: 700, monster: 500, hit: 380, counter: 380, kill: 550, heal: 700, gold: 800,
-  featureChest: 900, enterFeature: 2000, fall: 700, takeover: 500, exitFeature: 1400, end: 900,
-  legion: 1400, boss: 1800, horn: 1100, bossHit: 420, bossCounter: 420, revive: 1300, bossFall: 2400 };
+/**
+ * The beats' timelines at 1×, in ms. `hit` and `counter` are real ms with contact at the hit-stop's start; the rest are
+ * animation ms. `kill.coins` / `kill.roll` are measured from the kill beat's start and run on into the beats after it;
+ * `heal` is ms into a chest's opening.
+ */
+export const TL = {
+  hit: { windup: 90, contact: 220, stop: 40, critStop: 80, back: [380, 560], toKill: 130 },
+  counter: { windup: 150, contact: 270, stop: 40, back: [420, 600] },
+  kill: { fade: [60, 330], souls: [100, 650], reward: 180, coins: [400, 800], roll: [800, 1100], soldierBack: [30, 210],
+    chest: { burst: 150, land: 450, end: 650 }, stage: [300, 1100] },
+  rise: { up: 320, ripple: 420, labels: [320, 450] },
+  drop: { burst: 60, land: 360, end: 500 },
+  heal: 315,
+  fall: { slow: 300, rate: 0.5, tip: 400, fade: [400, 850], gray: [700, 1100] },
+};
+/** Health-bar trails: the old value held for `hold` ms after contact, then drained over `drain` ms. */
+export const TRAIL = { fighter: { hold: 120, drain: 240 }, boss: { hold: 200, drain: 800 }, gain: { hold: 120, drain: 240 } };
+
+export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, counter: 640, kill: 650, heal: 700, gold: 800,
+  featureChest: 900, enterFeature: 2000, fall: 1100, takeover: 500, exitFeature: 1400, end: 900,
+  legion: 1400, boss: 1800, horn: 1100, bossHit: 600, bossCounter: 640, revive: 1300, bossFall: 2400 };
+/** A kill beat: 650 alone; 850 when it drops a chest (it settles by 650, + 200); 1100 when the stage banner rises after it. */
+const KILL_MS = { plain: TL.kill.souls[1], chest: TL.kill.chest.end + 200, stage: TL.kill.stage[1] };
+const CHESTS = { heal: 'heal', gold: 'gold', featureChest: 'feature' };
 /** A V7.2 Feature Spin that failed (exitFeature with cleared false) holds its reason banner: 2400 ms (a cleared or V6.1 one keeps 1400). */
 const FAILED_EXIT_MS = 2400;
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
@@ -23,8 +45,39 @@ export function beatMs(ev) {
   if (e === 'end' && noWinEnd(ev)) return 0;
   if (e === 'exitFeature' && ev.cleared === false) return FAILED_EXIT_MS;
   if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
+  // A killing hit hands over to the kill beat after its hit-stop (the soldier walks back during the kill).
+  if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
+  if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.critStop - TL.hit.stop;
+  if (e === 'kill') return ev.ahead?.stage != null ? KILL_MS.stage : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
+  // A chest its kill already dropped opens at once; any other (a further chest, or one not annotated) drops itself first.
+  if (Object.hasOwn(CHESTS, e)) return BEAT_MS[e] + (ev.dropped === true ? 0 : TL.drop.end);
   return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
 }
+/** A beat's time warps: the hit-stop at contact (rate 0) and the fall's slow start. */
+export function beatWarps(ev) {
+  switch (ev?.e) {
+    case 'hit':
+    case 'bossHit':
+      return [{ at: TL.hit.contact, len: ev.crit ? TL.hit.critStop : TL.hit.stop, rate: 0 }];
+    case 'counter':
+    case 'bossCounter':
+      return [{ at: TL.counter.contact, len: TL.counter.stop, rate: 0 }];
+    case 'fall':
+      return [{ at: 0, len: TL.fall.slow, rate: TL.fall.rate }];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Beat progress t (0..1) as real ms into the beat and animation ms. With reduced motion there is no hit-stop and no
+ * slow motion: the animation runs straight through (contact still falls at the same real ms).
+ */
+export function beatClock(ev, t, reduced) {
+  const ms = t * beatMs(ev);
+  return { ms, anim: reduced ? ms : warp(ms, beatWarps(ev)) };
+}
+
 /** The end of a round that won nothing (and wasn't capped): no end banner, no hold. */
 export const noWinEnd = (ev) => ev?.e === 'end' && ev.total === 0 && !ev.capped;
 /** Pay units: a round that wins ≥ 100× the bet is a big win (its own line, and it stops Auto: design decision 13). */
@@ -38,14 +91,48 @@ export const BIG_BOOST = 1000;
  * soldier's reels, shown in the reel box while Feature Spin plays (null before the first and after leaving).
  * `legion` is { count, strength } while a Feature Spin with coffins plays and `coffins` the ones still closed; `boss`
  * is { hp, maxHp, counter } while the Undead Lord is on the lane.
+ *
+ * What outlives a beat: `bossTrail` { from, age } is the Lord's health-bar trail (age: 1× ms since its contact, as of the
+ * end of the last applied beat); `payIn` { from, age } is the pay of the last kill flying in (`from`: the total before it,
+ * age since that kill beat began), null once the roll is over. A soldier (and a queued one) carries `maxHp`: its HP when
+ * it entered, raised by a heal past it. The monster keeps its `config`, and between a killing hit and its kill
+ * `struck` { dmg, crit, from } (from: its HP before that hit).
  */
 export function initialState() {
   return { world: 'normal', reels: null, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
-    streak: 0, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0 };
+    streak: 0, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0, bossTrail: null, payIn: null };
 }
 
-/** The next state; the input is never mutated. */
+const TRAIL_END = TRAIL.boss.hold + TRAIL.boss.drain;
+const PAY_END = TL.kill.roll[1];
+const aged = (v, ms, end) => (v && v.age + ms < end ? { ...v, age: v.age + ms } : null);
+
+/** The next state; the input is never mutated. The event's own change, then what outlives a beat ages by its length. */
 export function apply(state, ev) {
+  const next = fold(state, ev);
+  const { bossTrail, payIn } = next;
+  if (bossTrail == null && payIn == null) return next;
+  const ms = beatMs(ev);
+  // A trail or pay this event set has its age already; one it carried over ages by the beat.
+  const trail = bossTrail === state.bossTrail ? aged(bossTrail, ms, TRAIL_END) : bossTrail;
+  const pay = payIn === state.payIn ? aged(payIn, ms, PAY_END) : payIn;
+  return { ...next, bossTrail: trail, payIn: pay && pay.age < PAY_END ? pay : null };
+}
+
+/**
+ * A bossHit's trail: from the higher of the Lord's HP before it and the old trail's top at this contact (a second hit
+ * merges into the first's), aged from contact to the beat's end.
+ */
+function bossHitTrail(state, ev) {
+  const old = state.bossTrail;
+  const hp = state.boss.hp;
+  const top = old ? trailValue(old.from, hp, old.age + TL.hit.contact, TRAIL.boss) : hp;
+  return { from: Math.max(hp, top), age: beatMs(ev) - TL.hit.contact };
+}
+
+const withMax = (sol) => ({ ...sol, maxHp: sol.hp });
+
+function fold(state, ev) {
   switch (ev.e) {
     case 'reels':
       if (state.world === 'normal' && state.paused.length === 0) return { ...state, reels: ev.cells.slice() };
@@ -55,28 +142,38 @@ export function apply(state, ev) {
     case 'summon': {
       // A Feature Spin summon opens a coffin while any are closed (a War Horn Reinforcement comes after they are all open).
       const coffins = state.world === 'feature' && state.coffins > 0 ? state.coffins - 1 : state.coffins;
-      return ev.queued ? { ...state, coffins, queue: [...state.queue, ev.soldier] } : { ...state, coffins, soldier: ev.soldier, streak: 0 };
+      const soldier = withMax(ev.soldier);
+      return ev.queued ? { ...state, coffins, queue: [...state.queue, soldier] } : { ...state, coffins, soldier, streak: 0 };
     }
     case 'boss':
-      return { ...state, monster: null, boss: { hp: ev.hp, maxHp: ev.hp, counter: ev.counter } };
+      return { ...state, monster: null, boss: { hp: ev.hp, maxHp: ev.hp, counter: ev.counter }, bossTrail: null };
     case 'bossHit':
-      return state.boss ? { ...state, boss: { ...state.boss, hp: ev.bossHp } } : state;
+      return state.boss ? { ...state, boss: { ...state.boss, hp: ev.bossHp }, bossTrail: bossHitTrail(state, ev) } : state;
     case 'bossCounter':
       return state.soldier ? { ...state, soldier: { ...state.soldier, hp: ev.soldierHp } } : state;
     case 'bossFall':
-      return { ...state, total: ev.total };
+      return { ...state, total: ev.total, bossTrail: null };
     case 'revive':
       // The fallen soldier (its streak is still in state.streak) goes to the back of the queue with its new view and keeps the streak.
-      return { ...state, queue: [...state.queue, { ...ev.soldier, keptStreak: state.streak }] };
+      return { ...state, queue: [...state.queue, { ...withMax(ev.soldier), keptStreak: state.streak }] };
     case 'monster':
-      return { ...state, stage: ev.stage, monster: { tier: ev.tier, hp: ev.hp, maxHp: ev.hp, pay: ev.pay, protected: ev.protected } };
-    case 'hit':
-      return state.monster ? { ...state, monster: { ...state.monster, hp: ev.monsterHp } } : state;
+      return { ...state, stage: ev.stage,
+        monster: { tier: ev.tier, config: ev.config, hp: ev.hp, maxHp: ev.hp, pay: ev.pay, protected: ev.protected } };
+    case 'hit': {
+      if (!state.monster) return state;
+      const { struck, ...monster } = state.monster;
+      if (ev.monsterHp === 0) monster.struck = { dmg: ev.dmg, crit: ev.crit, from: state.monster.hp };
+      return { ...state, monster: { ...monster, hp: ev.monsterHp } };
+    }
     case 'counter':
-    case 'heal':
       return state.soldier ? { ...state, soldier: { ...state.soldier, hp: ev.soldierHp } } : state;
+    case 'heal': {
+      const s = state.soldier;
+      return s ? { ...state, soldier: { ...s, hp: ev.soldierHp, maxHp: Math.max(s.maxHp ?? s.hp, ev.soldierHp) } } : state;
+    }
     case 'kill':
-      return { ...state, kills: state.kills + 1, streak: ev.streak ?? state.streak + 1, total: ev.total, monster: null };
+      return { ...state, kills: state.kills + 1, streak: ev.streak ?? state.streak + 1, total: ev.total, monster: null,
+        payIn: { from: state.total, age: beatMs(ev) } };
     case 'gold':
     case 'end':
       return { ...state, total: ev.total };
@@ -87,7 +184,7 @@ export function apply(state, ev) {
         : state.paused;
       return { ...state, paused,
         world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, streak: 0, monster: null,
-        boss: null, legion: null, coffins: 0 };
+        boss: null, legion: null, coffins: 0, bossTrail: null };
     }
     case 'fall':
       return { ...state, soldier: null };
@@ -98,14 +195,50 @@ export function apply(state, ev) {
       return { ...state, soldier, streak: keptStreak ?? 0, queue: state.queue.filter((_, k) => k !== at) };
     }
     case 'exitFeature': {
-      if (state.paused.length === 0) return { ...state, soldier: null, monster: null, boss: null, legion: null, coffins: 0 };
+      if (state.paused.length === 0) return { ...state, soldier: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null };
       const p = state.paused[state.paused.length - 1];
-      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null, boss: null, legion: null, coffins: 0,
+      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null,
         soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage, streak: p.streak ?? 0 };
     }
     default: // featureChest, and anything unknown
       return state;
   }
+}
+
+/**
+ * The script with its look-ahead, for wherever beats are drawn or timed (a new array; the input is never mutated, and
+ * annotating twice changes nothing). Each kill gets `ahead` { chests, stage }: the kinds of the chests straight after
+ * it, in order ('heal' | 'gold' | 'feature'), and the next monster's stage when it is higher than the world's stage at
+ * the kill and no enterFeature / exitFeature / boss / end comes first (else null). Each chest gets `dropped`: true for
+ * the first chest after a kill (the kill beat already dropped it). Every other event is the same object.
+ */
+export function annotate(events) {
+  const out = [];
+  let s = initialState();
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    s = fold(s, ev); // the stage is all this needs
+    if (ev?.e === 'kill') out.push({ ...ev, ahead: { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage) } });
+    else if (Object.hasOwn(CHESTS, ev?.e)) out.push({ ...ev, dropped: events[i - 1]?.e === 'kill' });
+    else out.push(ev);
+  }
+  return out;
+}
+
+function chestsAfter(events, i) {
+  const out = [];
+  for (let k = i + 1; k < events.length && Object.hasOwn(CHESTS, events[k]?.e); k++) out.push(CHESTS[events[k].e]);
+  return out;
+}
+
+const STAGE_STOPS = new Set(['enterFeature', 'exitFeature', 'boss', 'end']);
+function stageAhead(events, i, stage) {
+  for (let k = i + 1; k < events.length; k++) {
+    const e = events[k]?.e;
+    if (e === 'monster') return events[k].stage > stage ? events[k].stage : null;
+    if (STAGE_STOPS.has(e)) return null;
+  }
+  return null;
 }
 
 /** The state after events[0..i]; i < 0 (or no events) is the initial state. */

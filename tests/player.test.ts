@@ -4,7 +4,7 @@ import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { createPlayer } from '../src/player.js'
 // @ts-expect-error plain JS module without types
-import { apply, BEAT_MS, beatMs, initialState, stateAt } from '../src/playback.js'
+import { annotate, apply, BEAT_MS, beatMs, initialState, stateAt } from '../src/playback.js'
 import { forced, openingDraw } from './draws.ts'
 
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
@@ -51,16 +51,38 @@ function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: (
 }
 
 describe('createPlayer', () => {
+  it('hands the scene and onEvent the annotated beats', () => {
+    const ev = playRound(RULES, forced({ opening: [0], heal: [0] }, seededDraw(6)), { record: true, reelDraw: seededDraw(7) }).events!
+    const a = annotate(ev)
+    const k = a.findIndex((x: any) => x.e === 'kill')
+    expect(a[k].ahead.chests.length).toBeGreaterThan(0) // the kill drops a chest: its beat differs from the raw one
+    expect(beatMs(a[k])).not.toBe(beatMs(ev[k]))
+    // Halfway through each beat, then the round to its end: the scene draws the annotated beat over the annotated fold.
+    const r = rig()
+    r.player.play(ev, 1)
+    for (let i = 0; i < a.length - 1; i++) {
+      r.frame(beatMs(a[i]) / 2)
+      expect(r.renders.at(-1)).toEqual({ state: stateAt(a, i - 1), beat: a[i], t: 0.5 })
+      r.frame(beatMs(a[i]) / 2)
+    }
+    expect(r.done).toHaveLength(0)
+    const took = r.runOut(1) + a.slice(0, -1).reduce((n: number, x: any) => n + beatMs(x), 0)
+    expect(r.events).toHaveLength(ev.length)
+    r.events.forEach(([i, e]) => expect(e).toEqual(a[i]))
+    expect(took).toBe(a.reduce((n: number, x: any) => n + beatMs(x), 0))
+  })
+
   it('fires onEvent once per event, in order, and onDone once with stateAt(last)', () => {
     for (const ev of [fight(3), fight(4), featureRound()]) {
+      const a = annotate(ev) // the player plays the beats with their look-ahead
       const r = rig()
       r.player.play(ev, 1)
       expect(r.player.playing).toBe(true)
       r.runOut(16)
       expect(r.events.map(([i]) => i)).toEqual(ev.map((_: unknown, i: number) => i))
-      r.events.forEach(([i, e]) => expect(e).toBe(ev[i]))
+      r.events.forEach(([i, e]) => expect(e).toEqual(a[i]))
       expect(r.done).toHaveLength(1)
-      expect(r.done[0]).toEqual(stateAt(ev, ev.length - 1))
+      expect(r.done[0]).toEqual(stateAt(a, a.length - 1))
       expect(r.player.playing).toBe(false)
       for (let k = 0; k < 20; k++) r.frame(1000)
       expect(r.done).toHaveLength(1)
@@ -77,7 +99,7 @@ describe('createPlayer', () => {
   })
 
   it('renders the state before each beat, that beat and its progress', () => {
-    const ev = featureRound()
+    const ev = annotate(featureRound()) // as the player plays it
     const r = rig()
     r.player.play(ev, 1)
     // Halfway through each beat in turn.
@@ -86,7 +108,7 @@ describe('createPlayer', () => {
       const ms = beatMs(ev[i])
       r.frame(ms / 2)
       const last = r.renders.at(-1)!
-      expect(last.beat).toBe(ev[i])
+      expect(last.beat).toEqual(ev[i])
       expect(last.t).toBeCloseTo(0.5, 6)
       expect(last.state).toEqual(before)
       r.frame(ms / 2) // the beat's end: the event is applied and the next beat starts at t = 0

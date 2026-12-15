@@ -607,6 +607,8 @@ function normalize(raw) {
     boss: isObj(s.boss) ? s.boss : null,
     legion: isObj(s.legion) ? s.legion : null,
     coffins: Math.max(0, Math.trunc(num(s.coffins))),
+    bossTrail: isObj(s.bossTrail) ? s.bossTrail : null,
+    payIn: isObj(s.payIn) ? s.payIn : null,
   };
 }
 

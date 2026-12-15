@@ -18,7 +18,7 @@
 // start; true holds the round before that beat. A held beat has not started: it is drawn as render(state, events[i],
 // 0), fires no onEvent, and a late frame cannot pass it (the time it overshoots is dropped). While held, whileHeld()
 // is called on each frame; true releases. release() starts the beat at now(). skip() while held ends the round as usual.
-import { apply, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
+import { annotate, apply, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
 
 export function createPlayer({
   scene, now = () => performance.now(), raf = cb => requestAnimationFrame(cb), onEvent = () => {}, onDone = () => {},
@@ -90,7 +90,7 @@ export function createPlayer({
     /** Starts `list` at its first beat. An empty list (a refunded spin) is done at once, with the initial state. */
     play(list, s = speed) {
       round++;
-      events = Array.isArray(list) ? list : [];
+      events = Array.isArray(list) ? annotate(list) : []; // the beats with their look-ahead (src/playback.js)
       speed = okSpeed(s);
       state = initialState();
       i = 0;
