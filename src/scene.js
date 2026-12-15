@@ -11,10 +11,12 @@
 // Beats (src/player.js): `state` is the state before the beat's event is applied, `beat` the event, `t` 0..1. Each
 // beat draws the change its event makes: reels spin and stop left to right, a soldier rises in its type's glow, a
 // monster walks in, a kill fades with its reward, chests drop and open, the forest burns into hell, a fallen soldier
-// collapses and the next steps forward, and the round ends on a total banner. A hit or counter (the Lord's too) winds
-// up, dashes in and lands at TL's contact: the hit-stop (a warp of the beat's clock, beatClock), the battle window's
-// shake, the struck body's coloured flash and glow, its knock-back with a squash, the slash (claws on a counter), a
-// crit's star, bone debris, the red vignette of a counter and the spec's numbers; then the attacker walks back.
+// collapses and the next steps forward, and the round ends on a total banner. A kill's first chest bursts out of the
+// breaking monster in its colour and arcs with a trail to land mid-lane; each further chest drops the same way at the
+// head of its own beat (one at a time), and then opens. A hit or counter (the Lord's too) winds up, dashes in and lands
+// at TL's contact: the hit-stop (a warp of the beat's clock, beatClock), the battle window's shake, the struck body's
+// coloured flash and glow, its knock-back with a squash, the slash (claws on a counter), a crit's star, bone debris, the
+// red vignette of a counter and the spec's numbers; then the attacker walks back.
 // Everything is seeded by the beat and the kills (never Math.random). prefers-reduced-motion turns off the screen shake,
 // the flashes and the hit-stop only (beatFx, beatClock).
 //
@@ -42,7 +44,7 @@
 // lost" trail that drains; a heal shows its gain in pale green, then the bar fills to it), the HP number and a type
 // line, standing over the fighter's head (the bar just over it) in the room the layout keeps for them.
 import { ASSETS } from './assets.js';
-import { SHAKE, burst, hash, knock, rand, shakeAmp, trailValue } from './fx.js';
+import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
 import { BIG_BOOST, TL, TRAIL, beatClock, beatMs } from './playback.js';
 import { SPRITES, drawSprite, hasSprite } from './sprites.js';
@@ -549,7 +551,10 @@ const REEL_STOP = [0.5, 0.67, 0.84]; // the reel columns stop, left to right
 const CHEST_OPEN = [0.28, 0.38];
 const BURN = [0.05, 0.8]; // the forest burns into hell, bottom to top (the fire line is mid-screen at 0.5)
 const GLOW = ['#f0dca0', '#86b8ff', '#5cf2ff']; // summon glow by soldier type
-const CHEST_GLOW = { heal: '#6cf07a', gold: '#ffd04a', feature: '#c47aff' };
+const CHEST_GLOW = { heal: '#4CFF7A', gold: '#FFCF4A', feature: '#C07BFF' }; // a chest's colour: its drop, trail and beam
+const CHEST_KINDS = ['heal', 'gold', 'feature'];
+const CHEST_OF = { heal: 'heal', gold: 'gold', featureChest: 'feature' }; // a chest beat's kind
+const isChestKind = k => typeof k === 'string' && Object.hasOwn(CHEST_GLOW, k);
 const CHEST = 16;
 const LID_ROWS = 9; // chest rows 0..8 are the lid
 const LORD_RISE = [0.05, 0.4]; // the Undead Lord rises out of the ground
@@ -601,8 +606,8 @@ export function counterMotion(a, reach, sp) {
   return { dx: lerp(back, reach, k), sy: lerp(1.05, 1, k) };
 }
 
-/** FX-09's flash colours: a struck monster or Lord white (gold on a crit), the soldier red. */
-const TINT = { white: '#FFFFFF', crit: '#FFD34D', soldier: '#FF6060' };
+/** FX-09's flash colours: a struck monster or Lord white (gold on a crit), the soldier red (green as a heal's gain shows). */
+const TINT = { white: '#FFFFFF', crit: '#FFD34D', soldier: '#FF6060', heal: '#4CFF7A' };
 const FLASH_MS = 150; // FX-09: the flash fades over 150 ms from contact
 const VIGNETTE_MS = 250; // B4: the counter's red vignette
 const FALL_GRAY = 0.65; // B9: the window desaturated to 35 %
@@ -611,7 +616,9 @@ const FALL_GRAY = 0.65; // B9: the window desaturated to 35 %
  * The beat's screen effects at progress t: `shake` (spec px of amplitude) and `rot` (degrees) for the battle window,
  * `flashSoldier` / `flashMonster` (0..1) in `tintSoldier` / `tintMonster` (the monster's is the Lord's too), `vignette`
  * (0..1, the counter's red edges) and `gray` (0..1, the window's desaturation: the fall's). A hit or counter's run on
- * the beat's animation ms (beatClock): from contact, held through the hit-stop. `reduced` (the player's
+ * the beat's animation ms (beatClock): from contact, held through the hit-stop. A chest landing in the lane shakes the
+ * window (SHAKE.land: a kill's first chest at TL.kill.chest.land, a further chest at TL.drop.land), and TL.heal into a
+ * heal's opening the soldier flashes green. `reduced` (the player's
  * prefers-reduced-motion) turns off the shake and the flashes; the vignette and the grey stay.
  */
 export function beatFx(beat, t, reduced) {
@@ -649,6 +656,21 @@ export function beatFx(beat, t, reduced) {
       // B1: S1 as it breaks out of the ground
       shake(SHAKE.S1, anim);
       break;
+    case 'kill':
+      if (isChestKind(beat.ahead?.chests?.[0]) && anim >= TL.kill.chest.land) shake(SHAKE.land, anim - TL.kill.chest.land);
+      break;
+    case 'heal':
+    case 'gold':
+    case 'featureChest': {
+      const dropped = beat.dropped === true;
+      if (!dropped && anim >= TL.drop.land) shake(SHAKE.land, anim - TL.drop.land);
+      if (beat.e === 'heal') {
+        // FX-09 green as the bar shows the gain, TL.heal into the opening (after the chest's own drop)
+        fx.tintSoldier = TINT.heal;
+        fx.flashSoldier = flash(anim - (dropped ? 0 : TL.drop.end) - TL.heal);
+      }
+      break;
+    }
     case 'boss':
       if (k >= LORD_RISE[0] && k < LORD_RISE[1]) fx.shake = 2.5;
       break;
@@ -989,12 +1011,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const dot = (px, least = L.s) => Math.max(least, Math.round(px * L.sp));
 
   /**
-   * FX-10: the monster breaks into 14 bone shards (`burst` of `seed`) from (x, y), `ms` into the kill: rectangles of 3–6
+   * FX-10: the monster breaks into `n` bone shards (`burst` of `seed`) from (x, y), `ms` into the kill: rectangles of 3–6
    * spec px, spinning, falling onto the ground at `floor` (device px) and lying there; `alpha` fades them.
    */
-  function boneShards(seed, x, y, floor, ms, alpha) {
+  function boneShards(seed, x, y, floor, ms, alpha, n = 14) {
     if (!(ms >= 0 && alpha > 0)) return;
-    const parts = burst(seed, 14, ms, { angle: [-165, -15], speed: [200, 420], gravity: 1100, floor: Math.max(0, (floor - y) / L.sp),
+    const parts = burst(seed, n, ms, { angle: [-165, -15], speed: [200, 420], gravity: 1100, floor: Math.max(0, (floor - y) / L.sp),
       life: [1e9, 1e9], size: [3, 6], spin: 540, fade: false });
     const base = ctx.globalAlpha;
     ctx.save();
@@ -1473,17 +1495,22 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
-  /** A chest dropping onto the monster's platform and opening, with a beam of its colour. */
-  function drawChest(kind, t) {
+  /** Where a chest lands and opens: its top-left, in the middle of the lane (resting on platform 2). */
+  function chestAt() {
+    return { x: L.platforms[2] + ((PLATFORM_W - CHEST) / 2) * L.s, y: L.py + 2 * L.s - CHEST * L.s };
+  }
+
+  /**
+   * A landed chest at `at` (its top-left) opening at `t` (0..1 of its opening: the beat after its drop), with a beam of
+   * its colour; it fades out at the end. Closed, it is one image.
+   */
+  function drawChest(kind, t, at) {
     const name = ASSETS.chests[kind];
     const s = L.s;
-    const x = L.platforms[4] + ((PLATFORM_W - CHEST) / 2) * s;
-    const floor = L.py + 2 * s - CHEST * s;
-    const drop = span(t, 0, 0.22);
-    const y = floor - Math.round((1 - easeOut(drop)) * 26) * s - (drop >= 1 && t < 0.27 ? s : 0);
+    const { x, y } = at;
     const open = span(t, CHEST_OPEN[0], CHEST_OPEN[1]);
     const color = CHEST_GLOW[kind];
-    faded(span(t, 0, 0.08) * (1 - span(t, 0.86, 1)), () => {
+    faded(1 - span(t, 0.86, 1), () => {
       if (open > 0) {
         // The beam, behind the lid.
         const k = open * (1 - span(t, 0.7, 1));
@@ -1503,20 +1530,23 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       // Body, then the lid lifted by up to 4 px.
       const lift = Math.round(open * 4) * s;
+      if (lift === 0) {
+        drawSprite(ctx, name, x, y, s);
+        return;
+      }
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, y + LID_ROWS * s, CHEST * s, (CHEST - LID_ROWS) * s);
       ctx.clip();
       drawSprite(ctx, name, x, y, s);
       ctx.restore();
-      if (lift > 0) {
-        ctx.fillStyle = '#05040a';
-        ctx.fillRect(x + s, y + (LID_ROWS - 1) * s - lift + s, (CHEST - 2) * s, lift);
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.8;
-        ctx.fillRect(x + 2 * s, y + LID_ROWS * s - lift, (CHEST - 4) * s, Math.min(lift, s));
-        ctx.globalAlpha = 1;
-      }
+      ctx.fillStyle = '#05040a';
+      ctx.fillRect(x + s, y + (LID_ROWS - 1) * s - lift + s, (CHEST - 2) * s, lift);
+      const base = ctx.globalAlpha; // (fading out at the end)
+      ctx.fillStyle = color;
+      ctx.globalAlpha = base * 0.8;
+      ctx.fillRect(x + 2 * s, y + LID_ROWS * s - lift, (CHEST - 4) * s, Math.min(lift, s));
+      ctx.globalAlpha = base;
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, y - lift, CHEST * s, LID_ROWS * s);
@@ -1525,6 +1555,112 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.restore();
     });
     return { cx: x + (CHEST * s) / 2, y };
+  }
+
+  /**
+   * A chest coming out of a monster's body at `from` (its centre, device px) and dropping into the lane, `ms` animation
+   * ms into its beat by { burst, land, end } (TL.kill.chest or TL.drop). At `burst` a flash of its colour (α .8 → 0) and
+   * a spray of it; then it arcs from there to chestAt() (the apex a fighter's height over the start, kept under the
+   * stats bar), turning −15° → 0, with a streak behind it (its last 100 ms of path, α .35, 6 spec px wide) and sparks
+   * shrinking and fading; at `land` it lands with a squash and a ring of its colour at its feet (300 ms). `seed` (the
+   * kills and the chest's kind) seeds the spray and the sparks. Returns true once it has settled (by `end`: the caller
+   * draws it resting, drawChest), false while this draws it or before it is out.
+   */
+  function chestDrop(kind, ms, { burst: out, land: down, end }, from, seed = 0) {
+    if (!isChestKind(kind) || !(ms >= out - 60)) return false;
+    const s = L.s;
+    const color = CHEST_GLOW[kind];
+    const base = ctx.globalAlpha;
+    const f = ms - out;
+    // The flash where it comes out (in over 60 ms, out over 200), and the spray.
+    bodyGlow(from.x, from.y, 50 * L.sp, color, f < 0 ? 0.8 * (1 + f / 60) : 0.8 * (1 - f / 200));
+    if (f < 0) return false;
+    ctx.save();
+    ctx.fillStyle = color;
+    for (const p of burst(seed + 53, 10, f, { angle: [-170, -10], speed: [140, 300], gravity: 700, life: [220, 380], size: [3, 5] })) {
+      if (p.alpha <= 0) continue;
+      const w = dot(p.size);
+      ctx.globalAlpha = base * p.alpha;
+      ctx.fillRect(Math.round(from.x + p.x * L.sp - w / 2), Math.round(from.y + p.y * L.sp - w / 2), w, w);
+    }
+    ctx.restore();
+    // The arc of its centre: from `from`, H over it at the apex, down to where it lands (y = y0 − 2Hw·u + Hw²·u²).
+    const at = chestAt();
+    const to = { x: at.x + (CHEST * s) / 2, y: at.y + (CHEST * s) / 2 };
+    const flight = down - out;
+    const H = clamp(from.y - (CHEST * s) / 2 - (L.laneTop + L.hudH + 2 * s), 0, FIGHTER * s);
+    const w = 1 + Math.sqrt(Math.max(0, 1 + (to.y - from.y) / Math.max(H, 1)));
+    const path = g => {
+      const u = clamp01(g / flight);
+      return { x: lerp(from.x, to.x, u), y: H > 0 ? from.y - 2 * H * w * u + H * w * w * u * u : lerp(from.y, to.y, u) };
+    };
+    // The streak: its last 100 ms of path (shrinking into it as it lands).
+    const f0 = Math.max(0, f - 100);
+    const f1 = Math.min(f, flight);
+    if (f1 > f0) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = base * 0.35;
+      ctx.lineWidth = Math.max(1, Math.round(6 * L.sp));
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let g = f0; ; g = Math.min(g + 10, f1)) {
+        const p = path(g);
+        if (g === f0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+        if (g >= f1) break;
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    // The sparks it leaves on its way (none once it has landed), shrinking and fading.
+    const LIFE = 300;
+    ctx.save();
+    ctx.fillStyle = color;
+    for (const p of sparks(path, f, { every: 20, life: LIFE, seed: seed + 101, jitter: 3 * L.sp })) {
+      if (f - (1 - p.k) * LIFE > flight + 1e-6) continue;
+      const w = Math.max(1, Math.round((2 + 6 * p.k) * L.sp));
+      ctx.globalAlpha = base * p.k;
+      ctx.fillRect(Math.round(p.x - w / 2), Math.round(p.y - w / 2), w, w);
+    }
+    ctx.restore();
+    const name = ASSETS.chests[kind];
+    if (f < flight) {
+      // Flying, out of the body (from half its size), turning −15° → 0.
+      const p = path(f);
+      const pop = lerp(0.5, 1, easeOut(clamp01(f / 80)));
+      ctx.save();
+      ctx.translate(Math.round(p.x), Math.round(p.y));
+      ctx.rotate((-15 * (1 - f / flight) * Math.PI) / 180);
+      ctx.scale(pop, pop);
+      drawSprite(ctx, name, (-CHEST * s) / 2, (-CHEST * s) / 2, s);
+      ctx.restore();
+      return false;
+    }
+    // Landed: the ring at its feet, and its squash.
+    const g = f - flight;
+    const feet = { x: to.x, y: at.y + CHEST * s };
+    if (g < 300) {
+      const k = g / 300;
+      const r = 60 * L.sp * easeOut(k);
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = base * 0.9;
+      ctx.lineWidth = Math.max(0.5, 4 * L.sp * (1 - k));
+      ctx.beginPath();
+      ctx.ellipse(Math.round(feet.x), Math.round(feet.y), r, r * 0.28, 0, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+    const sq = land(g, Math.min(120, end - down));
+    if (sq.sx === 1 && sq.sy === 1) return true;
+    ctx.save();
+    ctx.translate(feet.x, feet.y);
+    ctx.scale(sq.sx, sq.sy);
+    drawSprite(ctx, name, (-CHEST * s) / 2, -CHEST * s, s);
+    ctx.restore();
+    return false;
   }
 
   /** The queue behind the soldier; `hidden` (a V7.2 Feature Spin) marks each soldier whose boosts are still hidden with "?". */
@@ -1761,6 +1897,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // Real and animation ms into the beat (beatClock): the bodies move, the bars drop and the flashes fade on the
     // animation's clock (held through the hit-stop); the trails, numbers and the strike's marks run in real ms from contact.
     const { ms, anim } = b ? beatClock(b, t, reduced()) : { ms: 0, anim: 0 };
+    // A chest beat: its kind, and its opening (0..1) after its own drop (none when its kill dropped it).
+    const chest = e && Object.hasOwn(CHEST_OF, e) ? CHEST_OF[e] : null;
+    const opening = chest ? span(anim, b.dropped === true ? 0 : TL.drop.end, beatMs(b)) : 0;
     fitLabels(st, b);
     // The fighters' art, and how far a strike or counter travels: until the centres are the spec's distance apart (70
     // and 80 px, the Lord's 150 and 170), never overlapping by more than 2 art px.
@@ -1864,7 +2003,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         bodyGlow(mid(solBox) + o.dx, first.y + Math.round((top(soldierName(sol)) + FIGHTER) / 2) * s, GLOW_R * L.sp, fx.tintSoldier, fx.flashSoldier);
       }
       if (e === 'heal') {
-        glow(first, CHEST_GLOW.heal, Math.sin(Math.PI * span(t, 0.35, 1)) * 0.9, t);
+        glow(first, CHEST_GLOW.heal, Math.sin(Math.PI * span(opening, 0.35, 1)) * 0.9, opening);
+        bodyGlow(mid(solBox), first.y + Math.round((top(soldierName(sol)) + FIGHTER) / 2) * s, GLOW_R * L.sp, fx.tintSoldier, fx.flashSoldier);
         // TL.heal into the chest's opening (after its drop, when its kill did not drop it) the gain shows, then the bar fills to it.
         const at = (b.dropped === true ? 0 : TL.drop.end) + TL.heal;
         if (anim >= at) {
@@ -2010,6 +2150,20 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const numberAt = (name, at) => ({ x: at.x + (FIGHTER * s) / 2, y: at.y + top(name) * s - labelBlock(L).h - Math.round(L.font * 0.8) });
     const aboveMonster = numberAt(monsterName(mon, st.world), last);
     const aboveSoldier = numberAt(soldierName(sol), first);
+    // Where the monster stood (its body's centre, from the layout: by a chest beat it has gone).
+    const stood = () => ({ x: last.x + (FIGHTER * s) / 2, y: last.y + (FIGHTER / 2) * s });
+    // A chest beat's chest: unless its kill dropped it, it bursts out where the monster stood with 8 bone shards and
+    // drops (TL.drop); then it opens at chestAt(). Its centre and top, for the popups.
+    const openChest = () => {
+      const at = chestAt();
+      if (b.dropped !== true) {
+        const seed = st.kills * 3 + CHEST_KINDS.indexOf(chest);
+        const from = stood();
+        boneShards(seed, from.x, from.y, last.y + FIGHTER * s, anim, 1 - span(anim, TL.drop.end, TL.drop.end + 300), 8);
+        if (!chestDrop(chest, anim, TL.drop, from, seed)) return { cx: at.x + (CHEST * s) / 2, y: at.y };
+      }
+      return drawChest(chest, opening, at);
+    };
     // The Lord's damage numbers rise over its chest (its labels are beside it).
     const onLord = { x: Math.round((lord.left + lord.right) / 2), y: lord.top + 16 * s };
     // The strike's and the counter's marks: the slash, star and claws in real ms from contact (they play through the
@@ -2115,26 +2269,33 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         if (num(b.mult, 100) > 100) {
           lines.unshift({ str: S.streakLine(num(b.streak), (num(b.mult) / 100).toFixed(2)), size: specFont(20), color: num(b.streak) >= 6 ? '#FF6A4A' : '#FFB040' });
         }
+        // The first chest ahead bursts out of the breaking monster and lands mid-lane, where it sits to the beat's end.
+        const kind = b.ahead?.chests?.[0];
+        if (isChestKind(kind)) {
+          const from = mon ? { x: mid(monBox), y: body(monsterName(mon, st.world), last) } : stood();
+          if (chestDrop(kind, anim, TL.kill.chest, from, (st.kills + 1) * 3 + CHEST_KINDS.indexOf(kind))) drawChest(kind, 0, chestAt());
+        }
         const at = rewardAt();
         floatLines(lines, at.x, at.y, ms - TL.kill.reward, { life: TL.kill.souls[1] - TL.kill.reward, rise: 16 });
-        // with b.ahead.chests: the first chest's drop (Task 6)
         break;
       }
+      // The chest beats: the chest drops first unless its kill dropped it, then opens; the popups and the gold roll at
+      // their fractions of the opening.
       case 'heal': {
-        drawChest('heal', t);
-        popup(S.healed(shownHp(b.amount)), besideSoldier.x, besideSoldier.y, t, 0.4, { size: Math.round(L.font * 1.5), color: '#7cff8a' });
+        openChest();
+        popup(S.healed(shownHp(b.amount)), besideSoldier.x, besideSoldier.y, opening, 0.4, { size: Math.round(L.font * 1.5), color: '#7cff8a' });
         break;
       }
       case 'gold': {
-        const c = drawChest('gold', t);
-        popup(mult(num(b.mult) * 100), c.cx, c.y - 4 * s, t, CHEST_OPEN[1], { size: Math.round(L.font * 1.9), color: '#ffd04a', rise: 20 });
-        popup(S.reward(mult(num(b.extra))), c.cx, c.y + Math.round(L.font * 0.6), t, 0.5, { color: '#ffe7a0', rise: 12 });
-        total = Math.round(lerp(st.total, num(b.total, st.total), span(t, 0.45, 0.8)));
+        const c = openChest();
+        popup(mult(num(b.mult) * 100), c.cx, c.y - 4 * s, opening, CHEST_OPEN[1], { size: Math.round(L.font * 1.9), color: '#ffd04a', rise: 20 });
+        popup(S.reward(mult(num(b.extra))), c.cx, c.y + Math.round(L.font * 0.6), opening, 0.5, { color: '#ffe7a0', rise: 12 });
+        total = Math.round(lerp(st.total, num(b.total, st.total), span(opening, 0.45, 0.8)));
         break;
       }
       case 'featureChest': {
-        const c = drawChest('feature', t);
-        popup(st.world === 'feature' ? S.reinforcement : S.featureChest, c.cx, c.y - 4 * s, t, CHEST_OPEN[1],
+        const c = openChest();
+        popup(st.world === 'feature' ? S.reinforcement : S.featureChest, c.cx, c.y - 4 * s, opening, CHEST_OPEN[1],
           { size: Math.round(L.font * 1.4), color: '#e0a8ff', rise: 18 });
         break;
       }

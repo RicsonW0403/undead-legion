@@ -1345,3 +1345,142 @@ describe('kill, rise and fall', () => {
     expect(compositeOps(st, { e: 'counter', dmg: 1, soldierHp: 0 }, 300)).not.toContain('saturation')
   })
 })
+
+describe('the chest drop', () => {
+  const L = L390
+  const sol = (extra: object = {}) => ({ id: 1, type: 0, level: 1, hp: 100, atk: 10, maxHp: 180, hpMult: 100, atkMult: 100, ...extra })
+  const st = { ...initialState(), soldier: sol(), kills: 4, total: 1_000,
+    monster: { tier: 1, config: 0, hp: 0, maxHp: 10, pay: 1_000, struck: { dmg: 10, crit: false, from: 10 } } }
+  const kill = { e: 'kill', pay: 1_000, total: 2_000, streak: 1, mult: 100, ahead: { chests: ['heal', 'gold'], stage: null } }
+  const landedX = L.platforms[2] + ((32 - 16) / 2) * L.s
+  const landedY = L.py + 2 * L.s - 16 * L.s
+  /**
+   * The device position (the top-left corner, through the transforms in effect) of each 16·s × 16·s image drawn inside
+   * the lane: the chests (the reels' symbols are 16 px at the reel scale, which differs).
+   */
+  const chestDraws = (state: object, beat: any, ms: number, opts: object = {}): { x: number; y: number }[] => {
+    let m = [1, 0, 0, 1, 0, 0]
+    const stack: number[][] = []
+    const out: { x: number; y: number }[] = []
+    const size = 16 * L.s
+    for (const [k, a] of callsAt(state, beat, ms, opts)) {
+      const [p, q, r, s, e, f] = m
+      if (k === 'save') stack.push(m)
+      else if (k === 'restore') m = stack.pop() ?? [1, 0, 0, 1, 0, 0]
+      else if (k === 'translate') { const [x, y] = a.map(Number); m = [p, q, r, s, e + p * x + r * y, f + q * x + s * y] }
+      else if (k === 'scale') { const [x, y] = a.map(Number); m = [p * x, q * x, r * y, s * y, e, f] }
+      else if (k === 'rotate') {
+        const c = Math.cos(Number(a[0])), n = Math.sin(Number(a[0]))
+        m = [p * c + r * n, q * c + s * n, -p * n + r * c, -q * n + s * c, e, f]
+      } else if (k === 'drawImage' && a.length === 5 && a[3] === size && a[4] === size) {
+        const dx = Number(a[1]), dy = Number(a[2])
+        const x = p * dx + r * dy + e, y = q * dx + s * dy + f
+        if (x >= L.laneX && x < L.laneX + L.laneW && y >= L.laneTop && y < L.laneBottom) out.push({ x, y })
+      }
+    }
+    return out
+  }
+  /** The fill styles written in one render. */
+  const fillStyles = (state: object, beat: any, ms: number, opts: object = {}): string[] =>
+    callsAt(state, beat, ms, opts).filter(([k]) => k === '=fillStyle').map(([, a]) => String(a[0]))
+
+  it('the first chest bursts out of the breaking monster in the kill beat, flies alone and lands mid-lane', () => {
+    expect(L.rs).not.toBe(L.s) // the reels' 16 px symbols are not counted as chests
+    expect(chestDraws(st, kill, 100)).toHaveLength(0)
+    const mid = chestDraws(st, kill, 300)
+    expect(mid).toHaveLength(1)
+    expect(mid[0].x).toBeGreaterThan(L.platforms[2])
+    expect(mid[0].x).toBeLessThan(L.platforms[4] + 16 * L.s)
+    // it rises over its start before it falls to the lane (the apex a fighter's height over the monster's body)
+    expect(mid[0].y).toBeLessThan(landedY - 16 * L.s)
+    // landed by 450 and settled by 650: there to the kill beat's end, alone
+    expect(chestDraws(st, kill, 700)).toEqual([{ x: landedX, y: landedY }])
+    expect(chestDraws(st, kill, 849)).toEqual([{ x: landedX, y: landedY }])
+    // no chest ahead: none drawn
+    expect(chestDraws(st, { ...kill, ahead: { chests: [], stage: null } }, 300)).toHaveLength(0)
+    expect(chestDraws(st, { ...kill, ahead: { chests: [], stage: null } }, 600)).toHaveLength(0)
+    // with a stage rise ahead (1100 ms) it sits there to the end too
+    expect(chestDraws(st, { ...kill, ahead: { chests: ['gold'], stage: 4 } }, 1099)).toEqual([{ x: landedX, y: landedY }])
+  })
+
+  it('the landing: a squash, a ring of the chest\'s colour at its feet, and the window shakes (SHAKE.land, not under reduced motion)', () => {
+    const at = (ms: number, reduced = false) => beatFx(kill, ms / beatMs(kill), reduced)
+    expect(at(449).shake).toBe(0)
+    expect(at(460).shake).toBeGreaterThan(3)
+    expect(at(460, true).shake).toBe(0)
+    expect(at(600).shake).toBe(0)
+    expect(beatFx({ ...kill, ahead: { chests: [], stage: null } }, 460 / 650, false).shake).toBe(0)
+    // squashed (wider) just after landing, not before 450 or after 570
+    expect(chestDraws(st, kill, 460, { reducedMotion: true })[0].x).toBeLessThan(landedX) // (no shake to move it)
+    // the ring: an ellipse stroked in the chest's colour, from 450 for 300 ms
+    const ring = (ms: number) => {
+      let stroke: unknown
+      const stack: unknown[] = []
+      let n = 0
+      for (const [k, a] of callsAt(st, kill, ms)) {
+        if (k === '=strokeStyle') stroke = a[0]
+        else if (k === 'save') stack.push(stroke)
+        else if (k === 'restore') stroke = stack.pop()
+        else if (k === 'ellipse' && stroke === '#4CFF7A') n++
+      }
+      return n
+    }
+    expect(ring(440)).toBe(0)
+    expect(ring(500)).toBe(1)
+    expect(ring(760)).toBe(0)
+  })
+
+  it('a dropped chest starts landed; a further chest drops at the head of its own beat; one chest at a time', () => {
+    const after = apply(st, kill)
+    const heal = { e: 'heal', amount: 60, soldierHp: 160, dropped: true }
+    expect(chestDraws(after, heal, 0)).toEqual([{ x: L.platforms[2] + 8 * L.s, y: landedY }])
+    const gold = { e: 'gold', mult: 300, extra: 2_000, total: 5_000, dropped: false }
+    const healed = apply(after, heal)
+    expect(chestDraws(healed, gold, 30)).toHaveLength(0) // bursting out where the monster stood
+    const flying = chestDraws(healed, gold, 200)
+    expect(flying).toHaveLength(1)
+    expect(flying[0].x).toBeGreaterThan(L.platforms[2])
+    expect(chestDraws(healed, gold, 500)).toEqual([{ x: L.platforms[2] + 8 * L.s, y: landedY }])
+    expect(beatFx(gold, 370 / beatMs(gold), false).shake).toBeGreaterThan(3)
+    expect(beatFx(gold, 370 / beatMs(gold), true).shake).toBe(0)
+    expect(beatFx(heal, 50 / beatMs(heal), false).shake).toBe(0)
+    // the bone shards and the gold burst where the monster stood
+    expect(fillStyles(healed, gold, 30)).toContain('#E8E2CF')
+    expect(fillStyles(healed, gold, 30)).toContain('#FFCF4A')
+    // the popups and the gold roll keep today's fractions of the opening (after the drop)
+    expect(textsAt(after, heal, 200)).not.toContain('+60') // not yet opened
+    expect(textsAt(after, heal, 400)).toContain('+60')
+    const later = { ...heal, dropped: false }
+    expect(textsAt(after, later, 500 + 200)).not.toContain('+60')
+    expect(textsAt(after, later, 500 + 400)).toContain('+60')
+    expect(textsAt(healed, gold, 500 + 0.37 * 800)).not.toContain(mult(30_000))
+    expect(textsAt(healed, gold, 500 + 0.5 * 800)).toContain(mult(30_000))
+    // the total rolls over .45–.8 of the opening: still the old total at .44
+    expect(textsAt(healed, gold, 500 + 0.44 * 800)).toContain(mult(after.total))
+    expect(textsAt(healed, gold, 500 + 0.81 * 800)).toContain(mult(5_000))
+  })
+
+  it('the drop is drawn in the chest\'s colour', () => {
+    const k = (kind: string) => ({ ...kill, ahead: { chests: [kind], stage: null } })
+    expect(fillStyles(st, k('gold'), 300)).toContain('#FFCF4A')
+    expect(fillStyles(st, k('heal'), 300)).toContain('#4CFF7A')
+    expect(fillStyles(st, k('feature'), 300)).toContain('#C07BFF')
+    // (the soldier's health bar is #4CFF7A too: count against the same kill with no chest ahead)
+    const count = (kind: string | null, c: string) =>
+      fillStyles(st, kind ? k(kind) : { ...kill, ahead: { chests: [], stage: null } }, 300).filter((x) => x === c).length
+    expect(count('heal', '#4CFF7A')).toBeGreaterThan(count(null, '#4CFF7A'))
+    expect(count('gold', '#4CFF7A')).toBe(count(null, '#4CFF7A'))
+    for (const c of ['#FFCF4A', '#C07BFF']) expect(count(null, c)).toBe(0)
+  })
+
+  it('a heal flashes the soldier green as the gain shows; reduced motion does not', () => {
+    const heal = { e: 'heal', amount: 60, soldierHp: 160, dropped: true }
+    expect(beatFx(heal, 330 / 700, false)).toMatchObject({ tintSoldier: '#4CFF7A' })
+    expect(beatFx(heal, 330 / 700, false).flashSoldier).toBeGreaterThan(0)
+    expect(beatFx(heal, 300 / 700, false).flashSoldier).toBe(0)
+    expect(beatFx(heal, 330 / 700, true).flashSoldier).toBe(0)
+    const later = { ...heal, dropped: false }
+    expect(beatFx(later, 330 / 1200, false).flashSoldier).toBe(0)
+    expect(beatFx(later, 830 / 1200, false).flashSoldier).toBeGreaterThan(0)
+  })
+})
