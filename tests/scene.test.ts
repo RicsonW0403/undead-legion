@@ -336,8 +336,9 @@ describe('V7.2 copy', () => {
     expect(S.critDamage(12_000)).toBe('−12,000!')
     expect(S.lordDamage(24_829)).toBe('−24,829')
     expect(S.lordDamage(600)).toBe('−600')
-    expect(S.counterNote).toBe("Counter = the monster's HP left")
-    expect(S.bossCounterNote).toBe("The Lord's fixed counter")
+    // R10: no caption under a counter's red number (the rule goes in the rulebook)
+    expect(S).not.toHaveProperty('counterNote')
+    expect(S).not.toHaveProperty('bossCounterNote')
   })
 
   it('gives the kill and stage copy', () => {
@@ -923,11 +924,16 @@ describe('hit feel', () => {
 
   it('the texts of a crit kill, a counter and the Lord\'s crit and counter', () => {
     expect(textsAt(mon, crit, 320)).toEqual(expect.arrayContaining(['Critical! One hit!', '−50']))
-    expect(textsAt(mon, counter, 380)).toEqual(expect.arrayContaining(['−20', S.counterNote]))
+    expect(textsAt(mon, counter, 380)).toContain('−20')
     expect(textsAt(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350)).toEqual(expect.arrayContaining(['−360!', 'CRIT ×3']))
     expect(textsAt(lord, { e: 'bossHit', dmg: 1_200, crit: false, bossHp: 23_629 }, 350)).toContain('−1,200')
-    expect(textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 380)).toEqual(expect.arrayContaining(['−600', S.bossCounterNote]))
-    expect(textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 380)).not.toContain(S.counterNote)
+    expect(textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 380)).toContain('−600')
+    // R10: only the red number, no grey caption under it
+    for (const texts of [textsAt(mon, counter, 380), textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 380)]) {
+      expect(texts).not.toContain("Counter = the monster's HP left")
+      expect(texts).not.toContain("The Lord's fixed counter")
+      expect(texts.filter((x) => x.startsWith('−'))).toHaveLength(1)
+    }
   })
 
   it('the numbers come at contact, on the clock the bars drop by, with or without reduced motion', () => {
@@ -974,7 +980,7 @@ describe('hit feel', () => {
       }
       return 0
     }
-    for (const [state, b, str] of [[mon, hit, '−40'], [mon, counter, '−20'], [mon, counter, S.counterNote],
+    for (const [state, b, str] of [[mon, hit, '−40'], [mon, counter, '−20'],
       [lord, { e: 'bossHit', dmg: 1_200, crit: false, bossHp: 23_629 }, '−1,200'], [lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, '−600']] as const) {
       const end = beatMs(b)
       expect(alphaOf(callsAt(state, b, end - 60), str), `${str} fading`).toBeLessThan(1)
@@ -992,7 +998,6 @@ describe('hit feel', () => {
       [mon, hit, 220, '−40', 320, 397],
       [mon, crit, 220, 'Critical! One hit!', 320, 397],
       [mon, counter, 270, '−20', 320, 397],
-      [mon, counter, 270, S.counterNote, 320, 397],
       [lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 270, '−600', 320, 397],
       [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 220, '−360!', 390, 673], // on the robe
       [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 220, '−360!', 320, 397],
@@ -1065,8 +1070,8 @@ describe('hit feel', () => {
     const shots: [object, object, number, string[], string[]][] = [
       [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry · ATK 50', '180', 'Skeleton Soldier-1 · 1.00×', '0']],
       [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry · ATK 50', '180', 'Skeleton Soldier-1 · 1.00×', '25']],
-      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65', S.counterNote], ['Infantry · ATK 50', '115', 'Skeleton Soldier-1 · 1.00×', '65']],
-      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600', S.bossCounterNote], ['Heavy Armour', '100', 'Undead Lord', '24,829 / 26,090']],
+      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65'], ['Infantry · ATK 50', '115', 'Skeleton Soldier-1 · 1.00×', '65']],
+      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour', '100', 'Undead Lord', '24,829 / 26,090']],
       [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour', '700', 'Undead Lord', '24,469 / 26,090']],
       // long numbers on the Lord (too wide beside its labels: on its robe under them), mid-pop and after
       [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 280, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700', 'Undead Lord', '0 / 26,090']],

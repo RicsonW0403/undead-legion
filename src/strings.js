@@ -79,8 +79,6 @@ Object.assign(S, {
   critDamage: (n) => `−${grouped(n)}!`,
   /** A hit on the Undead Lord: "−24,829". */
   lordDamage: (n) => `−${grouped(n)}`,
-  counterNote: "Counter = the monster's HP left",
-  bossCounterNote: "The Lord's fixed counter",
 });
 Object.assign(S, {
   // FX Part 1: the kill's streak line over its reward (B6) and the stage banner that comes with a kill (B8).

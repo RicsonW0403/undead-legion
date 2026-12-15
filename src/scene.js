@@ -2199,9 +2199,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // kill beat carries it on.
     const lifeFrom = contact => (b && b.e === 'hit' && b.monsterHp === 0 ? 800 : (b ? beatMs(b) : 0) - contact);
     const roomGap = midGap();
-    const counterNumbers = (note, attacker, ceil) => numbers([{ str: S.damage(shownHp(b.dmg)), size: specFont(24), color: TINT.soldier },
-      { str: note, size: Math.round(L.font * 0.8), color: '#a8a0b0', weight: 800 }], aboveSoldier, ms - TL.counter.contact,
-    { lo: attacker + roomGap, hi: L.laneX + L.laneW - L.pad, ceil, right: soldierRightEdge(), life: lifeFrom(TL.counter.contact) });
+    // A counter's red number alone (R10: no caption under it; the rule is in the rulebook).
+    const counterNumbers = (attacker, ceil) => numbers([{ str: S.damage(shownHp(b.dmg)), size: specFont(24), color: TINT.soldier }],
+      aboveSoldier, ms - TL.counter.contact,
+      { lo: attacker + roomGap, hi: L.laneX + L.laneW - L.pad, ceil, right: soldierRightEdge(), life: lifeFrom(TL.counter.contact) });
     const soldierBody = { x: mid(solBox), y: sol ? body(soldierName(sol), first) : first.y + 12 * s };
     switch (e) {
       case 'hit': {
@@ -2237,13 +2238,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       }
       case 'counter':
-        // B4: claws across the soldier (purple from the Lich King), its number and why it is that much.
+        // B4: claws across the soldier (purple from the Lich King) and its red number.
         claws(soldierBody.x, soldierBody.y, ms - TL.counter.contact, num(mon?.tier) === 5 ? CLAWS.purple : CLAWS.soul);
-        counterNumbers(S.counterNote, monBox.right - reachTo(monBox, 80), heads);
+        counterNumbers(monBox.right - reachTo(monBox, 80), heads);
         break;
       case 'bossCounter':
         claws(soldierBody.x, soldierBody.y, ms - TL.counter.contact, CLAWS.purple);
-        counterNumbers(S.bossCounterNote, lord.right - reachTo(lord, 170), Math.max(heads, boss ? lordLabelsAt(boss, num(boss.hp)).bottom + lineGap() : 0));
+        counterNumbers(lord.right - reachTo(lord, 170), Math.max(heads, boss ? lordLabelsAt(boss, num(boss.hp)).bottom + lineGap() : 0));
         break;
       case 'bossFall':
         total = Math.round(lerp(st.total, num(b.total, st.total), span(t, FALL_BANNER + 0.05, 0.8)));
