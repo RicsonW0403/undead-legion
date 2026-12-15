@@ -4,21 +4,32 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { apply, initialState } from '../src/playback.js'
+import { ASSETS } from '../src/assets.js'
+// @ts-expect-error plain JS module without types
+import { trailValue } from '../src/fx.js'
+// @ts-expect-error plain JS module without types
+import { TRAIL, apply, beatMs, initialState } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
-import { drawSprite } from '../src/sprites.js'
+import { SPRITES, drawSprite } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
 
 type Call = [string, unknown[]]
 
-function fakeContext(calls: Call[] = []) {
+/** The font size (px) in a canvas font string such as "800 11px system-ui". */
+const fontPx = (font: unknown) => Number(/(\d+(?:\.\d+)?)px/.exec(String(font))?.[1] ?? 10)
+
+/**
+ * A 2D context that records its method calls as [name, args] and its property writes as ['=' + name, [value]].
+ * measureText gives 7 px a letter, or with `em` that many ems a letter at the current font's size.
+ */
+function fakeContext(calls: Call[] = [], { em }: { em?: number } = {}) {
   const props: Record<string, unknown> = { globalAlpha: 1 }
   const methods: Record<string, (...a: any[]) => unknown> = {
-    measureText: (s: string) => ({ width: String(s).length * 7 }),
+    measureText: (s: string) => ({ width: String(s).length * (em ? em * fontPx(props.font) : 7) }),
     createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
     drawImage: (img: unknown) => { if (img == null || typeof img !== 'object') throw new TypeError('drawImage: bad source') },
   }
@@ -27,14 +38,52 @@ function fakeContext(calls: Call[] = []) {
       if (key in target) return target[key]
       return (...args: unknown[]) => { calls.push([key, args]); return methods[key]?.(...args) }
     },
-    set(target, key: string, value) { target[key] = value; return true },
+    set(target, key: string, value) { target[key] = value; calls.push(['=' + key, [value]]); return true },
   })
 }
 
-function fakeCanvas(w = 844, h = 300, calls: Call[] = []) {
-  const ctx = fakeContext(calls)
+function fakeCanvas(w = 844, h = 300, calls: Call[] = [], opts: { em?: number } = {}) {
+  const ctx = fakeContext(calls, opts)
   return { width: w, height: h, getContext: () => ctx, getBoundingClientRect: () => ({ width: w, height: h }) }
 }
+
+/** Where `str` was drawn (its first fillText), or undefined. */
+function textAt(calls: Call[], str: string): { x: number; y: number } | undefined {
+  const c = calls.find(([k, a]) => k === 'fillText' && a[0] === str)
+  return c && { x: Number(c[1][1]), y: Number(c[1][2]) }
+}
+
+/** The calls of one render of (state, beat) at `ms` into the beat (t = ms / beatMs), 390×673 with the line's room by default. */
+function callsAt(state: object, beat: any, ms: number, opts: object = {}, w = 390, h = 673): Call[] {
+  const calls: Call[] = []
+  createScene(fakeCanvas(w, h, calls), { reducedMotion: false, lineRoom: 40, ...opts }).render(state, beat, beat ? ms / beatMs(beat) : 0)
+  return calls
+}
+const textsAt = (...a: Parameters<typeof callsAt>): string[] =>
+  callsAt(...a).filter(([k]) => k === 'fillText').map(([, x]) => String(x[0]))
+
+/** The layout callsAt draws at by default. */
+const L390 = computeLayout(390, 673, 1, 40)
+/** The rects (x, y, w, h) filled in `color` (save / restore keep the fill style as a canvas does). */
+function rectsIn(calls: Call[], color: string): number[][] {
+  const out: number[][] = []
+  const stack: unknown[] = []
+  let fill: unknown
+  for (const [k, a] of calls) {
+    if (k === '=fillStyle') fill = a[0]
+    else if (k === 'save') stack.push(fill)
+    else if (k === 'restore') fill = stack.pop()
+    else if (k === 'fillRect' && fill === color) out.push(a.map(Number))
+  }
+  return out
+}
+/** The rects filled in `color` at a health bar's height. */
+const barRects = (calls: Call[], color: string, L = L390): number[][] =>
+  rectsIn(calls, color).filter((r) => r[3] === Math.max(3, Math.round(10 * L.sp)))
+/** The widths of the health-bar rects drawn in `color`. */
+const bars = (calls: Call[], color: string, L = L390): number[] => barRects(calls, color, L).map((r) => r[2])
+/** A fighter's bar fill (device px) at `hp` of `max`. */
+const barW = (hp: number, max: number, L: any): number => Math.round((Math.round(120 * L.sp) * Math.min(Math.max(hp, 0), max)) / max)
 
 beforeAll(() => {
   // Offscreen canvases (backdrops, sprite caches) come from document.createElement.
@@ -469,7 +518,7 @@ describe('the cabinet and the battle window', () => {
     }
   })
 
-  it('390x844: the Total banner sits in the sky, clear of the fighters\' HP labels', () => {
+  it('390x844: the Total banner sits in the sky, clear of the fighters\' heads (their labels are below their feet)', () => {
     const calls: Call[] = []
     const sc = createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
     const st = { ...initialState(), soldier: { id: 1, type: 0, level: 1, hp: 180, atk: 60, hpMult: 100, atkMult: 100 },
@@ -477,16 +526,15 @@ describe('the cabinet and the battle window', () => {
     sc.render(st, { e: 'end', total: 4600, spent: 10_000 }, 0.5)
     const L = computeLayout(390, 673, 1, 40)
     const { cy, h } = bannerBand(L, 1.8)
-    const texts = calls.filter(([k]) => k === 'fillText').map(([, a]) => ({ str: String(a[0]), y: Number(a[2]) }))
-    const banner = texts.find((x) => x.str.startsWith('Total'))
+    const banner = textAt(calls, S.totalBanner('0.46×'))
     expect(banner?.y).toBe(cy + 1)
-    const lineH = Math.round(L.font * 1.35)
-    const pip = Math.max(4, Math.round(L.font * 0.5)) + Math.max(2, Math.round(L.font * 0.15)) + 1 // the soldier's level pips over its labels
-    for (const [str, above] of [['530', 0], ['180', pip]] as const) {
-      const label = texts.find((x) => x.str === str)
+    const standTop = L.py + 2 * L.s - 24 * L.s // a fighter's 24 px box on its platform
+    const spriteTop = (name: string) => Math.floor(SPRITES[name].rows.findIndex((r: string) => /[^.]/.test(r)) / (SPRITES[name].res ?? 1))
+    for (const [str, name] of [['530', ASSETS.monsters[1]], ['180', ASSETS.soldiers[0]]] as const) {
+      const label = textAt(calls, str)
       expect(label, str).toBeTruthy()
-      const labelTop = label!.y - 1 - lineH / 2 - above
-      expect(cy + h / 2, str).toBeLessThanOrEqual(labelTop - 4)
+      expect(label!.y, str).toBeGreaterThan(L.py) // under the platform
+      expect(cy + h / 2, str).toBeLessThanOrEqual(standTop + spriteTop(name) * L.s - 4)
     }
   })
 
@@ -536,5 +584,209 @@ describe('the cabinet and the battle window', () => {
       const bar = calls.filter(([k, a]) => k === 'fillText' && Math.abs(Number(a[2]) - (L.laneTop + Math.round(L.hudH / 2) + 1)) < 1).map(([, a]) => String(a[0]))
       expect(bar, z.name).toEqual(['Stage 3', 'Streak 15', 'Feature Spin', '65.21×'])
     }
+  })
+})
+
+describe('health bars and labels', () => {
+  const sol = (extra: object = {}) => ({ id: 1, type: 0, level: 1, hp: 100, atk: 40, maxHp: 100, ...extra })
+  const mon = (extra: object = {}) => ({ tier: 1, config: 0, hp: 100, maxHp: 100, pay: 10_000, ...extra })
+  const fighting = (s: object = {}, m: object = {}) => ({ ...initialState(), soldier: sol(s), monster: mon(m) })
+  const L = L390
+
+  it('the type lines: the soldier\'s type and ATK, the monster\'s name-n and pay', () => {
+    expect(S.soldierLine(0, 60)).toBe('Infantry · ATK 60')
+    expect(S.soldierLine(0)).toBe('Infantry')
+    expect(S.soldierLine(1, 12_960)).toBe('Heavy Armour · ATK 12960')
+    expect(S.monsterLine(2, 5, 10_100)).toBe('Rotting Corpse-1 · 1.01×')
+    expect(S.monsterLine(1, 4, 123_400)).toBe('Skeleton Soldier-5 · 12.34×')
+    expect(S.monsterLine(2, undefined, 10_100)).toBe('Rotting Corpse · 1.01×')
+    expect(S.monsterLine(2, 1.5, 10_100)).toBe('Rotting Corpse · 1.01×')
+  })
+
+  it('labelsBelow: below the feet at 390x844, over the head at 320x568 and 844x390, at dpr 1, 2 and 3', () => {
+    for (const dpr of [1, 2, 3]) {
+      for (const [w, h, below] of [[390, 673, true], [320, 397, false], [844, 293, false]] as const) {
+        const lay = computeLayout(w * dpr, h * dpr, dpr, 40)
+        expect(lay.labelsBelow, `${w}x${h}@${dpr}`).toBe(below)
+        expect(lay.sp, `${w}x${h}@${dpr}`).toBe(lay.laneW / 800)
+      }
+    }
+  })
+
+  it('labels: the bar, the HP number and the type line, below the feet at 390x844, over the head at 320x568', () => {
+    const st = { ...initialState(), soldier: { id: 1, type: 0, level: 1, hp: 180, atk: 60, maxHp: 180 },
+      monster: { tier: 2, config: 5, hp: 530, maxHp: 530, pay: 10_100 } }
+    for (const [w, h, below] of [[390, 673, true], [320, 397, false]] as const) {
+      const calls: Call[] = []
+      createScene(fakeCanvas(w, h, calls), { reducedMotion: false, lineRoom: 40 }).render(st)
+      const lay = computeLayout(w, h, 1, 40)
+      expect(lay.labelsBelow).toBe(below)
+      const at = (str: string) => textAt(calls, str)
+      for (const str of ['Infantry · ATK 60', 'Rotting Corpse-1 · 1.01×', '180', '530']) expect(at(str), str).toBeTruthy()
+      expect(at('180')!.y > lay.py, `${w}`).toBe(below)
+      expect(at('530')!.y > lay.py, `${w}`).toBe(below)
+      // below: the bar, then the number, then the type line; above, mirrored
+      const order = [at('Infantry · ATK 60')!.y, at('180')!.y]
+      expect(order[0] > order[1], `${w}`).toBe(below)
+      // the bars are full, and no level pips are drawn (they were squares, gold for each level and dark for the rest)
+      expect(bars(calls, '#4CFF7A', lay)).toEqual([Math.round(120 * lay.sp)])
+      expect(bars(calls, '#C07BFF', lay)).toEqual([Math.round(120 * lay.sp)])
+      const pip = Math.max(4, Math.round(lay.font * 0.5))
+      for (const c of ['#ffd04a', '#3a3444']) expect(rectsIn(calls, c).filter(([, , pw, ph]) => pw === pip && ph === pip), c).toEqual([])
+    }
+  })
+
+  it('320x568: the longest soldier and monster lines stay apart and inside the window', () => {
+    const calls: Call[] = []
+    const st = { ...initialState(), soldier: { id: 1, type: 1, level: 3, hp: 900, atk: 12_960, maxHp: 900 },
+      monster: { tier: 1, config: 4, hp: 50, maxHp: 50, pay: 123_400 } }
+    createScene(fakeCanvas(320, 397, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st)
+    const lay = computeLayout(320, 397, 1, 40)
+    /** [left, right] of a drawn line, by the font and alignment in effect when it was drawn (0.6 em a letter). */
+    const extent = (str: string) => {
+      let font: unknown, align: unknown = 'start'
+      for (const [k, a] of calls) {
+        if (k === '=font') font = a[0]
+        else if (k === '=textAlign') align = a[0]
+        else if (k === 'fillText' && a[0] === str) {
+          const w = str.length * 0.6 * fontPx(font)
+          const x = Number(a[1])
+          return align === 'center' ? [x - w / 2, x + w / 2] : align === 'right' ? [x - w, x] : [x, x + w]
+        }
+      }
+      throw new Error(`${str} not drawn`)
+    }
+    const s = extent('Heavy Armour · ATK 12960')
+    const m = extent('Skeleton Soldier-5 · 12.34×')
+    expect(s[1]).toBeLessThan(m[0])
+    expect(s[0]).toBeGreaterThanOrEqual(lay.laneX)
+    expect(m[1]).toBeLessThanOrEqual(lay.laneX + lay.laneW)
+  })
+
+  it('a hit drops the monster bar at contact and leaves a white trail that is gone 360 ms later', () => {
+    const st = fighting()
+    const hit = { e: 'hit', dmg: 40, crit: false, monsterHp: 60 }
+    expect(bars(callsAt(st, hit, 200), '#C07BFF')).toContain(barW(100, 100, L)) // before contact
+    expect(bars(callsAt(st, hit, 200), '#FFFFFF')).toHaveLength(0)
+    expect(textsAt(st, hit, 200)).toContain('100')
+    // sampled at 450: the trail is draining (held to 340) and Task 4's white slash and glow are over
+    expect(bars(callsAt(st, hit, 450), '#C07BFF')).toContain(barW(60, 100, L))
+    expect(bars(callsAt(st, hit, 450), '#FFFFFF')).toEqual([barW(trailValue(100, 60, 230, TRAIL.fighter), 100, L) - barW(60, 100, L)])
+    expect(textsAt(st, hit, 450)).toContain('60')
+    expect(bars(callsAt(st, hit, 599), '#FFFFFF')).toHaveLength(0)
+  })
+
+  it('a counter drops the soldier bar at contact (270) with its trail', () => {
+    const st = fighting()
+    const counter = { e: 'counter', dmg: 60, soldierHp: 40 }
+    expect(bars(callsAt(st, counter, 260), '#4CFF7A')).toContain(barW(100, 100, L))
+    expect(bars(callsAt(st, counter, 300), '#4CFF7A')).toContain(barW(40, 100, L))
+    expect(bars(callsAt(st, counter, 300), '#FFFFFF')).toEqual([barW(100, 100, L) - barW(40, 100, L)])
+    expect(bars(callsAt(st, counter, 639), '#FFFFFF')).toHaveLength(0)
+  })
+
+  it('a killing blow\'s trail goes on in the kill beat, from the HP before the hit', () => {
+    // the killing hit lasted beatMs(hit) = 390 ms from its start, its contact at 220: the trail is 170 ms old when the kill begins
+    const st = fighting({}, { hp: 0, struck: { dmg: 40, crit: false, from: 40 } })
+    const kill = { e: 'kill', pay: 10_000, total: 10_000, streak: 1, mult: 100, ahead: { chests: [], stage: null } }
+    const at50 = bars(callsAt(st, kill, 50), '#FFFFFF')
+    expect(at50).toEqual([barW(trailValue(40, 0, 390 - 220 + 50, TRAIL.fighter), 100, L)])
+    expect(at50[0]).toBeGreaterThan(0)
+    expect(at50[0]).toBeLessThan(barW(40, 100, L))
+    expect(bars(callsAt(st, kill, 50), '#C07BFF').filter((w) => w > 0)).toEqual([])
+    expect(bars(callsAt(st, kill, 250), '#FFFFFF')).toHaveLength(0)
+  })
+
+  it('a heal shows the gain in pale green first, then the bar fills to it', () => {
+    const st = fighting({ hp: 100, maxHp: 180 })
+    const heal = { e: 'heal', amount: 60, soldierHp: 160, dropped: true }
+    expect(bars(callsAt(st, heal, 300), '#B8FFC8')).toHaveLength(0)
+    expect(bars(callsAt(st, heal, 340), '#B8FFC8')).toEqual([barW(160, 180, L) - barW(100, 180, L)])
+    expect(bars(callsAt(st, heal, 340), '#4CFF7A')).toContain(barW(100, 180, L))
+    expect(textsAt(st, heal, 340)).toContain('160')
+    expect(bars(callsAt(st, heal, 700), '#4CFF7A')).toContain(barW(160, 180, L))
+    expect(bars(callsAt(st, heal, 700), '#B8FFC8')).toHaveLength(0)
+    // a chest its kill did not drop drops first (500 ms): the gain comes 500 ms later
+    const later = { ...heal, dropped: false }
+    expect(bars(callsAt(st, later, 340), '#B8FFC8')).toHaveLength(0)
+    expect(bars(callsAt(st, later, 840), '#B8FFC8')).toHaveLength(1)
+  })
+
+  it('bars at their edges: a heal past the starting HP, a negative HP and an overkill stay inside the bar', () => {
+    const full = Math.round(120 * L.sp)
+    /** Every fill, trail and gain rect lies inside an empty bar's span. */
+    const inside = (calls: Call[]) => {
+      const empty = barRects(calls, '#2a1830')
+      for (const c of ['#4CFF7A', '#C07BFF', '#FFFFFF', '#B8FFC8']) {
+        for (const [x, , w] of barRects(calls, c)) {
+          expect(w).toBeGreaterThanOrEqual(0)
+          expect(empty.some(([ex, , ew]) => ex <= x && x + w <= ex + ew), `${c} ${x} ${w}`).toBe(true)
+        }
+      }
+    }
+    // a heal past the starting HP: the bar ends full
+    const healed = fighting({ hp: 150, maxHp: 180 })
+    const bigHeal = { e: 'heal', amount: 330, soldierHp: 480, dropped: true }
+    for (const ms of [0, 340, 450, 700]) inside(callsAt(healed, bigHeal, ms))
+    expect(bars(callsAt(healed, bigHeal, 700), '#4CFF7A')).toContain(full)
+    // a counter that leaves the soldier below 0: no fill, the number 0, the trail inside the bar
+    const counter = { e: 'counter', dmg: 135, soldierHp: -35 }
+    for (const ms of [0, 300, 450, 639]) inside(callsAt(fighting(), counter, ms))
+    expect(bars(callsAt(fighting(), counter, 300), '#4CFF7A').filter((w) => w > 0)).toEqual([])
+    expect(bars(callsAt(fighting(), counter, 300), '#FFFFFF')).toEqual([full])
+    expect(textsAt(fighting(), counter, 300)).toContain('0')
+    expect(textsAt(fighting(), counter, 300)).not.toContain('-35')
+    // an overkill: no fill, the trail from the HP before the hit
+    const st = fighting({}, { hp: 40 })
+    const hit = { e: 'hit', dmg: 90, crit: false, monsterHp: 0 }
+    for (const ms of [0, 300, 389]) inside(callsAt(st, hit, ms))
+    expect(bars(callsAt(st, hit, 300), '#C07BFF').filter((w) => w > 0)).toEqual([])
+    expect(bars(callsAt(st, hit, 300), '#FFFFFF')).toEqual([barW(40, 100, L)])
+  })
+
+  describe('the Undead Lord', () => {
+    const lordState = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
+      soldier: sol({ type: 1, level: 2, hp: 700, atk: 1_000, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
+    /** The Lord's bar fill at `hp`, from its empty bar's width. */
+    const lordBarW = (calls: Call[], hp: number) => Math.round((bars(calls, '#3a1418')[0] * hp) / 26_090)
+
+    it('a Strike-held bossHit (t = 0) after a counter draws the Lord\'s bar with no trail', () => {
+      const s = [{ e: 'bossHit', dmg: 1_000, crit: false, bossHp: 25_090 }, { e: 'bossCounter', dmg: 600, soldierHp: 10 }]
+        .reduce(apply, lordState)
+      const calls: Call[] = []
+      createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
+        .render(s, { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 24_090 }, 0)
+      expect(bars(calls, '#FFFFFF')).toHaveLength(0)
+      expect(bars(calls, '#8A3FD1')).toContain(lordBarW(calls, 25_090))
+    })
+
+    it('a bossHit drops its bar at contact with a trail that goes on into the next beat', () => {
+      const hit = { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 25_090 }
+      const at400 = callsAt(lordState, hit, 400)
+      expect(bars(at400, '#8A3FD1')).toContain(lordBarW(at400, 25_090))
+      expect(bars(at400, '#FFFFFF')).toHaveLength(1)
+      const next = callsAt(apply(lordState, hit), { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 100)
+      expect(bars(next, '#FFFFFF')).toHaveLength(1)
+      expect(bars(next, '#8A3FD1')).toContain(lordBarW(next, 25_090))
+    })
+  })
+
+  it('the queue\'s "+n": over the last shown queued soldier\'s head with labels below; under the platforms with labels above', () => {
+    const st = { ...fighting(), queue: [2, 3, 4, 5].map((id) => sol({ id })) }
+    for (const [w, h] of [[390, 673], [320, 397]] as const) {
+      const lay = computeLayout(w, h, 1, 40)
+      const plus = textAt(callsAt(st, null, 0, {}, w, h), '+2')
+      expect(plus, `${w}`).toBeTruthy()
+      expect(plus!.y < lay.py, `${w}`).toBe(lay.labelsBelow)
+    }
+  })
+
+  it('a soldier out of its coffin shows its type line only: no ATK, no bar', () => {
+    const legion = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 2, strength: 100 }, coffins: 1, soldier: sol() }
+    const summon = { e: 'summon', world: 'feature', soldier: sol({ id: 2, type: 2 }), queued: true }
+    const calls = callsAt(legion, summon, 0.4 * beatMs(summon))
+    expect(textAt(calls, 'Knight')).toBeTruthy()
+    expect(textAt(calls, 'Knight · ATK 40')).toBeUndefined()
+    expect(bars(calls, '#4CFF7A')).toHaveLength(1) // the soldier in the fight only
   })
 })
