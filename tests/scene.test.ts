@@ -880,18 +880,21 @@ describe('health bars and labels', () => {
         expect(l, `${name} ${atk} @${w}`).toBeGreaterThanOrEqual(lay.laneX)
       }
     }
-    // the line keeps its ATK where it fits (390, 844), and drops it at 320
-    const with12960 = (w: number, h: number) => {
+    // the line keeps its ATK where it fits (844; 390 with a shorter ATK), and drops it where it does not (320; 390 at
+    // 12,960, where the giant's labels stand between the soldier's art and the giant)
+    const withAtk = (w: number, h: number, atk = 12_960) => {
       const calls: Call[] = []
       const st = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
-        soldier: sol({ type: 1, hp: 700, atk: 12_960, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
+        soldier: sol({ type: 1, hp: 700, atk, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
       createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st)
       return calls.filter(([k]) => k === 'fillText').map(([, a]) => String(a[0]))
     }
-    expect(with12960(390, 673)).toContain('Heavy Armour · ATK 12960')
-    expect(with12960(844, 293)).toContain('Heavy Armour · ATK 12960')
-    expect(with12960(320, 397)).toContain('Heavy Armour')
-    expect(with12960(320, 397)).not.toContain('Heavy Armour · ATK 12960')
+    expect(withAtk(844, 293)).toContain('Heavy Armour · ATK 12960')
+    expect(withAtk(390, 673, 600)).toContain('Heavy Armour · ATK 600')
+    for (const [w, h] of [[390, 673], [320, 397]]) {
+      expect(withAtk(w, h), `${w}`).toContain('Heavy Armour')
+      expect(withAtk(w, h), `${w}`).not.toContain('Heavy Armour · ATK 12960')
+    }
   })
 
   describe('the Undead Lord', () => {
@@ -1677,6 +1680,151 @@ describe('the owner\'s art: soldiers by level, monsters by tier and config', () 
       expect(s1, at).toBeLessThanOrEqual(middle)
       expect(m0, at).toBeGreaterThanOrEqual(middle)
       expect(m1, at).toBeLessThanOrEqual(L.laneX + L.laneW)
+    }
+  })
+})
+
+describe('the three Armored Giants', () => {
+  /** A Boss fight of `tier`: the feature world, its giant at full HP, and a soldier (a Knight L3 by default). */
+  const bossState = (tier: number, soldier: object = { id: 1, type: 2, level: 3, hp: 900, atk: 1_000, maxHp: 900 }) => {
+    const hp = RULES.boss.hp[tier - 1]
+    return { ...initialState(), world: 'feature', featureTier: tier, legion: { count: 1, strength: 100 }, soldier,
+      boss: { hp, maxHp: hp, counter: RULES.boss.counter[tier - 1] } }
+  }
+  /** The calls of one render of (state, beat) at t, on a w×h CSS px canvas at `dpr` (em 0.6 text). */
+  const renderAt = (state: object, beat: any, t: number, w: number, h: number, dpr: number): Call[] => {
+    const calls: Call[] = []
+    ;(globalThis as any).devicePixelRatio = dpr
+    try { createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(state, beat, t) } finally { delete (globalThis as any).devicePixelRatio }
+    return calls
+  }
+  const SIZES = [[320, 397], [390, 673], [844, 293]] as const
+
+  it('each boss tier is its own Armored Giant; a front picture is never mirrored; no featureTier is giant 1', () => {
+    for (const tier of [1, 2, 3]) {
+      const d = artDraws(callsAt(bossState(tier), null, 0), `boss-${tier}`)
+      expect(d, `tier ${tier}`).toHaveLength(1)
+      expect(d[0].flip, `tier ${tier}`).toBe(false)
+      for (const other of [1, 2, 3].filter((x) => x !== tier)) expect(artDraws(callsAt(bossState(tier), null, 0), `boss-${other}`)).toHaveLength(0)
+    }
+    expect(artDraws(callsAt({ ...bossState(2), featureTier: 0 }, null, 0), 'boss-1')).toHaveLength(1)
+    expect(artDraws(callsAt({ ...bossState(2), featureTier: 7 }, null, 0), 'boss-1')).toHaveLength(1)
+    const boss = { e: 'boss', tier: 3, hp: 26_090, counter: 500 }
+    expect(artDraws(callsAt({ ...bossState(1), boss: null }, boss, 0.6 * beatMs(boss)), 'boss-3')).toHaveLength(1)
+    // a failed Feature Spin fades the giant of its tier out
+    const exit = { e: 'exitFeature', cleared: false, kills: 35, quota: 35, bossHp: 3_210, bossMaxHp: 26_090 }
+    const fading = callsAt({ ...bossState(3), boss: { hp: 3_210, maxHp: 26_090, counter: 600 } }, exit, 0.1 * beatMs(exit))
+    expect(artDraws(fading, 'boss-3')).toHaveLength(1)
+    expect(artDraws(fading, 'boss-1')).toHaveLength(0)
+  })
+
+  it('a giant is 2.6 fighter heights where nothing caps it, the floor 2.0 wins over the width and label caps, and every real giant is within', async () => {
+    const real = readManifest()
+    const fake = (w: number, h: number) => ({ ...real['boss-1'], w, h, cols: [0, w - 1] as [number, number], feet: h - 1 })
+    try {
+      await loadArt({ image: stubImages(), manifest: { ...real, 'boss-1': fake(40, 100) } })
+      expect(artDraws(callsAt(bossState(1), null, 0), 'boss-1')[0].h).toBe(Math.round(2.6 * 24 * L390.s))
+      await loadArt({ image: stubImages(), manifest: { ...real, 'boss-1': fake(400, 100) } })
+      expect(artDraws(callsAt(bossState(1), null, 0), 'boss-1')[0].h).toBe(Math.round(2.0 * 24 * L390.s))
+    } finally {
+      await loadArt({ image: stubImages() })
+    }
+    for (const [w, h] of SIZES) for (const dpr of [1, 2, 3]) for (const tier of [1, 2, 3]) {
+      const at = `${w}x${h}@${dpr} tier ${tier}`
+      const L = computeLayout(w * dpr, h * dpr, dpr, 40)
+      const [d] = artDraws(renderAt(bossState(tier), null, 0, w, h, dpr), `boss-${tier}`)
+      expect(d.h, at).toBeGreaterThanOrEqual(Math.round(2.0 * 24 * L.s))
+      expect(d.h, at).toBeLessThanOrEqual(Math.round(2.6 * 24 * L.s))
+      expect(d.w, at).toBe(Math.round((real[`boss-${tier}`].w * d.h) / real[`boss-${tier}`].h))
+      expect(d.y + d.h, at).toBe(L.py + 2 * L.s) // feet on its platform
+      expect(d.y, at).toBeGreaterThanOrEqual(L.laneTop + L.hudH)
+      expect(d.x + d.w, at).toBeLessThanOrEqual(L.laneX + L.laneW)
+    }
+  })
+
+  it('320×568, giant 3 at 26,090 HP: the Giant\'s name and HP lie between the soldier\'s art and the giant, inside the lane', () => {
+    for (const dpr of [1, 2, 3]) for (const st of [bossState(3), { ...bossState(3), boss: { hp: 1, maxHp: 26_090, counter: 600 } }]) {
+      const at = `@${dpr} hp ${st.boss.hp}`
+      const calls = renderAt(st, null, 0, 320, 397, dpr)
+      const L = computeLayout(320 * dpr, 397 * dpr, dpr, 40)
+      const [sol] = artDraws(calls, 'soldier-knight-3')
+      const [giant] = artDraws(calls, 'boss-3')
+      expect(giant.h, at).toBe(Math.round(2.0 * 24 * L.s)) // at its floor
+      const lo = sol.x + sol.w
+      const hi = giant.x
+      for (const str of [S.undeadLord, S.lordHp(st.boss.hp, 26_090)]) {
+        const [l, r] = lineExtent(calls, str)
+        expect(l, `${at} ${str}`).toBeGreaterThanOrEqual(lo)
+        expect(r, `${at} ${str}`).toBeLessThanOrEqual(hi)
+      }
+      // its pills (the name's, then the HP's) and its bar's frame too
+      const name = calls.findIndex(([k, a]) => k === '=fillStyle' && a[0] === 'rgba(40, 10, 60, .8)')
+      const pills = calls.slice(name).filter(([k]) => k === 'roundRect').slice(0, 2).map(([, a]) => a.map(Number))
+      expect(pills, at).toHaveLength(2)
+      for (const [x, , pw] of pills) {
+        expect(x, at).toBeGreaterThanOrEqual(lo)
+        expect(x + pw, at).toBeLessThanOrEqual(hi)
+      }
+      const [bar] = rectsIn(calls, '#3a1418')
+      expect(bar[0] - 1, at).toBeGreaterThanOrEqual(lo)
+      expect(bar[0] + bar[2] + 1, at).toBeLessThanOrEqual(hi)
+      expect(lo, at).toBeGreaterThanOrEqual(L.laneX)
+      expect(giant.x + giant.w, at).toBeLessThanOrEqual(L.laneX + L.laneW)
+    }
+  })
+
+  it('the giant\'s labels sit between the widest soldier and the giant at every size and tier, and keep their place as its HP falls', () => {
+    for (const [w, h] of SIZES) for (const dpr of [1, 2, 3]) for (const tier of [1, 2, 3]) {
+      const at = `${w}x${h}@${dpr} tier ${tier}`
+      const full = renderAt(bossState(tier), null, 0, w, h, dpr)
+      const max = RULES.boss.hp[tier - 1]
+      const low = renderAt({ ...bossState(tier), boss: { hp: 7, maxHp: max, counter: 1 } }, null, 0, w, h, dpr)
+      const [sol] = artDraws(full, 'soldier-knight-3')
+      const [giant] = artDraws(full, `boss-${tier}`)
+      expect(artDraws(low, `boss-${tier}`)[0], at).toEqual(giant)
+      for (const str of [S.undeadLord, S.lordHp(max, max)]) {
+        const [l, r] = lineExtent(full, str)
+        expect(l, `${at} ${str}`).toBeGreaterThanOrEqual(sol.x + sol.w)
+        expect(r, `${at} ${str}`).toBeLessThanOrEqual(giant.x)
+      }
+      expect(lineExtent(low, S.undeadLord), at).toEqual(lineExtent(full, S.undeadLord))
+    }
+  })
+
+  it('layout().lord covers every tier\'s giant', () => {
+    for (const [w, h] of SIZES) {
+      const sc = createScene(fakeCanvas(w, h, [], { em: 0.6 }), { reducedMotion: false, lineRoom: 40 })
+      sc.render(initialState())
+      const lay = sc.layout()
+      for (const tier of [1, 2, 3]) {
+        const [d] = artDraws(callsAt(bossState(tier), null, 0, {}, w, h), `boss-${tier}`)
+        const at = `${w}x${h} tier ${tier}`
+        expect(d.x, at).toBeGreaterThanOrEqual(lay.lord.x)
+        expect(d.y, at).toBeGreaterThanOrEqual(lay.lord.y)
+        expect(d.x + d.w, at).toBeLessThanOrEqual(lay.lord.x + lay.lord.w)
+        expect(d.y + d.h, at).toBeLessThanOrEqual(lay.lord.y + lay.lord.h)
+      }
+    }
+  })
+
+  it('a giant whose picture fails to load draws nothing of itself, and its beats still draw their labels and effects', async () => {
+    try {
+      await loadArt({ image: stubImages(['boss-']) })
+      const st = bossState(2)
+      const beats: [object, any, number][] = [
+        [{ ...st, boss: null }, { e: 'boss', tier: 2, hp: 9_890, counter: 450 }, 0.6],
+        [st, { e: 'bossHit', dmg: 1_000, crit: true, bossHp: 8_890 }, 0.5],
+        [st, { e: 'bossCounter', dmg: 450, soldierHp: 450 }, 0.5],
+        [{ ...st, boss: { hp: 0, maxHp: 9_890, counter: 450 } }, { e: 'bossFall', prize: 1, treasure: 100, pay: 1, total: 1 }, 0.05],
+      ]
+      for (const [state, b, t] of beats) {
+        let calls: Call[] = []
+        expect(() => { calls = callsAt(state, b, t * beatMs(b)) }, b.e).not.toThrow()
+        expect(calls.filter(([k, a]) => k === 'drawImage' && /\/boss-/.test(String((a[0] as any)?.src))), b.e).toHaveLength(0)
+        expect(calls.some(([k, a]) => k === 'fillText' && a[0] === S.undeadLord), b.e).toBe(true)
+      }
+    } finally {
+      await loadArt({ image: stubImages() })
     }
   })
 })

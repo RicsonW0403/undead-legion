@@ -49,7 +49,7 @@ describe('sprites', () => {
 
   it('every name in the asset manifest is a sprite', () => {
     const all = names(ASSETS)
-    expect(all.length).toBe(3 * 3 + 5 * 5 + 1 + 1 + 6 + 3 + 1)
+    expect(all.length).toBe(3 * 3 + 5 * 5 + 3 + 1 + 6 + 3 + 1)
     for (const n of all) expect(hasSprite(n), n).toBe(true)
   })
 
@@ -75,9 +75,16 @@ describe('sprites', () => {
     for (const n of old) expect(SPRITES, n).not.toHaveProperty(n)
   })
 
-  it('draws the Undead Lord at least twice a monster\'s height, and has a coffin and its lid', () => {
-    const lord = SPRITES[ASSETS.boss]
-    expect(lord.h / (lord.res ?? 1)).toBeGreaterThanOrEqual(2 * 24)
+  it('the boss is three Armored Giants from the manifest, each taller than any monster picture, and has a coffin and its lid', () => {
+    const manifest = readManifest()
+    expect(ASSETS.boss).toEqual(['boss-1', 'boss-2', 'boss-3'])
+    const tallest = Math.max(...ASSETS.monsters.flat().map((n: string) => manifest[n].h))
+    for (const n of ASSETS.boss) {
+      expect(manifest, n).toHaveProperty(n)
+      expect(SPRITES, n).not.toHaveProperty(n)
+      expect(manifest[n].h, n).toBeGreaterThan(tallest)
+    }
+    expect(SPRITES).not.toHaveProperty('undeadLord')
     expect(SPRITES).toHaveProperty(ASSETS.coffin)
     expect(SPRITES).toHaveProperty('coffinLid')
   })
@@ -86,7 +93,7 @@ describe('sprites', () => {
     expect(ASSETS.soldiers).toEqual(['infantry', 'heavyArmour', 'knight'].map((t) => [1, 2, 3].map((l) => `soldier-${t}-${l}`)))
     expect(ASSETS.monsters).toEqual([1, 2, 3, 4, 5].map((t) => [4, 5, 6, 7, 8].map((lv) => `monster-${t}-${lv}`)))
     expect(ASSETS.symbols).toEqual(['symInfantry', 'symHeavyArmour', 'symKnight', 'symCrystal', 'symSkull', 'symTombstone'])
-    expect(ASSETS.boss).toBe('undeadLord')
+    expect(ASSETS.boss).toEqual(['boss-1', 'boss-2', 'boss-3'])
     expect(ASSETS.coffin).toBe('coffin')
   })
 

@@ -47,7 +47,7 @@ import { ASSETS } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
 import { BIG_BOOST, TL, TRAIL, beatClock, beatMs } from './playback.js';
-import { SPRITES, drawSprite, hasSprite, spriteInfo } from './sprites.js';
+import { SPRITES, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
 // The slot cabinet, in art px at the reel scale: a crest standing on the body's top, three column windows (each a
@@ -84,7 +84,8 @@ const QUEUE_SHOWN = 2;
 const GAP_MIN = 28;
 const GAP_MAX = 46;
 const LANE_MIN = QUEUE_MARGIN + 4 * GAP_MIN + PLATFORM_W; // 152 art px: platforms 28 apart at the tightest
-const LORD = 48; // the Undead Lord's box, twice a fighter's height
+const GIANT_H = 2.6; // an Armored Giant's height (fighter heights) where the window and its labels allow
+const GIANT_MIN = 2.0; // its floor, which wins over every cap
 const COFFIN_W = 16;
 const COFFIN_H = 24;
 const COFFIN_LID = 'coffinLid'; // the coffin's lid alone, in the coffin's box (not a game role, so not in ASSETS)
@@ -92,17 +93,10 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// The first row of each sprite with a visible pixel, so labels sit just above the art rather than the 24 px box.
-function spriteTop(name) {
-  // in scene units: a res-2 sprite's art rows count half
-  const { top, res } = spriteInfo(name);
-  return Math.floor(top / res);
-}
-
-/** The first and last columns of a sprite with a visible pixel (art px of a res-1 sprite), mirrored when `flip`. */
-function spriteCols(name, flip) {
-  const { w, cols: [a, b] } = spriteInfo(name);
-  return flip ? [w - 1 - b, w - 1 - a] : [a, b];
+/** A picture's drawn size (device px) at `f` fighter heights: whole px, its aspect kept (as createScene's artAt). */
+function pictureSize(info, f, s) {
+  const h = Math.round(f * FIGHTER * s);
+  return { w: Math.round((info.w * h) / info.h), h };
 }
 
 /** For each row of a sprite, its first and last visible columns ([-1, -1] for an empty row). */
@@ -250,16 +244,53 @@ export function bannerBand(L, scale = 1.6) {
 }
 
 /**
- * The Undead Lord's 48×48 box (device px) standing on the monster's platform, centred on it but kept inside the
- * lane by its right edge; `left`, `right` and `top` are its art's edges (it faces left), `feet` its box's bottom.
+ * The right edge (device px) of the widest soldier picture at its level's size standing on platform 0, as artAt
+ * places it (from the manifest, so it does not change with the soldier on the lane): the giant's labels keep right of it.
  */
-function lordBoxOf(L) {
+function soldierRoomOf(L) {
   const s = L.s;
-  const [a, b] = spriteCols(ASSETS.boss, true);
-  const centred = L.platforms[4] + (PLATFORM_W / 2) * s - (LORD / 2) * s;
-  const x = Math.round(Math.min(centred, L.laneX + L.laneW - (b + 1) * s));
-  const y = L.py + 2 * s - LORD * s;
-  return { x, y, left: x + a * s, right: x + (b + 1) * s, top: y + (hasSprite(ASSETS.boss) ? spriteTop(ASSETS.boss) : 0) * s, feet: y + LORD * s };
+  const cx = L.platforms[0] + 4 * s + (FIGHTER * s) / 2;
+  let right = L.platforms[0] + (4 + FIGHTER) * s; // the plain 24×24 box
+  ASSETS.soldiers.forEach(levels => levels.forEach((name, i) => {
+    const info = spriteInfo(name);
+    if (!info?.image) return;
+    const { w } = pictureSize(info, SOLDIER_H[i], s);
+    right = Math.max(right, Math.round(cx - w / 2) + w);
+  }));
+  return right;
+}
+
+/**
+ * The Armored Giant of boss `tier` (1..3) standing on the monster's platform, in device px, as artAt's boxes:
+ * { x, y, w, h } where it is drawn, `k` its scale, `flip` (a front picture never is), `left`, `right` and `top` its
+ * art's edges and `feet` its bottom. Centred on the platform but kept inside the lane by its right edge. It is GIANT_H
+ * fighter heights tall, capped by the stats bar (with a gap), by the lane's right half across, and by its labels'
+ * room: `labelW` (its widest label pill) and 4 art px must fit between the widest soldier and it. The floor GIANT_MIN
+ * wins over every cap.
+ */
+function giantBoxOf(L, tier, labelW = 0) {
+  const s = L.s;
+  const info = spriteInfo(ASSETS.boss[tier - 1]) ?? { w: 1, h: 1, cols: [0, 0], top: 0, facing: 'front' };
+  const feet = L.py + 2 * s;
+  const gap = Math.max(2, Math.round(L.font * 0.15));
+  const byTop = feet - (L.laneTop + L.hudH + gap);
+  const byWidth = Math.floor((Math.floor(L.laneW / 2) * info.h) / info.w);
+  const widthOf = h => Math.round((info.w * h) / info.h);
+  const centre = L.platforms[4] + (PLATFORM_W / 2) * s;
+  const xOf = h => Math.round(Math.min(centre - widthOf(h) / 2, L.laneX + L.laneW - widthOf(h)));
+  // byLabels: the largest whole height whose box leaves the labels their room (its left edge moves left as it grows).
+  const least = Math.round(GIANT_MIN * FIGHTER * s);
+  const room = soldierRoomOf(L) + labelW + 4 * s;
+  let h = Math.min(Math.round(GIANT_H * FIGHTER * s), byTop, byWidth);
+  while (h > least && xOf(h) < room) h--;
+  h = Math.max(least, h);
+  const w = widthOf(h);
+  const x = xOf(h);
+  const y = feet - h;
+  const flip = info.facing === 'right'; // it faces left: mirrored only when its picture faces right
+  const [a, b] = flip ? [info.w - 1 - info.cols[1], info.w - 1 - info.cols[0]] : info.cols;
+  const kx = w / info.w;
+  return { x, y, k: h / info.h, flip, left: x + Math.round(a * kx), right: x + Math.round((b + 1) * kx), top: y + Math.round((info.top * h) / info.h), feet, w, h };
 }
 
 // ---------- backdrops, painted once per size and world into an offscreen canvas ----------
@@ -1132,9 +1163,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
-  /** One label line centred on cx with its top at y: an icon and a number. Returns the line height. */
-  function labelLine(cx, y, icon, str, color) {
-    const size = L.font;
+  /** One label line centred on cx with its top at y: an icon and a number (at `size`). Returns the line height. */
+  function labelLine(cx, y, icon, str, color, size = L.font) {
     const lineH = Math.round(size * 1.35);
     const is = Math.max(1, Math.floor(size / 7));
     const iconW = 7 * is;
@@ -1271,8 +1301,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const feet = Math.round(at.y + FIGHTER * s);
     let w, h, k;
     if (info.image) {
-      h = Math.round(f * FIGHTER * s);
-      w = Math.round((info.w * h) / info.h);
+      ({ w, h } = pictureSize(info, f, s));
       if (w > maxW) {
         w = maxW;
         h = Math.round((info.h * maxW) / info.w);
@@ -1774,30 +1803,58 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     for (let i = Math.max(0, count - st.coffins); i < count; i++) if (i !== except) drawCoffin(i);
   }
 
+  /** The boss tier whose Armored Giant this frame draws: a boss beat's, else the Feature Spin's (anything not 1..3 is 1). */
+  const giantTier = (st, b) => {
+    const t = b?.e === 'boss' ? b.tier : st.featureTier;
+    return [1, 2, 3].includes(t) ? t : 1;
+  };
+  /** The giant's label pills at `size`: the name's and the HP line's (its icon too) widths, each with both paddings. */
+  function lordPills(size, hpStr) {
+    const padX = Math.round(size * 0.35);
+    const nameW = textWidth(S.undeadLord, size);
+    const hpW = 7 * Math.max(1, Math.floor(size / 7)) + Math.round(size * 0.3) + textWidth(hpStr, size); // as labelLine
+    return { padX, nameW, hpW, w: Math.max(nameW + Math.round(size * 0.7), hpW + 2 * padX) };
+  }
   /**
-   * The Undead Lord's 48×48 box (device px) standing on the monster's platform, centred on it but kept inside the
-   * lane by its right edge; `left`, `right` and `top` are its art's edges (it faces left).
+   * This frame's giant (fitLabels sets it from the beat and state): its `tier`, its box (giantBoxOf, sized for its
+   * labels at the fight's max HP, so it never changes as the HP falls) and its labels' font `size`: L.font, or where
+   * the floor left them too little room between the widest soldier and the giant, a px smaller at a time (to 9·dpr).
    */
-  const lordBox = () => lordBoxOf(L);
+  let giant = null;
+  function fitGiant(st, b) {
+    const tier = giantTier(st, b);
+    const boss = b?.e === 'boss' ? { hp: b.hp, maxHp: b.hp } : st.boss;
+    const maxStr = isObj(boss) ? S.lordHp(Math.max(1, num(boss.maxHp, 1)), Math.max(1, num(boss.maxHp, 1))) : null;
+    const box = giantBoxOf(L, tier, maxStr ? lordPills(L.font, maxStr).w : 0);
+    let size = L.font;
+    if (maxStr) {
+      const room = box.left - soldierRoomOf(L) - 4 * L.s;
+      const least = Math.min(L.font, Math.round(9 * L.dpr));
+      while (size > least && lordPills(size, maxStr).w > room) size--;
+    }
+    giant = { tier, box, size };
+  }
+  /** The giant's box (giantBoxOf's) this frame. */
+  const lordBox = () => giant?.box ?? giantBoxOf(L, 1);
   /**
-   * Where the Lord's labels go at `hp`: their centre, sizes and HP string, and `left`, the leftmost device px they
-   * cover (the name pill, the HP pill with its icon, the bar's frame).
+   * Where the giant's labels go at `hp`: their centre (half way between the widest soldier and the giant), sizes and
+   * HP string, and `left` / `right`, the outermost device px they cover (the name pill, the HP pill with its icon,
+   * the bar's frame); `top` / `bottom` their rows'.
    */
   function lordLabelsAt(boss, hp) {
     const s = L.s;
     const box = lordBox();
-    const size = L.font;
+    const size = giant?.size ?? L.font;
     const lineH = Math.round(size * 1.35);
     const gap = Math.max(2, Math.round(size * 0.15));
     const barH = Math.max(3, Math.round(size * 0.35));
-    const roomL = standAt(0).x + FIGHTER * s;
+    const roomL = soldierRoomOf(L);
     const cx = Math.round((roomL + box.left) / 2);
     const max = Math.max(1, num(boss.maxHp, 1));
     const hpStr = S.lordHp(Math.max(0, Math.round(num(hp))), max);
-    const barW = clamp(Math.max(textWidth(hpStr, size), textWidth(S.undeadLord, size)) + 2 * size, 40 * s, box.left - roomL - 4 * s);
-    const nameW = textWidth(S.undeadLord, size);
-    const padX = Math.round(size * 0.35);
-    const hpW = 7 * Math.max(1, Math.floor(size / 7)) + Math.round(size * 0.3) + textWidth(hpStr, size); // as labelLine
+    const { padX, nameW, hpW } = lordPills(size, hpStr);
+    // The bar is as wide as its longest text and more, 40 art px at least, but never wider than the room beside the giant.
+    const barW = Math.min(box.left - roomL - 4 * s, Math.max(40 * s, Math.max(textWidth(hpStr, size), nameW) + 2 * size));
     const left = Math.min(cx - nameW / 2 - padX, Math.round(cx - hpW / 2) - padX, Math.round(cx - barW / 2) - 1);
     const right = Math.max(cx + nameW / 2 + padX, Math.round(cx + hpW / 2) + padX, Math.round(cx + barW / 2) + 1);
     const top = Math.max(L.laneTop + L.hudH + gap, box.top);
@@ -1810,23 +1867,25 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     pill(cx - nameW / 2 - Math.round(size * 0.35), y, nameW + Math.round(size * 0.7), lineH, 'rgba(40, 10, 60, .8)');
     text(S.undeadLord, cx - nameW / 2, y + lineH / 2 + 1, { size, color: '#e8c8ff' });
     y += lineH + gap;
-    y += labelLine(cx, y, 'iconHeart', hpStr, '#ffe2e2') + gap;
+    y += labelLine(cx, y, 'iconHeart', hpStr, '#ffe2e2', size) + gap;
     drawBar(cx, y, { hp, max, color: '#8A3FD1', trail, w: barW, h: barH, empty: '#3a1418' });
   }
   /**
-   * The Lord, facing left: `rise` (0..1) brings it up out of the ground (and below 1 sinks it back); `trail`: its bar's;
-   * `flash`, `tint`, `sx`, `sy` and `rot` as drawSoldier's (it turns about its back foot, on the right).
+   * The giant of this frame's tier, facing left: `rise` (0..1) brings it up out of the ground (and below 1 sinks it
+   * back); `trail`: its bar's; `flash`, `tint`, `sx`, `sy` and `rot` as drawSoldier's (it turns about its back foot, on
+   * the right). A picture that has not loaded draws nothing; its labels still do.
    */
   function drawLord(boss, { dx = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp = boss.hp, trail = null, rise = 1 } = {}) {
-    const s = L.s;
     const box = lordBox();
+    const name = ASSETS.boss[(giant?.tier ?? 1) - 1];
+    const look = { flip: box.flip, flash, tint, size: [box.w, box.h] };
     faded(alpha, () => {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(0, 0, L.W, box.y + LORD * s);
+      ctx.rect(0, 0, L.W, box.feet);
       ctx.clip();
       posed({ left: box.left + dx, right: box.right + dx, feet: box.feet }, 'right', { sx, sy, rot },
-        () => drawSprite(ctx, ASSETS.boss, box.x + dx, box.y + Math.round((1 - rise) * LORD) * s, s, { flip: true, flash, tint }));
+        () => drawSprite(ctx, name, box.x + dx, box.y + Math.round((1 - rise) * box.h), box.k, look));
       ctx.restore();
       if (labels > 0) faded(labels, () => drawLordLabels(boss, hp, trail));
     });
@@ -1915,6 +1974,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // With the Undead Lord on the lane, the soldier's labels keep left of the Lord's (their widest HP string, its max,
     // so the room does not change as the HP falls).
     const boss = b?.e === 'boss' ? { hp: b.hp, maxHp: b.hp } : st.boss;
+    fitGiant(st, b);
     soldierRight = null;
     if (isObj(boss)) soldierRight = Math.min(soldierRightEdge(), lordLabelsAt(boss, num(boss.maxHp)).left - midGap());
     const sols = [];
@@ -1955,7 +2015,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const worldFade = e === 'enterFeature' ? 1 - span(t, 0.15, 0.45) : e === 'exitFeature' ? 1 - span(t, 0.15, 0.45) : 1;
     // A V7.2 Feature Spin (it began with a legion beat): coffins, hidden boosts, the entry reveal.
     const legion = !!st.legion && st.world === 'feature';
-    const lord = lordBox();
     // Real and animation ms into the beat (beatClock): the bodies move, the bars drop and the flashes fade on the
     // animation's clock (held through the hit-stop); the trails, numbers and the strike's marks run in real ms from contact.
     const { ms, anim } = b ? beatClock(b, t, reduced()) : { ms: 0, anim: 0 };
@@ -1963,6 +2022,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const chest = e && Object.hasOwn(CHEST_OF, e) ? CHEST_OF[e] : null;
     const opening = chest ? span(anim, b.dropped === true ? 0 : TL.drop.end, beatMs(b)) : 0;
     fitLabels(st, b);
+    const lord = lordBox();
     // The fighters' art, and how far a strike or counter travels: until the centres are the spec's distance apart (70
     // and 80 px, the Lord's 150 and 170), never overlapping by more than 2 art px.
     const sol = st.soldier;
@@ -2226,8 +2286,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       return drawChest(chest, opening, at);
     };
-    // The Lord's damage numbers rise over its chest (its labels are beside it).
-    const onLord = { x: Math.round((lord.left + lord.right) / 2), y: lord.top + 16 * s };
+    // The Lord's damage numbers rise over its chest (a third of the way down; its labels are beside it).
+    const onLord = { x: Math.round((lord.left + lord.right) / 2), y: lord.top + Math.round((lord.feet - lord.top) / 3) };
     // The strike's and the counter's marks: the slash, star and claws in real ms from contact (they play through the
     // hit-stop), the debris on the animation's clock (it waits out the freeze); seeded by the blow (its damage and the HP
     // it left) and the kills so far.
@@ -2749,7 +2809,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * inside (`top` is the window's top, over its stats bar; `ground` the platforms' bottom, `bottom` the inside's);
    * `bar`: the stats bar; `banner`: the end banner's band; `window`: the framed window; `lever`: where a tap pulls
    * the lever (at least 44×44);
-   * `lord`: where the Undead Lord stands (its art, head to feet); `side`: in portrait, the free wall right of the
+   * `lord`: where the Armored Giant stands, any tier's (its art, head to feet); `side`: in portrait, the free wall right of the
    * cabinet's body under the lever (to the scene's edge), or null.
    */
   function layout() {
@@ -2764,7 +2824,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const lw = right - lx + clamp(tap - (right - lx), 0, Math.max(0, free - Math.round(2 * L.dpr)));
     const ly = L.cabY + (PIVOT_Y - ARM - 5) * r;
     const bottom = L.cabY + CAB_H * r;
-    const lord = lordBoxOf(L);
+    // Every tier's giant at its largest (no labels beside it): Skip keeps clear of it whatever the tier.
+    const giants = [1, 2, 3].map(t => giantBoxOf(L, t, 0));
+    const lord = { left: Math.min(...giants.map(g => g.left)), right: Math.max(...giants.map(g => g.right)),
+      top: Math.min(...giants.map(g => g.top)), feet: Math.max(...giants.map(g => g.feet)) };
     const band = bannerBand(L, 1.8); // the end banner's
     const sideX = L.cabX + BODY_W * r;
     const sideY = L.cabY + (PIVOT_Y + 9) * r; // under the lever's plate

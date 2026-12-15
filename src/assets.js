@@ -4,7 +4,7 @@ export const ASSETS = {
   soldiers: TYPES.map(t => [1, 2, 3].map(level => `soldier-${t}-${level}`)), // [type 0..2][level 1..3]: the owner's pictures
   // [tier 1..5][config % 5 = 0..4]: Slime, Skeleton, Zombie, Demon, Death Knight at Lv4..Lv8, the same in both modes
   monsters: [1, 2, 3, 4, 5].map(tier => [4, 5, 6, 7, 8].map(lv => `monster-${tier}-${lv}`)),
-  boss: 'undeadLord',
+  boss: ['boss-1', 'boss-2', 'boss-3'], // [tier 1..3]: the owner's Armored Giants
   coffin: 'coffin',
   symbols: ['symInfantry', 'symHeavyArmour', 'symKnight', 'symCrystal', 'symSkull', 'symTombstone'], // SYMBOLS order
   chests: { heal: 'chestGreen', gold: 'chestGold', feature: 'chestPurple' },
