@@ -975,6 +975,26 @@ describe('hit feel', () => {
     expect(alphaOf(callsAt(mon, kill, beatMs(kill) - 1), '−50')).toBe(1)
   })
 
+  it('the numbers rise from contact, also where they stand under the heads (320×568) and on the Lord\'s robe', () => {
+    const yAt = (state: object, b: any, contact: number, age: number, str: string, w: number, h: number) =>
+      textAt(callsAt(state, b, contact + age, {}, w, h), str)!.y
+    const cases: [object, any, number, string, number, number][] = [
+      [mon, hit, 220, '−40', 320, 397],
+      [mon, crit, 220, 'Critical! One hit!', 320, 397],
+      [mon, counter, 270, '−20', 320, 397],
+      [mon, counter, 270, S.counterNote, 320, 397],
+      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 270, '−600', 320, 397],
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 220, '−360!', 390, 673], // on the robe
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 220, '−360!', 320, 397],
+      [mon, crit, 220, 'Critical! One hit!', 844, 293],
+    ]
+    for (const [state, b, contact, str, w, h] of cases) {
+      const ys = [5, 100, 200].map((age) => yAt(state, b, contact, age, str, w, h))
+      expect(ys[1], `${str} @${w}`).toBeLessThan(ys[0])
+      expect(ys[2], `${str} @${w}`).toBeLessThan(ys[1])
+    }
+  })
+
   it('a Strike-held bossHit (t = 0) draws nothing of the hit: no slash, shards, star, glow, number or shake', () => {
     const calls: Call[] = []
     createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })

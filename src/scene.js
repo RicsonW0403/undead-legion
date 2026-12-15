@@ -789,10 +789,20 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   const lineGap = () => Math.max(1, Math.round(L.font * 0.1));
-  /** A stack of floating lines' rows (each line's height by its size before any pop), its height and its last row's. */
+  /** A stack of floating lines' rows (each line's height by its size at the top of its pop), its height and its last row's. */
   function stackOf(lines) {
-    const rows = lines.map(l => ({ ...l, size: l.size ?? specFont(24), weight: l.weight ?? 900 })).map(r => ({ ...r, h: Math.round(r.size * 1.15) }));
+    const rows = lines.map(l => ({ ...l, size: l.size ?? specFont(24), weight: l.weight ?? 900 }))
+      .map(r => ({ ...r, h: Math.round(r.size * Math.max(1, r.pop ?? 1) * 1.15) }));
     return { rows, h: rows.reduce((sum, r) => sum + r.h, 0) + (rows.length - 1) * lineGap(), last: rows[rows.length - 1].h };
+  }
+  /**
+   * Where a stack whose top may go no higher than `ceil` starts (its last line's centre), so that it rises to `ceil`:
+   * up to the full rise (`rise` spec px) lower, as far as the room down to the platforms' bottom allows.
+   */
+  function risingTo(lines, ceil, rise = 40) {
+    const { h, last } = stackOf(lines);
+    const drop = clamp(L.py + PLATFORM_H * L.s - (ceil + h), 0, Math.round(rise * L.sp));
+    return ceil + drop + h - last / 2;
   }
   /**
    * Lines of floating text, top to bottom (`str`, and each its own `size`, `color`, `pop`, `weight`), the last centred
@@ -1804,7 +1814,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const numbers = (lines, over, age, { lo, hi, ceil = heads, right = null, life }) => {
       const { h, last: lastH } = stackOf(lines);
       if (over.y + lastH / 2 - h >= L.laneTop + L.hudH + lineGap()) floatLines(lines, over.x, over.y, age, { right, life });
-      else floatLines(lines, (lo + hi) / 2, ceil + h - lastH / 2, age, { left: lo, right: hi, ceil, life });
+      else floatLines(lines, (lo + hi) / 2, risingTo(lines, ceil), age, { left: lo, right: hi, ceil, life });
     };
     // A number lives to its beat's end from contact (so it fades out with the beat), but a killing blow's 800 ms: the
     // kill beat carries it on.
@@ -1840,11 +1850,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const labels = lordLabelsAt(boss ?? {}, num(boss?.hp));
         const widest = Math.max(...lines.map(l => textWidth(l.str, Math.round(l.size * (l.pop ?? 1)), 900)));
         if (widest <= L.laneX + L.laneW - L.pad - (labels.right + roomGap)) {
-          floatLines(lines, onLord.x, onLord.y, ms - TL.hit.contact, { left: labels.right + roomGap, life: lifeFrom(TL.hit.contact) });
+          // (from low enough that it can rise to the stats bar: it is clear of the labels sideways)
+          const y = Math.max(onLord.y, risingTo(lines, L.laneTop + L.hudH + lineGap()));
+          floatLines(lines, onLord.x, y, ms - TL.hit.contact, { left: labels.right + roomGap, life: lifeFrom(TL.hit.contact) });
         } else {
-          const { h, last: lastH } = stackOf(lines);
           const ceil = labels.bottom + lineGap();
-          floatLines(lines, onLord.x, ceil + h - lastH / 2, ms - TL.hit.contact, { ceil, life: lifeFrom(TL.hit.contact) });
+          floatLines(lines, onLord.x, risingTo(lines, ceil), ms - TL.hit.contact, { ceil, life: lifeFrom(TL.hit.contact) });
         }
         break;
       }
