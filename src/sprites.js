@@ -728,34 +728,6 @@ export const SPRITES = {
       '...0...',
     ],
   },
-  // Label icon: attack.
-  iconSword: {
-    w: 7, h: 7,
-    palette: ['#10141a', '#dfe5ec', '#7c8590', '#b08a3a'],
-    rows: [
-      '.....01',
-      '....012',
-      '...012.',
-      '3.012..',
-      '.312...',
-      '.23....',
-      '3..3...',
-    ],
-  },
-  // Label icon: a monster's pay.
-  iconCoin: {
-    w: 7, h: 7,
-    palette: ['#2a1a04', '#ffd040', '#fff4b0', '#c89020'],
-    rows: [
-      '..000..',
-      '.012130',
-      '0121130',
-      '0121130',
-      '0111130',
-      '.03330.',
-      '..000..',
-    ],
-  },
 };
 
 // Each sprite is painted once at 1× into a small canvas (and once more per tint as a silhouette of that colour, for

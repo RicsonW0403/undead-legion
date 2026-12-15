@@ -1389,6 +1389,25 @@ describe('the chest drop', () => {
   const fillStyles = (state: object, beat: any, ms: number, opts: object = {}): string[] =>
     callsAt(state, beat, ms, opts).filter(([k]) => k === '=fillStyle').map(([, a]) => String(a[0]))
 
+  it('R12: the burst\'s glow (discs) is a flash: drawn at 150 ms, but not under reduced motion (the trail, sparks and ring stay)', () => {
+    const gold = { ...kill, ahead: { chests: ['gold'], stage: null } }
+    const discs = (opts: object) => {
+      let fill: unknown
+      const stack: unknown[] = []
+      let n = 0
+      for (const [k, a] of callsAt(st, gold, 150, opts)) {
+        if (k === '=fillStyle') fill = a[0]
+        else if (k === 'save') stack.push(fill)
+        else if (k === 'restore') fill = stack.pop()
+        else if (k === 'arc' && fill === '#FFCF4A') n++
+      }
+      return n
+    }
+    expect(discs({})).toBeGreaterThan(0)
+    expect(discs({ reducedMotion: true })).toBe(0)
+    expect(chestDraws(st, gold, 300, { reducedMotion: true })).toHaveLength(1) // the chest itself still flies
+  })
+
   it('the first chest bursts out of the breaking monster in the kill beat, flies alone and lands mid-lane', () => {
     expect(L.rs).not.toBe(L.s) // the reels' 16 px symbols are not counted as chests
     expect(chestDraws(st, kill, 100)).toHaveLength(0)

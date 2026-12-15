@@ -54,7 +54,7 @@ import { cryptoInt } from './random.js';
 import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
-import { beatCues } from './cues.js';
+import { beatCues, lagCues } from './cues.js';
 import { S } from './strings.js';
 import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, placeSkip, render, showLine, toggleAutoMenu } from './ui.js';
 
@@ -294,9 +294,10 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   /**
    * The sound of beat i: src/cues.js says which sounds play at which ms from player.state, the state before it.
    */
-  function beatSound(i, ev, late) {
+  function beatSound(i, ev, late, over = 0) {
     if (late || !ev) return;
-    const cues = beatCues(ev, player.state, { i, speed: player.speed });
+    // A frame that came `over` ms after the beat's start is that much into it: its cues shift earlier by as much.
+    const cues = lagCues(beatCues(ev, player.state, { i, speed: player.speed }), over);
     if (!cues.length) return;
     sounds?.push(ev.e);
     for (const c of cues) sfx[c.sfx](...c.args);

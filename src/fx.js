@@ -1,7 +1,7 @@
 // Seeded effects maths: pure functions of (seed, ms), no DOM and no Math.random, so a frame draws the same every time.
 // Units are spec px (y down) and ms.
 
-/** A deterministic 0..1 value for an integer, so the backgrounds look the same on every frame. */
+/** A deterministic 0..1 value for an integer, so effects look the same on every frame. */
 export function hash(n) {
   let x = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);

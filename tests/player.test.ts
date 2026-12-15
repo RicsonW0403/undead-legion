@@ -24,13 +24,14 @@ function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: (
   let queue: Array<(ts: number) => void> = []
   const renders: Array<{ state: any; beat: any; t: number }> = []
   const events: Array<[number, any, boolean]> = []
+  const overs: number[] = []
   const done: any[] = []
   const scene = { render: (state: any, beat: any = null, t = 0) => { renders.push({ state, beat, t }) } }
   const player = createPlayer({
     scene,
     now: () => clock,
     raf: (cb: (ts: number) => void) => { queue.push(cb) },
-    onEvent: (i: number, ev: any, late: boolean) => { events.push([i, ev, late]) },
+    onEvent: (i: number, ev: any, late: boolean, over: number) => { events.push([i, ev, late]); overs.push(over) },
     onDone: (s: any) => { done.push(s) },
     ...opts,
   })
@@ -47,10 +48,28 @@ function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: (
     while (done.length === 0 && clock - start < limit) frame(step)
     return clock - start
   }
-  return { player, renders, events, done, frame, runOut, pending: () => queue.length, now: () => clock }
+  return { player, renders, events, overs, done, frame, runOut, pending: () => queue.length, now: () => clock }
 }
 
 describe('createPlayer', () => {
+  it('onEvent gets how many ms late its beat started: 0 on time, the overshoot after a late frame', () => {
+    const ev = fight(1)
+    const a = annotate(ev)
+    const r = rig()
+    r.player.play(ev, 1)
+    expect(r.overs[0]).toBe(0)
+    r.frame(beatMs(a[0]) + 40) // the frame comes 40 ms after the first beat ended
+    expect(r.events[1].slice(0, 1)).toEqual([1])
+    expect(r.events[1][2]).toBe(false)
+    expect(r.overs[1]).toBe(40)
+    // a frame that passes over a whole beat: that beat is late, with its own overshoot; the next carries the rest
+    r.frame(beatMs(a[1]) + beatMs(a[2]) + 25)
+    expect(r.events[2][2]).toBe(true)
+    expect(r.overs[2]).toBe(beatMs(a[2]) + 25 + 40) // the 40 ms of beat 1 carried on
+    expect(r.events[3][2]).toBe(false)
+    expect(r.overs[3]).toBe(25 + 40)
+  })
+
   it('hands the scene and onEvent the annotated beats', () => {
     const ev = playRound(RULES, forced({ opening: [0], heal: [0] }, seededDraw(6)), { record: true, reelDraw: seededDraw(7) }).events!
     const a = annotate(ev)

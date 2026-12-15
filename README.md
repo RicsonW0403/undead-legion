@@ -120,9 +120,8 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   comes after that round has played, Feature Spin included), when the balance is below the bet, when a round wins
   100× the bet or more, on an error (a spin that failed, or a round that couldn't be saved as shown), on a refunded
   round, and when Stop is pressed. The balance and the win are held back until the round has been shown, and the
-  next spin waits until it has been saved as shown. After a reload an unseen round replays from the start, with no new spin. Reduced-motion turns off
-  shaking and flashes.
-- **Game feel.** A kill's popup shows its streak multiplier (for example ×1.25) when above ×1, and the HUD shows
+  next spin waits until it has been saved as shown. After a reload an unseen round replays from the start, with no new spin.
+- **Game feel.** A kill's popup shows its streak (for example "3 kills ×1.25") when the multiplier is above ×1, and the HUD shows
   "Streak N" from the 2nd kill. A ×10 or ×12 boost pops up purple-gold with a stronger chime. Entering Feature Spin
   lasts longer at higher tiers (2.0, 2.6, 3.2 s at 1×), and each soldier rises from a burst of hellfire. A round that
   wins less than it cost has no celebration, jingle or win line (just "Won back X").

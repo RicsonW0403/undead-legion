@@ -53,7 +53,7 @@ export function createPlayer({
     held = false;
     beatStart = at;
     beatLen = lengthOf(events[i]); // fixed when the beat starts: a speed change applies from the next beat
-    onEvent(i, events[i], t - at >= beatLen && i < events.length - 1);
+    onEvent(i, events[i], t - at >= beatLen && i < events.length - 1, Math.max(0, t - at));
   }
 
   function finish(end) {

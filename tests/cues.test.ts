@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { beatCues } from '../src/cues.js'
+import { beatCues, lagCues } from '../src/cues.js'
+// @ts-expect-error plain JS module without types
+import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
 import { annotate, apply, BIG_BOOST, initialState } from '../src/playback.js'
 
@@ -80,5 +82,34 @@ describe('beat cues', () => {
       })
     }
     expect(seen.has('kill') && seen.has('hit') && seen.has('counter')).toBe(true)
+  })
+  it('every sfx a cue names is an export of src/sfx.js', () => {
+    const used = new Set<string>()
+    for (let seed = 1; seed <= 300; seed++) {
+      const ev = annotate(playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!)
+      let s = initialState()
+      ev.forEach((e: any, i: number) => {
+        for (const c of beatCues(e, s, { i, speed: 1 })) used.add(c.sfx)
+        s = apply(s, e)
+      })
+    }
+    expect(used.size).toBeGreaterThan(10)
+    for (const n of used) expect(typeof (sfxModule as any)[n], n).toBe('function')
+  })
+  it('lagCues: a frame that came d ms late moves every cue d ms earlier, never before 0', () => {
+    const kill = beatCues({ e: 'kill', pay: 1, total: 1, streak: 1, mult: 100, ahead: { chests: ['gold'], stage: null } }, st, { i: 3, speed: 1 })
+    const late = lagCues(kill, 200)
+    expect(late.map((c: any) => c.sfx)).toEqual(kill.map((c: any) => c.sfx))
+    expect(at(late, 'killChime')).toBe(0)
+    expect(at(late, 'chestDrop')).toBe(0) // 0.15 − 0.2, clamped
+    expect(at(late, 'chestLand')).toBeCloseTo(0.25, 6)
+    expect(at(late, 'coinIn')).toBeCloseTo(0.6, 6)
+    expect(at(kill, 'coinIn')).toBe(0.8) // the input is untouched
+    // a chest's own `at` is its second argument
+    const heal = lagCues(beatCues({ e: 'heal', amount: 1, soldierHp: 1, dropped: false }, st, { i: 5, speed: 1 }), 100)
+    expect(heal[2].args[1].at).toBeCloseTo(0.4, 6)
+    // no lag, or old sounds without a time: as they were
+    expect(lagCues(kill, 0)).toEqual(kill)
+    expect(lagCues([{ sfx: 'reels', args: [1.4] }], 50)).toEqual([{ sfx: 'reels', args: [1.4] }])
   })
 })

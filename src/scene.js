@@ -861,11 +861,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
     });
   }
-  /** One line of floating text (floatLines): `rise` spec px, `pop` its overshoot scale over the first 120 ms. */
-  function floatText(str, x, y, age, { life, size, color, rise, pop, weight, left, right, ceil } = {}) {
-    floatLines([{ str, size, color, pop, weight }], x, y, age, { life, rise, left, right, ceil });
-  }
-
   /** FX-09's glow: a round light of radius `r` (device px) in `color` at strength `a`, as four nested discs. */
   function bodyGlow(x, y, r, color, a) {
     if (!(a > 0 && r > 0)) return;
@@ -1573,7 +1568,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const base = ctx.globalAlpha;
     const f = ms - out;
     // The flash where it comes out (in over 60 ms, out over 200), and the spray.
-    bodyGlow(from.x, from.y, 50 * L.sp, color, f < 0 ? 0.8 * (1 + f / 60) : 0.8 * (1 - f / 200));
+    bodyGlow(from.x, from.y, 50 * L.sp, color, reduced() ? 0 : f < 0 ? 0.8 * (1 + f / 60) : 0.8 * (1 - f / 200));
     if (f < 0) return false;
     ctx.save();
     ctx.fillStyle = color;
@@ -1730,10 +1725,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * lane by its right edge; `left`, `right` and `top` are its art's edges (it faces left).
    */
   const lordBox = () => lordBoxOf(L);
-  /**
-   * Name, HP as numbers and the HP bar (fill to `hp`, the white trail to `trail`), over the walking room beside the Lord
-   * (there is no room above its head).
-   */
   /**
    * Where the Lord's labels go at `hp`: their centre, sizes and HP string, and `left`, the leftmost device px they
    * cover (the name pill, the HP pill with its icon, the bar's frame).
@@ -2608,9 +2599,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // A kill's pay flying in (FX-12) and the total rolling up to it, in the kill beat (from st.total to its total) and on
     // into the beats after it (st.payIn). While it rolls it is the total shown (a gold chest's own roll comes after it).
     // Its coins leave the window for the stats bar: drawn outside the window's clip, and they never shake.
-    const now = b ? beatClock(b, raw, reduced()).ms : 0;
-    const pay = e === 'kill' ? { from: st.total, to: num(b.total, st.total), age: now }
-      : st.payIn && num(st.payIn.age) + now < TL.kill.roll[1] ? { from: num(st.payIn.from), to: st.total, age: num(st.payIn.age) + now } : null;
+    const beatNow = b ? beatClock(b, raw, reduced()).ms : 0;
+    const pay = e === 'kill' ? { from: st.total, to: num(b.total, st.total), age: beatNow }
+      : st.payIn && num(st.payIn.age) + beatNow < TL.kill.roll[1] ? { from: num(st.payIn.from), to: st.total, age: num(st.payIn.age) + beatNow } : null;
     const shown = pay ? Math.round(lerp(pay.from, pay.to, span(pay.age, TL.kill.roll[0], TL.kill.roll[1]))) : total;
     if (pay) coins(pay.age, mult(shown));
 

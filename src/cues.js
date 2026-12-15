@@ -21,7 +21,7 @@ export function beatCues(ev, before, { i, speed }) {
     if (ev.dropped === true) return cues.push({ sfx: 'chest', args: [kind, { at: 0 }] });
     add('chestDrop', 0, { kind });
     add('chestLand', TL.drop.land, { kind });
-    cues.push({ sfx: 'chest', args: [kind, { at: 0.5 / speed }] });
+    cues.push({ sfx: 'chest', args: [kind, { at: TL.drop.end / 1000 / speed }] });
   };
   switch (ev?.e) {
     case 'reels': old('reels', sec); break;
@@ -55,7 +55,7 @@ export function beatCues(ev, before, { i, speed }) {
       if (ev.ahead?.stage != null) add('stageUp', K.stage[0]);
       const first = ev.ahead?.chests?.[0];
       if (first) { add('chestDrop', K.chest.burst, { kind: first }); add('chestLand', K.chest.land, { kind: first }); }
-      add('coinIn', 800); // it lands in the next beat: scheduled ahead, and Skip's hush cuts it
+      add('coinIn', K.coins[1]); // it lands in the next beat: scheduled ahead, and Skip's hush cuts it
       break;
     }
     case 'heal': chest('heal'); break;
@@ -70,4 +70,14 @@ export function beatCues(ev, before, { i, speed }) {
     case 'bossFall': old('bossFall', sec); break;
   }
   return cues;
+}
+
+/**
+ * `cues` for a beat whose frame came `ms` late: each timed sound (an `at` in seconds from the beat's start, in an
+ * argument object) moves `ms` earlier, not before 0, so the sound matches the picture. Returns new cues.
+ */
+export function lagCues(cues, ms) {
+  if (!(ms > 0)) return cues;
+  const shift = (a) => (a && typeof a === 'object' && typeof a.at === 'number' ? { ...a, at: Math.max(0, a.at - ms / 1000) } : a);
+  return cues.map((c) => ({ ...c, args: c.args.map(shift) }));
 }

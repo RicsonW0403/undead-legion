@@ -554,7 +554,7 @@ export function createRounds({
       line(result);
       try {
         const { spin: last } = await backend.getSpin(me.last.id);
-        if (Array.isArray(last.events) && last.events.length && !st.round && !playing()) view.show(stateAt(last.events, last.events.length - 1));
+        if (Array.isArray(last.events) && last.events.length && !st.round && !playing()) view.show(stateAt(annotate(last.events), last.events.length - 1));
       } catch { /* the board stays empty */ }
     }
     draw();
