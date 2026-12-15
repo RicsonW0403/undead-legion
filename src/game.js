@@ -1,6 +1,7 @@
 // The page's game logic without the DOM: when Spin (and the cabinet's lever) is allowed, the bet steps, whether Auto goes on after a round
 // (and why it stops), and the rows of the paytable. Shared by local and server mode.
 import { mult } from './format.js';
+import { S } from './strings.js';
 import { PPM } from '../server/legion-rules.ts';
 import { BIG_WIN } from './playback.js';
 
@@ -110,7 +111,6 @@ export function soldierRange(rules, tier) {
   return { min: Math.min(...ns), max: Math.max(...ns) };
 }
 
-const MONSTER_NAMES = ['Skeleton Soldier', 'Rotting Corpse', 'Ghoul', 'Death Knight', 'Lich King'];
 const group = (n) => n.toLocaleString('en');
 /** A hundredths value as a multiplier without needless decimals: 21700 → "217×", 150 → "×1.5" (prefix form below). */
 const whole = (h) => `${group(h / 100)}×`;
@@ -119,7 +119,7 @@ const timesTrim = (h) => `×${h % 100 === 0 ? h / 100 : String(h / 100)}`;
 function monsterRows(rules) {
   return rules.monsters.normal.map((n, i) => {
     const f = rules.monsters.feature[i];
-    return { name: `${MONSTER_NAMES[n.tier - 1]}-${(i % 5) + 1}`, normalHp: n.hp, normalPay: mult(n.pay * 100), featureHp: f.hp, featurePay: mult(f.pay * 100) };
+    return { name: S.monsterName(n.tier, i), normalHp: n.hp, normalPay: mult(n.pay * 100), featureHp: f.hp, featurePay: mult(f.pay * 100) };
   });
 }
 
@@ -162,9 +162,9 @@ function featureRows(rules) {
  * - streak: the kill streak's multipliers by kill count ("×1.10"); featureBoosts: { values: ["×2" …], tiers: [per tier, per
  *   value: its chance, or "—" for none] }; buy: { enabled, prices: [×bet for tier 1, 2, 3] } or null without Buy Feature;
  * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength;
- * - monsterRows: [{ name: "Skeleton Soldier-1" … "Lich King-5", normalHp, normalPay, featureHp, featurePay }], the 25 monsters in table order;
+ * - monsterRows: [{ name: "Slime Lv4" … "Death Knight Lv8", normalHp, normalPay, featureHp, featurePay }], the 25 monsters in table order;
  * - feature: the Feature Spin section as display strings, tiers 1 / 2 / 3 joined by " / ": countOdds (chance of 1 to 4 opening soldiers),
- *   strength (Legion Strength by soldier count), quota, bossHp, counter, prize, treasure (Lord's Treasure with chances), plus
+ *   strength (Legion Strength by soldier count), quota, bossHp, counter, prize, treasure (Giant's Treasure with chances), plus
  *   legion [tier][n-1] { chance, strength } and countRows / strengthRows by tier and the numbers critMult, horn, revival (strings);
  * - soldierRanges: [{ min, max }] the soldiers a Feature Spin of tier 1, 2, 3 can bring; featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
  */

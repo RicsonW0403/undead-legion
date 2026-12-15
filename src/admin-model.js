@@ -89,16 +89,16 @@ export function toForm(rules) {
   const b = rules.boss;
   const three = (key, label, col, unit) => b[key].forEach((v, t) => add(`boss.${key}.${t}`, `Tier ${t + 1} ${label}`, v, unit,
     { section: boss, table: 'bossTiers', row: col, col: TIERS[t] }));
-  three('quota', 'kills before the Undead Lord', 'Kills before the Lord', 'int');
-  three('hp', 'Undead Lord HP', 'Undead Lord HP', 'int');
-  three('counter', 'Undead Lord counter-attack', 'Counter-attack', 'int');
+  three('quota', 'kills before the Armored Giant', 'Kills before the Giant', 'int');
+  three('hp', 'Armored Giant HP', 'Armored Giant HP', 'int');
+  three('counter', 'Armored Giant counter-attack', 'Counter-attack', 'int');
   three('prize', 'Clear Prize (×)', 'Clear Prize (×)', 'hundredths');
   b.treasure.forEach((m, k) => {
-    add(`boss.treasure.${k}.value`, `Lord's Treasure ${k + 1} (×)`, m.value, 'hundredths', { section: boss, table: 'treasure', row: `Treasure ${k + 1}`, col: 'Multiplies the prize (×)' });
-    add(`boss.treasure.${k}.weight`, `Lord's Treasure ${k + 1} chance`, m.weight, 'ppm', { section: boss, table: 'treasure', row: `Treasure ${k + 1}`, col: 'Chance', sum: 'treasure' });
+    add(`boss.treasure.${k}.value`, `Giant's Treasure ${k + 1} (×)`, m.value, 'hundredths', { section: boss, table: 'treasure', row: `Treasure ${k + 1}`, col: 'Multiplies the prize (×)' });
+    add(`boss.treasure.${k}.weight`, `Giant's Treasure ${k + 1} chance`, m.weight, 'ppm', { section: boss, table: 'treasure', row: `Treasure ${k + 1}`, col: 'Chance', sum: 'treasure' });
   });
-  add('boss.critMult', 'Crit on the Lord (× damage)', b.critMult, 'hundredths', { section: boss, table: 'bossGeneral', row: 'Undead Lord', col: 'Crit damage (×)' });
-  add('boss.hornPpm', 'War Horn chance per turn', b.hornPpm, 'ppm', { section: boss, table: 'bossGeneral', row: 'Undead Lord', col: 'War Horn chance' });
+  add('boss.critMult', 'Crit on the Giant (× damage)', b.critMult, 'hundredths', { section: boss, table: 'bossGeneral', row: 'Armored Giant', col: 'Crit damage (×)' });
+  add('boss.hornPpm', 'War Horn chance per turn', b.hornPpm, 'ppm', { section: boss, table: 'bossGeneral', row: 'Armored Giant', col: 'War Horn chance' });
   add('revival.ppm', 'Revival chance', rules.revival.ppm, 'ppm', { section: boss, table: 'revival', row: 'Revival', col: 'Chance' });
   add('revival.hpPct', 'Revival HP (% of summoned)', rules.revival.hpPct, 'int', { section: boss, table: 'revival', row: 'Revival', col: 'HP (%)' });
   add('revival.atkPct', 'Revival attack (%)', rules.revival.atkPct, 'int', { section: boss, table: 'revival', row: 'Revival', col: 'Attack (%)' });

@@ -21,7 +21,7 @@ The first phase of Feature Spin: the soldiers must kill a quota of monsters (by 
 _Avoid_: campaign, quest, 征伐 phase
 
 **Boss fight**:
-The second phase of Feature Spin: the soldiers trade blows with the Undead Lord until it falls or every soldier has fallen.
+The second phase of Feature Spin: the soldiers trade blows with the Armored Giant until it falls or every soldier has fallen.
 _Avoid_: boss battle, final battle
 
 **Buy Feature**:
@@ -44,16 +44,16 @@ _Avoid_: wave, level
 
 ## Boss and rewards
 
-**Undead Lord**:
-The Boss of Feature Spin (亡灵领主). Its HP carries across soldiers; it strikes back for a fixed amount each turn.
-_Avoid_: Boss (as a name), Lich Lord
+**Armored Giant** (code: `boss`, `lord`):
+The Boss of Feature Spin. Its HP carries across soldiers; it strikes back for a fixed amount each turn.
+_Avoid_: Undead Lord (its old name), Boss (as a name)
 
 **Clear Prize**:
-The pay for felling the Undead Lord, a fixed multiple of the bet by tier, before the Lord's Treasure multiplies it.
+The pay for felling the Armored Giant, a fixed multiple of the bet by tier, before the Giant's Treasure multiplies it.
 _Avoid_: jackpot, base prize, boss prize
 
-**Lord's Treasure**:
-The multiplier drawn when the Undead Lord falls, applied to the Clear Prize.
+**Giant's Treasure**:
+The multiplier drawn when the Armored Giant falls, applied to the Clear Prize.
 _Avoid_: boss multiplier, treasure bonus
 
 ## Soldiers
@@ -76,9 +76,9 @@ _Avoid_: Death Knight (that is a monster), cavalry, rider
 An undead enemy of tier 1–5, with five numbered variants per tier that differ only in HP and pay. The same roster appears in both modes.
 _Avoid_: beast, demon, enemy, mob
 
-**Skeleton Soldier** (骷髅兵, tier 1), **Rotting Corpse** (腐尸, tier 2), **Ghoul** (食尸鬼, tier 3), **Death Knight** (死亡骑士, tier 4), **Lich King** (巫妖王, tier 5):
-The five monster kinds, in tier order.
-_Avoid_: Skeleton, Zombie, Lich
+**Slime** (史莱姆, tier 1), **Skeleton** (骷髅士兵, tier 2), **Zombie** (丧尸, tier 3), **Demon** (恶魔, tier 4), **Death Knight** (亡灵骑士, tier 5):
+The five monster families, in tier order, from the collection sheet. Each shows as Lv4–Lv8 by config (config % 5), e.g. "Zombie Lv6".
+_Avoid_: Rotting Corpse, Ghoul, Lich King, Skeleton Soldier (the old names)
 
 ## Soldiers and their changes
 
@@ -109,7 +109,7 @@ The Boss fight plays on its own.
 _Avoid_: auto mode (that is Auto spin)
 
 **Manual Battle**:
-The player taps Strike for each of the soldiers' attacks on the Undead Lord. It changes only the pacing; the outcome is the same as Auto Battle.
+The player taps Strike for each of the soldiers' attacks on the Armored Giant. It changes only the pacing; the outcome is the same as Auto Battle.
 _Avoid_: skill mode, timing mode
 
 **Strike**:

@@ -6,7 +6,7 @@ in platform mode the coins are the games site's shared wallet (the same balance 
 inside game-hub's iframe. The game is not for real money: real-money play needs an independent maths and compliance
 review (see "RTP").
 
-The rules are V7.2's: V6.1 plus Conquest and a Boss fight against the Undead Lord (the sheet is not in the repo). The V7.2 design
+The rules are V7.2's: V6.1 plus Conquest and a Boss fight against the Armored Giant (the sheet is not in the repo). The V7.2 design
 (`docs/superpowers/specs/2026-12-12-undead-legion-v72-design.md`) extends the V6.1 design
 (`docs/superpowers/specs/2026-12-11-undead-legion-v61-design.md`) and the first design
 (`docs/superpowers/specs/2026-12-10-undead-legion-design.md`); every table is in `spec/undead-legion-settings.json`;
@@ -63,7 +63,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   rules; its knob is green when a spin could start, and every round's reels beat swings it (not under reduced motion).
   The lever's tap target is at least 44×44 px (in landscape, with wall between it and the window). On a small phone
   (320×568) the crest stands one scale smaller to leave a band for the result line, Skip sits beside the cabinet
-  under the lever (the Undead Lord stands where its corner would be), and the Auto / Manual Battle dialog covers the
+  under the lever (the Armored Giant stands where its corner would be), and the Auto / Manual Battle dialog covers the
   battle window, not the reels. Banners sit in the window's sky above the fighters' labels.
 - **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
@@ -87,13 +87,13 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
     Feature Spin monsters (the same undead, in hell) in turn: a soldier who falls leaves its wounded monster to the next.
     A purple chest adds a Reinforcement (a Boost, no Legion Strength) to the back of the queue. When the kills reach the
     tier's quota (15 / 25 / 35, `boss.quota`) the Boss fight starts.
-  - **Boss fight.** The soldiers trade blows with the **Undead Lord** (HP 4,320 / 9,890 / 26,090; it strikes back for
+  - **Boss fight.** The soldiers trade blows with the **Armored Giant** (HP 4,320 / 9,890 / 26,090; it strikes back for
     300 / 450 / 600). Each turn the **War Horn** may bring a Reinforcement (`boss.hornPpm`), then the soldier strikes
-    (a crit does ×3 damage). When the Lord falls the round wins the **Clear Prize** (217× / 532× / 1,101×) times the
-    **Lord's Treasure** (×1 to ×5, drawn), and Feature Spin ends. If every soldier falls first it ends with only what was won.
+    (a crit does ×3 damage). When the Giant falls the round wins the **Clear Prize** (217× / 532× / 1,101×) times the
+    **Giant's Treasure** (×1 to ×5, drawn), and Feature Spin ends. If every soldier falls first it ends with only what was won.
   - **Revival.** A fallen soldier that has not come back before returns once (15%, `revival`) at the back of the
     queue with 50% of its summoned HP and 50% of its attack, and keeps its streak.
-  - **Auto Battle / Manual Battle.** Before the Lord appears the page asks (15 s, then Auto Battle); in Manual Battle
+  - **Auto Battle / Manual Battle.** Before the Giant appears the page asks (15 s, then Auto Battle); in Manual Battle
     each hit waits for **Strike**. The result is the same either way: it only sets the pace.
   - When Feature Spin ends the normal world resumes with a fresh monster if it came from a purple chest; a round that
     opened on Feature Spin ends there.
@@ -134,7 +134,7 @@ Each event of the script is a beat (`src/playback.js` gives its length at 1×, `
 before it, the event and its progress t, seeded, never `Math.random`), so a replay at any speed, Skip, `?beat=N` and
 `__legion.show(n, t)` draw the same frame. FX Part 1 (`docs/superpowers/specs/2026-12-14-undead-legion-fx-design.md`):
 
-- **Hit feel.** A hit (the counter, the Lord's too) winds up, dashes in, lands at contact and walks back. The
+- **Hit feel.** A hit (the counter, the Giant's too) winds up, dashes in, lands at contact and walks back. The
   hit-stop at contact (40 ms, 80 on a crit) is a time warp inside the beat (`beatClock`), not a clock pause, so the
   speeds still divide the beat. Only the battle window shakes, for battle events: S1 on a hit, a counter or a monster
   breaking out of the ground, S2 on a crit, a small one as a chest lands. The struck body flashes (a monster white,
@@ -142,7 +142,7 @@ before it, the event and its progress t, seeded, never `Math.random`), so a repl
   counter, with a red vignette), a crit's gold star and "Critical! One hit!", bone debris, and the damage number (−n)
   over the head.
 - **Health bars.** Over each fighter's head: its bar, its HP number and its type line ("Infantry · ATK 60",
-  "Rotting Corpse-1 · 1.01×"; no level is shown, the art will tell the levels apart). A hit leaves a white "just lost"
+  "Zombie Lv6 · 1.01×": the family and its art level, Lv4 to Lv8 by config). A hit leaves a white "just lost"
   trail that drains; a heal shows its gain in pale green first, then the bar fills to it. At 320×568 in a Boss fight
   the soldier's line drops its ATK for room.
 - **The kill.** The monster breaks into bone shards and fades as souls rise; its reward pops up (under the streak
@@ -160,7 +160,7 @@ before it, the event and its progress t, seeded, never `Math.random`), so a repl
 - **Pace.** Waits are short and effects overlap where they don't compete: over seeds 1–2000 the 90th percentile of a
   round at 1× (the sum of `beatMs` over `annotate(events)`) is about 14.6 s; a test pins it at 15.5 s or less.
 - **`annotate(events)`** gives the beats their look-ahead without changing the script: a kill learns the chests after
-  it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Undead Lord comes next (`ahead.boss`), which set
+  it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Armored Giant comes next (`ahead.boss`), which set
   its length and what it draws; the first chest is marked `dropped` (its kill already dropped it), and chests between a
   stage kill and its monster carry `stageAhead`. It is applied wherever beats are drawn or timed (`player.play`, the
   `?beat` pause, `__legion.show(n, t)`), so they all draw and time the same beats; `spin.events` stays raw.

@@ -47,21 +47,21 @@ Object.assign(S, {
 const grouped = (n) => Math.trunc(n).toLocaleString('en');
 /** Legion Strength in hundredths, by mult(): 87 → "×0.87". */
 const strengthX = (h) => `×${mult(h * 100).slice(0, -1)}`;
-/** The Lord's Treasure in hundredths, without trailing zeros: 200 → "×2", 150 → "×1.5". */
+/** The Giant's Treasure in hundredths, without trailing zeros: 200 → "×2", 150 → "×1.5". */
 const treasureX = (h) => `×${h / 100}`;
 Object.assign(S, {
   // V7.2: the coffins, the Boss fight, Revival and the War Horn (drawn on the canvas).
   loneSoldier: (strength) => `Lone Soldier ${strengthX(strength)}`,
   legionStrength: (strength) => `Legion Strength ${strengthX(strength)}`,
-  notReached: (kills, quota) => `The Lord was not reached · ${grouped(kills)} / ${grouped(quota)} kills`,
-  lordSurvives: (hp, max) => `Undead Lord survives · ${grouped(hp)} / ${grouped(max)} HP`,
-  lordFalls: 'Undead Lord falls!',
+  notReached: (kills, quota) => `The Giant was not reached · ${grouped(kills)} / ${grouped(quota)} kills`,
+  lordSurvives: (hp, max) => `Armored Giant survives · ${grouped(hp)} / ${grouped(max)} HP`,
+  lordFalls: 'Armored Giant falls!',
   /** `prize` in pay units (by mult(), a whole multiple without ".00"), `treasure` in hundredths. */
-  clearPrize: (prize, treasure) => `Clear Prize ${mult(prize).replace(/\.00×$/, '×')} · Lord's Treasure ${treasureX(treasure)}`,
+  clearPrize: (prize, treasure) => `Clear Prize ${mult(prize).replace(/\.00×$/, '×')} · Giant's Treasure ${treasureX(treasure)}`,
   revival: '👻 Revival',
   warHorn: '📯 War Horn',
   lordHp: (hp, max) => `${grouped(hp)} / ${grouped(max)}`,
-  // Auto / Manual Battle before the Undead Lord (decisions 5-7): the dialog over the lane, then Strike on the Spin button.
+  // Auto / Manual Battle before the Armored Giant (decisions 5-7): the dialog over the lane, then Strike on the Spin button.
   battleTitle: 'Boss fight',
   autoBattle: '⚙ Auto Battle',
   manualBattle: '⚔ Manual Battle',
@@ -75,9 +75,9 @@ Object.assign(S, {
 Object.assign(S, {
   // FX Part 1: the hit feel's words over the fighters (B3, B4, K4–K6).
   critKill: 'Critical! One hit!',
-  /** A crit on the Undead Lord: "−360!" (thousands grouped). */
+  /** A crit on the Armored Giant: "−360!" (thousands grouped). */
   critDamage: (n) => `−${grouped(n)}!`,
-  /** A hit on the Undead Lord: "−24,829". */
+  /** A hit on the Armored Giant: "−24,829". */
   lordDamage: (n) => `−${grouped(n)}`,
 });
 Object.assign(S, {
@@ -90,9 +90,11 @@ Object.assign(S, {
   // FX Part 1: the type line over a fighter's HP number and health bar (the labels stand over its head).
   /** "Infantry · ATK 60"; without `atk` (a soldier out of its coffin) the type alone. */
   soldierLine: (type, atk) => (atk == null ? `${S.soldiers[type] ?? ''}` : `${S.soldiers[type] ?? ''} · ATK ${atk}`),
-  /** "Rotting Corpse-1 · 1.01×": the tier's name, `-n` its config (config % 5 + 1, left out when not an integer), the pay by mult(). */
-  monsterLine: (tier, config, pay) =>
-    `${S.monsters[tier - 1] ?? ''}${Number.isInteger(config) ? `-${(((config % 5) + 5) % 5) + 1}` : ''} · ${mult(pay)}`,
+  /** "Zombie Lv6": the family and its art level (Lv4 to Lv8 by config % 5), or the family alone when config is not an integer. */
+  monsterName: (tier, config) =>
+    `${S.monsters[tier - 1] ?? ''}${Number.isInteger(config) ? ` Lv${4 + (((config % 5) + 5) % 5)}` : ''}`,
+  /** "Zombie Lv6 · 1.01×": the monster's name, then the pay by mult(). */
+  monsterLine: (tier, config, pay) => `${S.monsterName(tier, config)} · ${mult(pay)}`,
 });
 Object.assign(S, {
   // The page around the scene (Task 5).
@@ -177,14 +179,14 @@ Object.assign(S, {
   ptSoldierCols: ['Soldier', 'HP', 'ATK L1', 'ATK L2', 'ATK L3'],
   ptMonsters: 'Monsters: HP and pay, normal then Feature Spin',
   ptMonsterCols: ['Monster', 'HP', 'Pay', 'FS HP', 'FS pay'],
-  ptFeatureSection: 'Feature Spin: Legion and Undead Lord',
+  ptFeatureSection: 'Feature Spin: Legion and Armored Giant',
   ptLegionCols: ['Opening soldiers', '1', '2', '3', '4'],
-  ptBossCols: ['Tier', 'Kills', 'Lord HP', 'Counter', 'Prize'],
+  ptBossCols: ['Tier', 'Kills', 'Giant HP', 'Counter', 'Prize'],
   ptLegionNote: 'Under each count: its chance, then the Legion Strength each of those soldiers takes (— when it cannot happen).',
-  ptTreasure: (t) => `Lord's Treasure multiplies the Clear Prize: ${t}.`,
-  ptBossExtras: (f) => `A crit on the Lord does ${f.critMult} damage. War Horn: ${f.horn} each turn. Revival: ${f.revival}.`,
-  monsters: ['Skeleton Soldier', 'Rotting Corpse', 'Ghoul', 'Death Knight', 'Lich King'],
-  undeadLord: 'Undead Lord',
+  ptTreasure: (t) => `Giant's Treasure multiplies the Clear Prize: ${t}.`,
+  ptBossExtras: (f) => `A crit on the Giant does ${f.critMult} damage. War Horn: ${f.horn} each turn. Revival: ${f.revival}.`,
+  monsters: ['Slime', 'Skeleton', 'Zombie', 'Demon', 'Death Knight'],
+  undeadLord: 'Armored Giant',
   hp: (n) => `${n} HP`,
   ptChests: 'Chests after each kill',
   ptHeal: (chance) => `Green: heal · ${chance}`,
@@ -213,8 +215,8 @@ Object.assign(S, {
     `Every ${p.stageLength.normal} kills (${p.stageLength.feature} in ${S.feature}) the stage rises and stronger monsters come more often. From stage 6, their HP and pay grow ${p.growth} every stage.`,
     'After each kill a chest may drop: green heals the soldier, gold multiplies that kill\'s pay, and purple opens Feature Spin.',
     `${S.feature} starts with Conquest. ${ptBrings(p.soldierRanges)}; with fewer soldiers each is stronger (Legion Strength; one alone is the Lone Soldier). Each soldier's HP and attack are boosted (${ptMultRange(p.featureMultRange)}). The soldiers fight the Feature Spin monsters in turn: a soldier who falls leaves its wounded monster to the next. Its first ${p.protectedKills.feature} monsters always fall, and a purple chest there adds a Reinforcement.`,
-    'When the soldiers have killed enough monsters for their tier (the kills to reach the Lord, above), Conquest ends and the Boss fight starts: the soldiers trade blows with the Undead Lord until it falls or no soldier is left. The Lord loses HP across soldiers and strikes back after each hit that leaves it standing.',
-    "When the Undead Lord falls, the round wins the Clear Prize times the Lord's Treasure, and Feature Spin ends. If every soldier falls first, Feature Spin ends and the round keeps only what it won. Then the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends.",
+    'When the soldiers have killed enough monsters for their tier (the kills to reach the Giant, above), Conquest ends and the Boss fight starts: the soldiers trade blows with the Armored Giant until it falls or no soldier is left. The Giant loses HP across soldiers and strikes back after each hit that leaves it standing.',
+    "When the Armored Giant falls, the round wins the Clear Prize times the Giant's Treasure, and Feature Spin ends. If every soldier falls first, Feature Spin ends and the round keeps only what it won. Then the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends.",
     "Revival: a soldier who falls, if it has not come back before, may return once at the back of the queue with part of its HP and attack, and keeps its streak. War Horn: each Boss fight turn the horn may bring a Reinforcement.",
     'In the Boss fight you may pick Auto Battle or Manual Battle (Strike for each hit). The result is the same either way: Manual only sets the pace.',
     `A round pays at most ${p.maxWin} the bet; the payment that reaches it ends the round at once, even in the Boss fight.`,

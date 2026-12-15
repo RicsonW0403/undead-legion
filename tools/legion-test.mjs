@@ -1189,7 +1189,7 @@ await group('V6.1 replay', 'speed=4', async ({ page }) => {
     && h.line === S.replayEnd(mult(fx.total)), `${end?.total} ≠ ${fx.total}; ${h.line}`);
   const drawn = await drawnTexts(page);
   check('the V6.1 round shows no V7.2 banner (no coffins, no Boss, no failure)', !drawn.some((x) => x.startsWith('Legion Strength') || x.startsWith('Lone Soldier')
-    || x === S.undeadLord || x.startsWith('The Lord was not reached') || x.startsWith('Undead Lord survives')), drawn.filter((x) => /Lord|Legion|Lone/.test(x)).join(', '));
+    || x === S.undeadLord || x.startsWith(S.notReached(0, 0).split(' · ')[0]) || x.startsWith(S.lordSurvives(0, 0).split(' · ')[0])), drawn.filter((x) => /Lord|Legion|Lone/.test(x)).join(', '));
   check('the V6.1 round: no "couldn\'t be played" banner or error line, no money moved', !errorBanner(h) && await balanceText(page) === coins(START), errorBanner(h));
   await page.screenshot({ path: 'shots/game-v61-replay-390x844.png' });
 });
