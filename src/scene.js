@@ -36,6 +36,7 @@
 // The lane has 5 stone platforms: the soldier stands on the leftmost with the queue behind it, the monster on the
 // rightmost, and the middle ones are walking room.
 import { ASSETS } from './assets.js';
+import { hash } from './fx.js';
 import { mult } from './format.js';
 import { BIG_BOOST } from './playback.js';
 import { SPRITES, drawSprite, hasSprite } from './sprites.js';
@@ -79,13 +80,6 @@ const COFFIN_LID = 'coffinLid'; // the coffin's lid alone, in the coffin's box (
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-
-/** A deterministic 0..1 value for an integer, so the backgrounds look the same on every frame. */
-function hash(n) {
-  let x = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
-}
 
 // The first row of each sprite with a visible pixel, so labels sit just above the art rather than the 24 px box.
 const tops = new Map();
