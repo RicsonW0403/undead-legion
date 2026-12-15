@@ -26,7 +26,10 @@ export const TRAIL = { fighter: { hold: 120, drain: 240 }, boss: { hold: 200, dr
 export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, counter: 640, kill: 650, heal: 700, gold: 800,
   featureChest: 900, enterFeature: 2000, fall: 1100, takeover: 500, exitFeature: 1400, end: 900,
   legion: 1400, boss: 1800, horn: 1100, bossHit: 600, bossCounter: 640, revive: 1300, bossFall: 2400 };
-/** A kill beat: 650 alone; 850 when it drops a chest (it settles by 650, + 200); 1100 when the stage banner rises after it. */
+/**
+ * A kill beat: 650 alone; 850 when it drops a chest (it settles by 650, + 200); 1100 when the stage banner rises after it,
+ * or when the Undead Lord comes straight after it (its pay is in before the Lord's beat, which may be held for a choice).
+ */
 const KILL_MS = { plain: TL.kill.souls[1], chest: TL.kill.chest.end + 200, stage: TL.kill.stage[1] };
 const CHESTS = { heal: 'heal', gold: 'gold', featureChest: 'feature' };
 /** A V7.2 Feature Spin that failed (exitFeature with cleared false) holds its reason banner: 2400 ms (a cleared or V6.1 one keeps 1400). */
@@ -48,7 +51,7 @@ export function beatMs(ev) {
   // A killing hit hands over to the kill beat after its hit-stop (the soldier walks back during the kill).
   if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
   if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.critStop - TL.hit.stop;
-  if (e === 'kill') return ev.ahead?.stage != null ? KILL_MS.stage : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
+  if (e === 'kill') return ev.ahead?.stage != null || ev.ahead?.boss === true ? KILL_MS.stage : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
   // A chest its kill already dropped opens at once; any other (a further chest, or one not annotated) drops itself first.
   if (Object.hasOwn(CHESTS, e)) return BEAT_MS[e] + (ev.dropped === true ? 0 : TL.drop.end);
   return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
@@ -209,18 +212,29 @@ function fold(state, ev) {
  * The script with its look-ahead, for wherever beats are drawn or timed (a new array; the input is never mutated, and
  * annotating twice changes nothing). Each kill gets `ahead` { chests, stage }: the kinds of the chests straight after
  * it, in order ('heal' | 'gold' | 'feature'), and the next monster's stage when it is higher than the world's stage at
- * the kill and no enterFeature / exitFeature / boss / end comes first (else null). Each chest gets `dropped`: true for
- * the first chest after a kill (the kill beat already dropped it). Every other event is the same object.
+ * the kill and no enterFeature / exitFeature / boss / end comes first (else null); a kill straight before the Undead
+ * Lord also gets `boss: true`. Each chest gets `dropped`: true for the first chest after a kill (the kill beat already
+ * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. Every other
+ * event is the same object.
  */
 export function annotate(events) {
   const out = [];
   let s = initialState();
+  let stageUp = null; // the stage a kill's banner announced, while its chests play
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     s = fold(s, ev); // the stage is all this needs
-    if (ev?.e === 'kill') out.push({ ...ev, ahead: { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage) } });
-    else if (Object.hasOwn(CHESTS, ev?.e)) out.push({ ...ev, dropped: events[i - 1]?.e === 'kill' });
-    else out.push(ev);
+    if (ev?.e === 'kill') {
+      const { boss, ...ahead } = { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage), boss: events[i + 1]?.e === 'boss' };
+      stageUp = ahead.stage;
+      out.push({ ...ev, ahead: boss ? { ...ahead, boss } : ahead });
+    } else if (Object.hasOwn(CHESTS, ev?.e)) {
+      const { stageAhead: _, ...chest } = ev;
+      out.push(stageUp != null ? { ...chest, dropped: events[i - 1]?.e === 'kill', stageAhead: stageUp } : { ...chest, dropped: events[i - 1]?.e === 'kill' });
+    } else {
+      stageUp = null;
+      out.push(ev);
+    }
   }
   return out;
 }

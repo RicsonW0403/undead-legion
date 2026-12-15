@@ -407,6 +407,25 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(annotate([summon, monster(1), hitKill, kill, featureChest, enterFeature])[3].ahead).toEqual({ chests: ['feature'], stage: null })
     expect(annotate([summon, monster(2), hitKill, kill, monster(2)])[3].ahead).toEqual({ chests: [], stage: null })
   })
+  it('annotate (R8): a kill straight before the Lord gets ahead.boss and lasts 1100 ms, so its pay is in before the held boss beat', () => {
+    const boss = { e: 'boss', tier: 1, hp: 4_320, counter: 300 }
+    const ev = deepFreeze([summon, monster(1), hitKill, kill, boss])
+    const a = annotate(ev)
+    expect(a[3].ahead).toEqual({ chests: [], stage: null, boss: true })
+    expect(annotate(a)).toEqual(a)
+    expect(beatMs(a[3])).toBe(1100)
+    expect(stateAt(a, 3).payIn).toBeNull()
+    // a chest between them: the kill is not the one before the Lord
+    expect(annotate([summon, monster(1), hitKill, kill, heal, boss])[3].ahead).toEqual({ chests: ['heal'], stage: null })
+  })
+  it('annotate (R9): the chests between a stage kill and its monster carry the stage ahead; idempotent; no mutation', () => {
+    const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2), hitKill, kill, heal, monster(2)])
+    const a = annotate(ev)
+    expect([a[4].stageAhead, a[5].stageAhead]).toEqual([2, 2])
+    expect(a[9].stageAhead).toBeUndefined()
+    expect(annotate(a)).toEqual(a)
+    expect(ev[4]).not.toHaveProperty('stageAhead')
+  })
   it('beatClock: a crit freezes 220–300; reduced motion runs straight through; contact is at 220 either way', () => {
     const crit = { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }
     // ms / beatMs round trips are not exact in floating point: sample inside a segment, or use toBeCloseTo

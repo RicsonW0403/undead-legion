@@ -1283,6 +1283,23 @@ describe('kill, rise and fall', () => {
     expect(textsAt(apply(st, rise), { ...next, stage: 4 }, 0)).toContain('Stage 4')
     // no stage rise ahead: the stage stays
     expect(textsAt(st, kill, 600)).toContain('Stage 3')
+    // R9: with a chest between the kill and its monster, the chest beat keeps the new stage too
+    const script = annotate([rise, { e: 'heal', amount: 20, soldierHp: 120 }, { ...next, stage: 4 }])
+    const after = apply(st, script[0])
+    for (const ms of [0, 300, beatMs(script[1])]) {
+      expect(textsAt(after, script[1], ms), `heal @${ms}`).toContain('Stage 4')
+      expect(textsAt(after, script[1], ms), `heal @${ms}`).not.toContain('Stage 3')
+    }
+    expect(textsAt(apply(after, script[1]), script[2], 0)).toContain('Stage 4')
+  })
+
+  it('R8: the Lord held at its first frame after a kill shows the new total, with no coin frozen mid-flight', () => {
+    const boss = { e: 'boss', tier: 1, hp: 4_320, counter: 300 }
+    const [k] = annotate([{ e: 'kill', pay: 1_000, total: 2_000, streak: 1, mult: 100 }, boss])
+    const st = { ...base, world: 'feature', featureTier: 1 }
+    const after = apply(st, k)
+    expect(hudTotal(after, boss, 0)).toBe(mult(2_000))
+    expect(rectsIn(callsAt(after, boss, 0), '#FFD34D')).toEqual([])
   })
 
   it('the monster rises out of the ground: clods, a soul-green ripple (purple for the Lich King), S1, its labels from 320', () => {

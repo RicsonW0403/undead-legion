@@ -2452,12 +2452,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (pay) coins(pay.age, mult(shown));
 
     // The stats bar on the window's top.
-    // R7: a kill with a stage rise ahead shows the new stage from when its banner comes in, and the monster beat its own.
-    const stageUp = e === 'kill' && b.ahead?.stage != null && raw * beatMs(b) >= TL.kill.stage[0];
+    // R7 / R9: a kill with a stage rise ahead shows the new stage from when its banner comes in, the chests after it
+    // (annotate's stageAhead) keep it, and the monster beat shows its own.
+    const stageUp = e === 'kill' && b.ahead?.stage != null && raw * beatMs(b) >= TL.kill.stage[0] ? b.ahead.stage
+      : b?.stageAhead != null ? b.stageAhead : e === 'monster' ? b.stage : null;
     const hud = back && k >= 0.4
       ? { ...st, world: 'normal', featureTier: 0, stage: num(st.paused[st.paused.length - 1].stage, 1) }
-      : stageUp ? { ...st, stage: num(b.ahead.stage, st.stage) }
-        : e === 'monster' ? { ...st, stage: num(b.stage, st.stage) } : st;
+      : stageUp != null ? { ...st, stage: num(stageUp, st.stage) } : st;
     // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
     const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
     drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown);
