@@ -129,6 +129,45 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 - **Scenes.** The normal world is a forest and Feature Spin is hell, both with the same undead monsters. All art is original pixel
   art drawn in code (`src/sprites.js`) behind an asset manifest (`src/assets.js`).
 
+### Playback
+
+Each event of the script is a beat (`src/playback.js` gives its length at 1×, `src/scene.js` draws it from the state
+before it, the event and its progress t, seeded, never `Math.random`), so a replay at any speed, Skip, `?beat=N` and
+`__legion.show(n, t)` draw the same frame. FX Part 1 (`docs/superpowers/specs/2026-12-14-undead-legion-fx-design.md`):
+
+- **Hit feel.** A hit (the counter, the Lord's too) winds up, dashes in, lands at contact and walks back. The
+  hit-stop at contact (40 ms, 80 on a crit) is a time warp inside the beat (`beatClock`), not a clock pause, so the
+  speeds still divide the beat. Only the battle window shakes, for battle events: S1 on a hit, a counter or a monster
+  breaking out of the ground, S2 on a crit, a small one as a chest lands. The struck body flashes (a monster white,
+  gold on a crit; the soldier red) and is knocked back with a squash; a slash round it (claws across the soldier on a
+  counter, with a red vignette), a crit's gold star and "Critical! One hit!", bone debris, and the damage number (−n)
+  over the head.
+- **Health bars.** Over each fighter's head: its bar, its HP number and its type line ("Infantry · ATK 60",
+  "Rotting Corpse-1 · 1.01×"; no level is shown, the art will tell the levels apart). A hit leaves a white "just lost"
+  trail that drains; a heal shows its gain in pale green first, then the bar fills to it. At 320×568 in a Boss fight
+  the soldier's line drops its ATK for room.
+- **The kill.** The monster breaks into bone shards and fades as souls rise; its reward pops up (under the streak
+  line, "3 kills ×1.10", once the streak multiplies; red from 6 kills), coins fly to the stats bar and the total rolls
+  up. That flight outlives the kill beat, so it rides in the state (`payIn`). A kill that raises the stage brings the
+  stage banner with it (and the stats bar's new stage).
+- **Rise and fall.** A monster rises out of the ground with a ripple before its labels show. A fallen soldier tips
+  over in slow motion (the fall's first 300 ms at half speed) and fades as the window turns grey.
+- **The chest drop.** A kill's first chest bursts out of the breaking monster in its colour (heal green, gold, Feature
+  Spin purple), arcs with a trail and lands in the lane inside the kill's beat; each further chest drops the same way
+  at the head of its own beat, one at a time, then opens. The flying chest passes in front of the reward.
+- **Sounds.** `src/cues.js` lists each beat's sounds (pure, tested) from the spec's L-xx, layered at contact; each
+  plays at a pitch of ±10 % seeded by the beat and layer, so a replay sounds the same. `src/sfx.js` synthesises them
+  (Web Audio) and honours mute.
+- **Pace.** Waits are short and effects overlap where they don't compete: over seeds 1–2000 the 90th percentile of a
+  round at 1× (the sum of `beatMs` over `annotate(events)`) is about 14.6 s; a test pins it at 15.5 s or less.
+- **`annotate(events)`** gives the beats their look-ahead without changing the script: a kill learns the chests after
+  it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Undead Lord comes next (`ahead.boss`), which set
+  its length and what it draws; the first chest is marked `dropped` (its kill already dropped it), and chests between a
+  stage kill and its monster carry `stageAhead`. It is applied wherever beats are drawn or timed (`player.play`, the
+  `?beat` pause, `__legion.show(n, t)`), so they all draw and time the same beats; `spin.events` stays raw.
+- prefers-reduced-motion turns off the screen shake, the flashes, the hit-stop and the slow motion; contact still
+  falls at the same moment, so the impact sound matches.
+
 ### Tables
 
 Probabilities are in ppm (out of 1,000,000, shown in the admin page as a percentage with up to 4 decimals); pays,
@@ -254,8 +293,10 @@ building a `PUT`.
 | `server/db.ts`, `server/index.ts` | Postgres and the tables; the production entry point |
 | `src/main.js` | picks the mode, builds the page and wires the game |
 | `src/rounds.js`, `src/game.js` | the state behind the page (Spin, Auto, bet, speed, top-up, load) and its rules without the DOM |
-| `src/playback.js`, `src/player.js` | the event script as scene states and beats; plays them with speeds and Skip |
+| `src/playback.js`, `src/player.js` | the event script as scene states and beats (timelines, `annotate`); plays them with speeds and Skip |
 | `src/scene.js`, `src/sprites.js`, `src/assets.js` | the canvas renderer, the pixel art, the art manifest |
+| `src/fx.js` | the effects' seeded maths: shake levels, time warps, particle bursts, sparks, bar trails, knock-back |
+| `src/cues.js` | each beat's sounds (which `src/sfx.js` sound, when, at what pitch), pure so it is tested |
 | `src/ui.js`, `src/paytable.js`, `src/history.js`, `src/strings.js`, `src/format.js`, `src/style.css` | controls, Paytable, History, every string, coin and multiplier formats, styles |
 | `src/local-backend.js`, `src/server-backend.js` | the two backends with one interface |
 | `src/hub.js`, `src/sfx.js`, `src/random.js` | the hub messages, synthesized sound, browser draws |
@@ -273,8 +314,8 @@ tools other than `e2e-test.mjs` need the dev server up (`npm run dev`).
 |---|---|
 | `tools/env.sh` | sets the Chromium path and libraries for Playwright |
 | `node tools/simulate.mjs [rounds] [seed] [--caps=…] [--rules=file.json] [--payouts=file.u32]` | measured vs target return per cap, with standard errors |
-| `node tools/force-round.mjs [long\|takeover\|chest\|feature] [maxSeed]` | finds a seeded round of that shape and prints a `?force=` string and the beats worth a screenshot |
-| `node tools/legion-test.mjs` | the local game in a browser: forced wins, reloads during and after playback, Auto stops, layout |
+| `node tools/force-round.mjs [shape] [maxSeed]` | finds a seeded round of that shape and prints a `?force=` string and the beats worth a screenshot. Shapes: `long`, `takeover`, `chest`, `feature`, `boss`, `bossFail`, `revive`, `horn`, and for the hit feel `crit` (a normal-world crit), `counter` (a monster's counter), `stage` (a kill with a stage rise) |
+| `node tools/legion-test.mjs` | the local game in a browser: forced wins, reloads during and after playback, Auto stops, layout, the Boss fight, and the hit feel (frames held at a ms into a beat; `shots/fx-*.png`) |
 | `node tools/perf-check.mjs` | a long round plays smoothly at 4×, and Skip in Feature Spin lands on the end banner |
 | `node tools/admin-test.mjs` | the stand-in admin page changes the open game's rules; bad tables are refused |
 | `node tools/e2e-test.mjs` | platform mode inside a stand-in hub (after `npm run build`): the wallet moves by −bet and +win |

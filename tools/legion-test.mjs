@@ -27,14 +27,19 @@
 //   the cabinet, clear of the Lord), and shots/game-{hp,total}-labels-390x844.png (the HP labels, and with the Total banner).
 // - the layout checks also keep the line off the stats bar and the reels, Skip off the symbols, the lever and the
 //   Lord's place, the lever's target 44×44 and out of the battle window, and the battle dialog off the cabinet.
+// - the hit feel (FX Part 1), at 390×844 and 844×390: forced rounds (tools/force-round.mjs counter, crit, chest, stage,
+//   feature) held on one beat with ?beat=, then drawn at a ms into it with __legion.show(n, ms / beatMs(annotate(events)[n]))
+//   and checked on that frame's canvas texts: a hit's −n, the crit's "Critical! One hit!", the counter's −n, the kill's
+//   reward, the stage banner, each chest's flight (heal, gold, Feature) and landing, the white trail (the monster's new
+//   HP) and a heal's gain (the healed HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { stateAt } from '../src/playback.js';
+import { annotate, beatMs, stateAt, TL } from '../src/playback.js';
 import { S } from '../src/strings.js';
-import { findRound } from './force-round.mjs';
+import { findRound, normalCrit } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
 import { PPM, RULES } from '../server/legion-rules.ts';
 
@@ -850,6 +855,65 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
     { name: 'exitFeature', texts: (ev) => [S.lordSurvives(ev.bossHp, ev.bossMaxHp)], state: (st) => st.boss.hp > 0 },
   ]);
 }
+
+// ---------- FX Part 1: the hit feel, the health bars and the chest drop, each held at a ms into one beat ----------
+const FX_ROUNDS = Object.fromEntries(['counter', 'crit', 'chest', 'stage', 'feature'].map((s) => [s, findRound(s)]));
+const firstAt = (beats, ok) => beats.findIndex(ok);
+const struckAt = (beats) => firstAt(beats, (x) => x.e === 'hit' && x.monsterHp > 0); // the first hit that does not kill
+/** A chest's flight: its kill's beat at 300 ms when that kill dropped it (it is the kill's ahead.chests[0]), else its own beat at 200 ms. */
+const flightOf = (beats, e) => { const i = firstAt(beats, (x) => x.e === e); return beats[i].dropped ? { n: i - 1, ms: 300 } : { n: i, ms: 200 }; };
+/** Each shot: the round (a tools/force-round.mjs shape), the beat and the ms into it (1×), and the texts the canvas must draw then. */
+const FX_SHOTS = [
+  { name: 'hit', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 300 }), texts: (ev) => [S.damage(ev.dmg)] },
+  { name: 'crit', shape: 'crit', at: (b) => ({ n: normalCrit(b), ms: 320 }), texts: () => [S.critKill] },
+  { name: 'counter', shape: 'counter', at: (b) => ({ n: firstAt(b, (x) => x.e === 'counter'), ms: 340 }), texts: (ev) => [S.damage(ev.dmg)] },
+  { name: 'kill', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill'), ms: 250 }), texts: (ev) => [S.reward(mult(ev.pay))] },
+  { name: 'stage', shape: 'stage', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.stage != null), ms: 600 }), texts: (ev) => [S.stageBanner(ev.ahead.stage)] },
+  { name: 'chest-heal', shape: 'chest', at: (b) => flightOf(b, 'heal'), texts: () => [] },
+  { name: 'chest-gold', shape: 'chest', at: (b) => flightOf(b, 'gold'), texts: () => [] },
+  { name: 'chest-feature', shape: 'feature', at: (b) => flightOf(b, 'featureChest'), texts: () => [] },
+  { name: 'chest-land', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.chests.length > 0), ms: 470 }), texts: () => [] },
+  { name: 'bars-trail', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }), texts: (ev) => [String(ev.monsterHp)] },
+  { name: 'bars-heal', shape: 'chest', at: (b) => { const n = firstAt(b, (x) => x.e === 'heal'); return { n, ms: 340 + (b[n].dropped ? 0 : TL.drop.end) }; },
+    texts: (ev) => [String(ev.soldierHp)] },
+];
+/** At 320×568: the type lines over both fighters' heads (the soldier's with its ATK, outside a Boss fight). */
+const FX_BARS_320 = { name: 'bars', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }),
+  texts: (ev, before) => [S.soldierLine(before.soldier.type, String(before.soldier.atk)), S.monsterLine(before.monster.tier, before.monster.config, before.monster.pay)] };
+
+/**
+ * One shot of the hit feel: the forced round held on its beat with ?beat=, then drawn at `ms` with __legion.show(n, t),
+ * t = ms / beatMs of the annotated beat (the beat's own length, look-ahead included). The canvas texts are those of that
+ * one frame (window.__texts cleared first); saved as shots/fx-<name>-<size>.png.
+ */
+async function fxShot({ name, shape, at, texts }, size) {
+  const { events, force } = FX_ROUNDS[shape];
+  const beats = annotate(events);
+  const { n, ms } = at(beats);
+  const sz = `${size.width}x${size.height}`;
+  const label = `hit feel ${sz} ${name}`;
+  await group(label, `force=${force}&speed=4&beat=${n}`, async ({ page }) => {
+    const ev = beats[n];
+    const t = ms / beatMs(ev);
+    check(`${label}: ${ms} ms falls inside beat ${n} (${ev?.e}, ${beatMs(ev)} ms)`, n >= 0 && t > 0 && t <= 1, `t ${t}`);
+    await page.click('#spin-btn');
+    await page.waitForFunction((n) => window.__legion.paused === n, n);
+    const shown = await page.evaluate(([n, t]) => {
+      window.__texts.clear();
+      window.__legion.show(n, t);
+      const [, beat, at] = window.__legion.frame;
+      return { e: beat?.e, t: at, texts: [...window.__texts] };
+    }, [n, t]);
+    check(`${label}: drawn on beat ${n} (${ev.e}) at ${ms} ms`, shown.e === ev.e && shown.t === t, JSON.stringify({ e: shown.e, t: shown.t }));
+    const want = texts(ev, stateAt(beats, n - 1));
+    const missing = want.filter((x) => !shown.texts.includes(x));
+    if (want.length) check(`${label}: the canvas shows ${want.map((x) => `"${x}"`).join(', ')}`, missing.length === 0,
+      `missing ${missing.join(', ')}; drawn ${shown.texts.join(' | ')}`);
+    await page.screenshot({ path: `shots/fx-${name}-${sz}.png` });
+  }, size);
+}
+for (const size of [PORTRAIT, LANDSCAPE]) for (const shot of FX_SHOTS) await fxShot(shot, size);
+await fxShot(FX_BARS_320, { width: 320, height: 568 });
 
 // ---------- Auto / Manual Battle before the Undead Lord (decisions 5-7; Review Focus 1-3) ----------
 const BOSS_ROUND = findRound('boss');
