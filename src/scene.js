@@ -72,7 +72,10 @@ const ARM = 22; // pivot to the knob's centre
 const LEVER_TAP_X = BODY_W - 3; // where the lever's tap target starts (the right reel's window ends there)
 const LEVER_TAP = 44; // CSS px: the lever's tap target is at least this wide and tall
 const FRAME = 4; // the battle window's frame, art px at the lane scale (its top is the stats bar)
-const FIGHTER = 24;
+const FIGHTER = 24; // a fighter's height (art px) at 1.0: the platforms' box, and the unit of the pictures' sizes
+const SOLDIER_H = [1.0, 1.1, 1.2]; // a soldier's picture by level (fighter heights)
+const MONSTER_H = [1.0, 1.08, 1.16, 1.24, 1.32]; // a monster's by config % 5 (Lv4..Lv8)
+const TALLEST = 32; // art px: the tallest fighter, Math.ceil(1.32 × FIGHTER)
 const PLATFORM_W = 32;
 const PLATFORM_H = 8;
 const QUEUE_MARGIN = 8; // art px left of the first platform, where the queue stands (at least)
@@ -133,7 +136,8 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   const hudH = s => Math.round(font(s) * 1.9); // the stats bar along the window's top
   const labelsH = s => Math.round(font(s) * 3.2) + 4 * s;
   const below = s => 2 * s + Math.round(font(s) * 0.7); // ground under the platforms, for the queue's "+n"
-  const laneH = s => labelsH(s) + (FIGHTER + PLATFORM_H + 4) * s + below(s); // the window's inside, at its least
+  // The window's inside, at its least (a taller fighter's labels tighten where this is short: createScene's fitLabels).
+  const laneH = s => labelsH(s) + (FIGHTER + PLATFORM_H + 4) * s + below(s);
   const winW = s => (LANE_MIN + 2 * FRAME) * s;
   const winH = s => hudH(s) + laneH(s) + FRAME * s;
   const my = css(landscape ? 2 : 4); // above and below the cabinet (its crest is near the top)
@@ -226,8 +230,8 @@ function labelBlock(L) {
   return { barW, barH, gap, numH, typeSize, typeH, h: barH + numH + typeH + 3 * gap };
 }
 
-/** The top of the fighters' labels (device px): the room laneH keeps for them over a fighter standing on a platform. */
-const labelsTopOf = L => L.py + 2 * L.s - FIGHTER * L.s - L.labelsH;
+/** The top of the fighters' labels (device px): the room laneH keeps for them over the tallest fighter on a platform. */
+const labelsTopOf = L => L.py + 2 * L.s - TALLEST * L.s - L.labelsH;
 
 /**
  * Where a banner of `scale` (× the font) goes: { cy, h }, device px. It sits in the sky between the stats bar and the
@@ -1140,8 +1144,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     return lineH;
   }
 
-  // The first row of a sprite with a visible pixel, so labels sit just above the art rather than the 24 px box.
-  const top = name => (hasSprite(name) ? spriteTop(name) : 0);
   const shownHp = hp => String(Math.max(0, Math.round(num(hp))));
 
   // ----- the cabinet: reels and lever -----
@@ -1243,13 +1245,69 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const standAt = i => ({ x: L.platforms[i] + 4 * L.s, y: L.py + 2 * L.s - FIGHTER * L.s });
   /** Where queued soldier k stands (k may be fractional while the queue shuffles forward). */
   const queueAt = k => ({ x: Math.round(standAt(0).x - (k + 1) * L.queueStep * L.s), y: standAt(0).y });
-  const soldierName = sol => (sol ? pick(ASSETS.soldiers, sol.type) : null);
-  const monsterName = (m, world) => (m ? pick(ASSETS.monsters, m.tier - 1) : null);
+  /** A soldier's level, 1..3 (anything else, an old state's missing one, is 1). */
+  const levelOf = sol => ([1, 2, 3].includes(sol?.level) ? sol.level : 1);
+  /** A monster's level step, config % 5 (0..4 for Lv4..Lv8; 0 when config is not an integer). */
+  const stepOf = m => (Number.isInteger(m?.config) ? ((m.config % 5) + 5) % 5 : 0);
+  /** The picture of a soldier (by type and level) or a monster (its tier's family at its level), or null. */
+  const soldierName = sol => (isObj(sol) ? pick(ASSETS.soldiers, sol.type)?.[levelOf(sol) - 1] ?? null : null);
+  const monsterName = m => (isObj(m) ? pick(ASSETS.monsters, m.tier - 1)?.[stepOf(m)] ?? null : null);
+  /**
+   * Picture `name` standing with its feet on the bottom of the 24×24 box at `at` and centred on it, in device px:
+   * { x, y, w, h } where it is drawn (whole px), `k` its scale (device px per picture px), `flip` whether it is
+   * mirrored, `left`, `right` and `top` its art's edges and `feet` its bottom. A picture is `f` fighter heights tall and
+   * at most `maxW` wide (then as tall as that width allows); a palette sprite has its own size. Its right edge stays at
+   * `maxRight` or left of it. It is mirrored when it faces away from `face` ('left' or 'right'), never when it faces
+   * the front. Null for an unknown name.
+   */
+  function artAt(name, f, face, at, { maxW = Infinity, maxRight = Infinity } = {}) {
+    const info = spriteInfo(name);
+    if (!info) return null;
+    const s = L.s;
+    const feet = Math.round(at.y + FIGHTER * s);
+    let w, h, k;
+    if (info.image) {
+      h = Math.round(f * FIGHTER * s);
+      w = Math.round((info.w * h) / info.h);
+      if (w > maxW) {
+        w = maxW;
+        h = Math.round((info.h * maxW) / info.w);
+      }
+      k = h / info.h;
+    } else {
+      k = s / info.res;
+      w = info.w * k;
+      h = info.h * k;
+    }
+    const x = Math.round(Math.min(at.x + (FIGHTER * s) / 2 - w / 2, maxRight - w));
+    const y = feet - h;
+    const flip = info.facing !== 'front' && info.facing !== face;
+    const [a, b] = flip ? [info.w - 1 - info.cols[1], info.w - 1 - info.cols[0]] : info.cols;
+    const kx = w / info.w; // (across, a capped picture's scale is its width's)
+    return { x, y, k, flip, left: x + Math.round(a * kx), right: x + Math.round((b + 1) * kx), top: y + Math.round((info.top * h) / info.h), feet, w, h };
+  }
+  /** A soldier's picture at `at` (artAt): 1.0, 1.1 or 1.2 fighter heights by level, facing right. */
+  const soldierArt = (sol, at) => artAt(soldierName(sol), SOLDIER_H[levelOf(sol) - 1], 'right', at);
+  /** A monster's picture at `at` (artAt): 1.00..1.32 fighter heights by level, facing left, inside the lane's right half's width and the lane. */
+  const monsterArt = (m, at) => artAt(monsterName(m), MONSTER_H[stepOf(m)], 'left', at, { maxW: Math.floor(L.laneW / 2), maxRight: L.laneX + L.laneW });
+  /** The plain 24×24 box at `at`, as artAt gives it: where the sums go when there is no fighter (or no picture for it). */
+  const boxAt = at => ({ x: at.x, y: at.y, k: L.s, flip: false, left: at.x, right: at.x + FIGHTER * L.s, top: at.y, feet: at.y + FIGHTER * L.s, w: FIGHTER * L.s, h: FIGHTER * L.s });
+  /** A box moved by (dx, dy). */
+  const moved = (box, dx, dy) => (dx || dy ? { ...box, x: box.x + dx, left: box.left + dx, right: box.right + dx, y: box.y + dy, top: box.top + dy, feet: box.feet + dy } : box);
+  /** A box's art's middle, and its body's (half way from its head to its feet). */
+  const mid = box => (box.left + box.right) / 2;
+  const bodyY = box => Math.round((box.top + box.feet) / 2);
   const walkBob = (t, moving) => (moving ? (Math.floor(t * 14) % 2) * L.s : 0);
 
   // ----- the fighters' labels: a health bar, the HP number, the type line -----
-  /** The type lines' size this frame (drawLane fits it to the lines it will draw). */
+  /** The type lines' size and the gap between the label rows this frame (drawLane fits them to the fighters it draws). */
   let typeSize = null;
+  let labelGap = null;
+  /** How far a label block reaches over its fighter's head (device px): its rows, the gaps between them and under it. */
+  const labelsOver = (gap = labelGap ?? labelBlock(L).gap, size = typeSize ?? labelBlock(L).typeSize) => {
+    const B = labelBlock(L);
+    return B.barH + B.numH + Math.round(size * 1.35) + 3 * gap;
+  };
   /**
    * The right edge (device px) the front soldier's labels keep left of this frame: the lane's middle, or with the
    * Undead Lord on the lane the left edge of the Lord's labels (they stand beside it, inside the lane's left half).
@@ -1273,6 +1331,20 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     let size = B.typeSize;
     while (size > least && over(size)) size--;
     return size;
+  }
+  /**
+   * Where a fighter's head (`tops`: the drawn fighters' art tops) leaves less room under the stats bar than its labels
+   * need (a Lv8 monster at 320×568), the label rows close up (to 1 px apart), then the type lines step down (to 9·dpr),
+   * so no label enters the stats bar. The art keeps its size. Returns { gap, size }.
+   */
+  function fitHeadRoom(tops, size) {
+    const B = labelBlock(L);
+    const room = Math.min(...tops) - (L.laneTop + L.hudH);
+    let gap = B.gap;
+    while (gap > 1 && labelsOver(gap, size) > room) gap--;
+    const least = Math.min(B.typeSize, Math.round(9 * L.dpr));
+    while (size > least && labelsOver(gap, size) > room) size--;
+    return { gap, size };
   }
 
   /**
@@ -1313,30 +1385,31 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * A fighter's labels over the head of the fighter whose box is at `at`: the type line on top, the number, then the
-   * bar just over the head. `side` keeps the block's centre in the lane's 'left' or 'right' half, or anywhere in the
-   * 'lane'. `bar` and `number` may be null.
+   * A fighter's labels over the head of its picture (`box`, artAt's): the type line on top, the number, then the bar
+   * just over the head, centred on the art. `side` keeps the block's centre in the lane's 'left' or 'right' half, or
+   * anywhere in the 'lane'. `bar` and `number` may be null.
    */
-  function drawLabels(name, at, side, { bar, number, type }) {
-    const s = L.s;
+  function drawLabels(box, side, { bar, number, type }) {
     const B = labelBlock(L);
     const size = typeSize ?? B.typeSize;
     const w = Math.max(bar ? (bar.w ?? B.barW) : 0, number == null ? 0 : textWidth(number), textWidth(type, size));
-    const mid = midGap();
+    const gap = midGap();
     const half = Math.floor(L.laneW / 2);
-    const lo = (side === 'right' ? L.laneX + half + mid : L.laneX + mid) + w / 2;
-    const hi = (side === 'left' ? soldierRightEdge() : L.laneX + L.laneW - mid) - w / 2;
-    const want = at.x + (FIGHTER * s) / 2;
+    const lo = (side === 'right' ? L.laneX + half + gap : L.laneX + gap) + w / 2;
+    const hi = (side === 'left' ? soldierRightEdge() : L.laneX + L.laneW - gap) - w / 2;
+    const want = mid(box);
     // Too wide for its room: the soldier's keeps its left edge in the lane, the monster's its right edge.
     const cx = Math.round(side === 'right' ? Math.min(hi, Math.max(lo, want)) : Math.max(lo, Math.min(hi, want)));
-    const rows = [{ h: B.typeH, draw: y => text(type, cx, y + B.typeH / 2 + 1, { size, color: '#b8b0c8', align: 'center' }) }];
+    const typeH = Math.round(size * 1.35);
+    const gapH = labelGap ?? B.gap;
+    const rows = [{ h: typeH, draw: y => text(type, cx, y + typeH / 2 + 1, { size, color: '#b8b0c8', align: 'center' }) }];
     if (number != null) rows.push({ h: B.numH, draw: y => text(number, cx, y + B.numH / 2 + 1, { size: L.font, color: '#efe6d2', align: 'center' }) });
     if (bar) rows.push({ h: B.barH, draw: y => drawBar(cx, y, bar) });
-    const blockH = rows.reduce((sum, r) => sum + r.h, 0) + (rows.length - 1) * B.gap;
-    let y = at.y + top(name) * s - B.gap - blockH;
+    const blockH = rows.reduce((sum, r) => sum + r.h, 0) + (rows.length - 1) * gapH;
+    let y = box.top - gapH - blockH;
     for (const r of rows) {
       r.draw(y);
-      y += r.h + B.gap;
+      y += r.h + gapH;
     }
   }
 
@@ -1345,10 +1418,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * "type · ATK n". `typeOnly` (a soldier out of its coffin, not yet in the fight) shows its type alone. Its max is
    * its maxHp, or more when its fill is past it.
    */
-  function drawSoldierLabels(sol, name, at, { hp = sol.hp, trail = null, gain = null, typeOnly = false } = {}) {
+  function drawSoldierLabels(sol, box, at, { hp = sol.hp, trail = null, gain = null, typeOnly = false } = {}) {
     const side = at.x === standAt(0).x ? 'left' : 'lane';
     if (typeOnly) {
-      drawLabels(name, at, side, { bar: null, number: null, type: S.soldierLine(sol.type) });
+      drawLabels(box, side, { bar: null, number: null, type: S.soldierLine(sol.type) });
       return;
     }
     const shown = gain ?? hp;
@@ -1358,31 +1431,23 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // A line too long for its room even at the least size (beside the Undead Lord's labels at 320×568) drops its ATK.
     const full = S.soldierLine(sol.type, shownHp(sol.atk));
     const type = side === 'left' && textWidth(full, typeSize ?? labelBlock(L).typeSize) > soldierRoom() ? S.soldierLine(sol.type) : full;
-    drawLabels(name, at, side, {
+    drawLabels(box, side, {
       bar: { hp, max, color: '#4CFF7A', trail, gain },
       number: shownHp(shown),
       type,
     });
   }
 
-  /** The monster's labels: its bar (with `trail`), the HP, and "name-n · pay". */
-  function drawMonsterLabels(monster, name, at, { hp = monster.hp, trail = null } = {}) {
+  /** The monster's labels over its picture (`box`): its bar (with `trail`), the HP, and "name-n · pay". */
+  function drawMonsterLabels(monster, box, { hp = monster.hp, trail = null } = {}) {
     const max = Math.max(1, num(monster.maxHp, num(monster.hp, 1)));
-    drawLabels(name, at, 'right', {
+    drawLabels(box, 'right', {
       bar: { hp, max, color: '#C07BFF', trail },
       number: shownHp(hp),
       type: S.monsterLine(monster.tier, monster.config, num(monster.pay)),
     });
   }
 
-  /** A fighter sprite's art (device px) drawn with its box at `at`: its left and right edges (mirrored when `flip`) and its feet. */
-  function artBox(name, flip, at) {
-    const feet = at.y + FIGHTER * L.s;
-    if (!hasSprite(name)) return { left: at.x, right: at.x + FIGHTER * L.s, feet };
-    const res = SPRITES[name].res ?? 1;
-    const [a, b] = spriteCols(name, flip);
-    return { left: at.x + (a * L.s) / res, right: at.x + ((b + 1) * L.s) / res, feet };
-  }
   /**
    * Runs draw() with a body (`box`: its art's left, right and feet) scaled by (sx, sy) about its feet's centre and turned
    * `rot` degrees about its back foot (`back` 'left' for the soldier, 'right' for a monster or the Lord, who face left).
@@ -1410,24 +1475,32 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * foot (degrees). Its labels stay by the platform.
    */
   function drawSoldier(sol, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, typeOnly = false } = {}) {
-    const name = soldierName(sol);
-    if (!name) return;
-    const s = L.s;
-    const pos = { x: at.x + dx, y: at.y + dy };
-    const look = { flash, tint };
+    const rest = soldierArt(sol, at);
+    if (!rest) return;
+    drawFighter(soldierName(sol), rest, 'left', { dx, dy, alpha, flash, tint, sx, sy, rot, rise },
+      // Labels stay by the platform while the fighter lunges.
+      labels > 0 ? () => faded(labels, () => drawSoldierLabels(sol, rest, at, { hp: hp ?? sol.hp, trail, gain, typeOnly })) : null);
+  }
+
+  /**
+   * A fighter's picture `name` in its box at rest (`rest`, artAt's) moved by (dx, dy): `rise` (0..1) brings it up out
+   * of the ground at its feet, else it is posed about its feet (`back`: its back foot's side), then `labels()` draws.
+   */
+  function drawFighter(name, rest, back, { dx, dy, alpha, flash, tint, sx, sy, rot, rise }, labels) {
+    const box = moved(rest, dx, dy);
+    const look = { flip: box.flip, flash, tint, size: [box.w, box.h] };
     faded(alpha, () => {
       if (rise < 1) {
         ctx.save();
         ctx.beginPath();
-        ctx.rect(0, 0, L.W, at.y + FIGHTER * s);
+        ctx.rect(0, 0, L.W, rest.feet);
         ctx.clip();
-        drawSprite(ctx, name, pos.x, pos.y + Math.round((1 - rise) * FIGHTER) * s, s, look);
+        drawSprite(ctx, name, box.x, box.y + Math.round((1 - rise) * box.h), box.k, look);
         ctx.restore();
       } else {
-        posed(artBox(name, false, pos), 'left', { sx, sy, rot }, () => drawSprite(ctx, name, pos.x, pos.y, s, look));
+        posed(box, back, { sx, sy, rot }, () => drawSprite(ctx, name, box.x, box.y, box.k, look));
       }
-      // Labels stay by the platform while the fighter lunges.
-      if (labels > 0) faded(labels, () => drawSoldierLabels(sol, name, at, { hp: hp ?? sol.hp, trail, gain, typeOnly }));
+      if (labels) labels();
     });
   }
 
@@ -1435,23 +1508,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * A monster at `at` (+dx, dy), facing left; the options as drawSoldier's (`rot` about its back foot, on the right;
    * `rise` (0..1) brings it up out of the ground at its feet).
    */
-  function drawMonster(m, world, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, rise = 1 } = {}) {
-    const name = monsterName(m, world);
-    if (!name) return;
-    const pos = { x: at.x + dx, y: at.y + dy };
-    faded(alpha, () => {
-      if (rise < 1) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, 0, L.W, at.y + FIGHTER * L.s);
-        ctx.clip();
-        drawSprite(ctx, name, pos.x, pos.y + Math.round((1 - rise) * FIGHTER) * L.s, L.s, { flip: true, flash, tint });
-        ctx.restore();
-      } else {
-        posed(artBox(name, true, pos), 'right', { sx, sy, rot }, () => drawSprite(ctx, name, pos.x, pos.y, L.s, { flip: true, flash, tint }));
-      }
-      if (labels > 0) faded(labels, () => drawMonsterLabels(m, name, at, { hp: hp ?? m.hp, trail }));
-    });
+  function drawMonster(m, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, rise = 1 } = {}) {
+    const rest = monsterArt(m, at);
+    if (!rest) return;
+    drawFighter(monsterName(m), rest, 'right', { dx, dy, alpha, flash, tint, sx, sy, rot, rise },
+      labels > 0 ? () => faded(labels, () => drawMonsterLabels(m, rest, { hp: hp ?? m.hp, trail })) : null);
   }
 
   /** A column of light in `color` rising from a fighter's feet, with sparks; `k` (0..1) is its strength. */
@@ -1653,12 +1714,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       const a = 0.7 * clamp01(QUEUE_SHOWN - slot) * (alphas ? alphas[k] : 1);
       const at = queueAt(slot);
       drawSoldier(queue[k], at, { alpha: a, labels: 0 });
-      if (hidden && !queue[k].revived && soldierName(queue[k])) hiddenMark(at, soldierName(queue[k]), a / 0.7);
+      if (hidden && !queue[k].revived) hiddenMark(queue[k], at, a / 0.7);
     }
   }
-  /** "?" over a queued soldier's head: its boosts are revealed when it enters the fight. */
-  function hiddenMark(at, name, alpha = 1) {
-    faded(alpha, () => text(S.boostHidden, at.x + (FIGHTER * L.s) / 2, at.y + top(name) * L.s - Math.round(L.font * 0.7),
+  /** "?" over the head of a queued soldier (standing at `at`): its boosts are revealed when it enters the fight. */
+  function hiddenMark(sol, at, alpha = 1) {
+    const box = soldierArt(sol, at);
+    if (!box) return;
+    faded(alpha, () => text(S.boostHidden, mid(box), box.top - Math.round(L.font * 0.7),
       { size: L.font, color: '#e0c8ff', align: 'center', weight: 900 }));
   }
   function drawQueueCount(n) {
@@ -1786,16 +1849,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const first = standAt(0);
     const strength = num(sol.strength, 100);
     const extra = strength !== 100 ? [num(st.legion?.count) === 1 ? S.loneSoldier(strength) : S.legionStrength(strength)] : [];
-    multPopups(sol, first.x + FIGHTER * s + 4 * s, first.y + 10 * s, t, pick(GLOW, sol.type) ?? GLOW[0], 'left', from, extra);
+    const box = soldierArt(sol, first) ?? boxAt(first);
+    multPopups(sol, box.right + 4 * s, box.top + 10 * s, t, pick(GLOW, sol.type) ?? GLOW[0], 'left', from, extra);
   }
 
   /**
-   * Where a kill's reward pops (its centre, device px): over the monster's platform, just over a fighter's box there.
-   * From the layout alone, so the coins can still leave it after the monster has gone.
+   * Where a kill's reward pops (its centre, device px): over the monster's platform, just over the tallest fighter
+   * there. From the layout alone, so the coins can still leave it after the monster has gone.
    */
   function rewardAt() {
     const box = standAt(4);
-    return { x: box.x + (FIGHTER * L.s) / 2, y: box.y - Math.round((specFont(30) * 1.25 * 1.15) / 2) };
+    return { x: box.x + (FIGHTER * L.s) / 2, y: L.py + 2 * L.s - TALLEST * L.s - Math.round((specFont(30) * 1.25 * 1.15) / 2) };
   }
 
   /** Where the stats bar's total stands (its centre, device px), showing `shown`. */
@@ -1839,7 +1903,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
-  /** Sizes this frame's type lines: the soldiers' and monsters' lines the beat may draw share one size that fits. */
+  /**
+   * Sizes this frame's labels: the soldiers' and monsters' type lines the beat may draw share one size that fits their
+   * room across, and the label rows close up where a fighter's head leaves them too little room under the stats bar.
+   */
   function fitLabels(st, b) {
     // With the Undead Lord on the lane, the soldier's labels keep left of the Lord's (their widest HP string, its max,
     // so the room does not change as the HP falls).
@@ -1848,8 +1915,19 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (isObj(boss)) soldierRight = Math.min(soldierRightEdge(), lordLabelsAt(boss, num(boss.maxHp)).left - midGap());
     const sols = [];
     const mons = [];
-    const solLine = sol => { if (soldierName(sol)) sols.push(S.soldierLine(sol.type, shownHp(sol.atk))); };
-    const monLine = m => { if (monsterName(m)) mons.push(S.monsterLine(m.tier, m.config, num(m.pay))); };
+    const tops = [];
+    const solLine = sol => {
+      if (!soldierName(sol)) return;
+      sols.push(S.soldierLine(sol.type, shownHp(sol.atk)));
+      const box = soldierArt(sol, standAt(0));
+      if (box) tops.push(box.top);
+    };
+    const monLine = m => {
+      if (!monsterName(m)) return;
+      mons.push(S.monsterLine(m.tier, m.config, num(m.pay)));
+      const box = monsterArt(m, standAt(4));
+      if (box) tops.push(box.top);
+    };
     solLine(st.soldier);
     if (b && isObj(b.soldier)) solLine(b.soldier);
     if (b?.e === 'takeover') solLine(st.queue.find(q => q.id === b.soldier));
@@ -1857,6 +1935,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     monLine(st.monster);
     if (b?.e === 'monster') monLine(b);
     typeSize = fitTypeSize(sols, mons);
+    labelGap = null;
+    if (tops.length) ({ gap: labelGap, size: typeSize } = fitHeadRoom(tops, typeSize));
   }
 
   /** The lane: platforms, the queue, the soldier, the monster, and whatever the beat adds. Returns the HUD total. */
@@ -1883,9 +1963,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // and 80 px, the Lord's 150 and 170), never overlapping by more than 2 art px.
     const sol = st.soldier;
     const mon = st.monster;
-    const solBox = artBox(soldierName(sol), false, first);
-    const monBox = artBox(monsterName(mon, st.world), true, last);
-    const mid = bx => (bx.left + bx.right) / 2;
+    const solBox = soldierArt(sol, first) ?? boxAt(first);
+    const monBox = monsterArt(mon, last) ?? boxAt(last);
     const reachTo = (target, apart) => Math.max(0, Math.min(mid(target) - mid(solBox) - apart * L.sp, target.left - solBox.right + 2 * s));
     const sinceHit = anim - TL.hit.contact;
     const sinceCounter = anim - TL.counter.contact;
@@ -1950,14 +2029,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           if (hellSummon) hellfire(at, t);
           glow(at, color, glowK * 0.8, t);
           drawSoldier(b.soldier, at, { alpha: 0.7, labels: 0, rise });
-          multPopups(b.soldier, at.x + (FIGHTER * s) / 2, at.y + top(soldierName(b.soldier)) * s - Math.round(L.font * 0.9), t, color);
+          const box = soldierArt(b.soldier, at) ?? boxAt(at);
+          multPopups(b.soldier, mid(box), box.top - Math.round(L.font * 0.9), t, color);
         }
         if (sol) drawSoldier(sol, first);
       } else {
         if (hellSummon) hellfire(first, t);
         glow(first, color, glowK, t);
         drawSoldier(b.soldier, first, { rise, labels: span(t, 0.6, 0.75) });
-        multPopups(b.soldier, first.x + FIGHTER * s + 4 * s, first.y + 10 * s, t, color, 'left');
+        const box = soldierArt(b.soldier, first) ?? boxAt(first);
+        multPopups(b.soldier, box.right + 4 * s, box.top + 10 * s, t, color, 'left');
       }
     } else if (sol) {
       const o = { flash: fx.flashSoldier, tint: fx.tintSoldier };
@@ -1978,11 +2059,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           o.trail = trailValue(num(sol.hp), o.hp, ms - TL.counter.contact, TRAIL.fighter);
         }
         Object.assign(o, knocked(sinceCounter, 12, -1));
-        bodyGlow(mid(solBox) + o.dx, first.y + Math.round((top(soldierName(sol)) + FIGHTER) / 2) * s, GLOW_R * L.sp, fx.tintSoldier, fx.flashSoldier);
+        bodyGlow(mid(solBox) + o.dx, bodyY(solBox), GLOW_R * L.sp, fx.tintSoldier, fx.flashSoldier);
       }
       if (e === 'heal') {
         glow(first, CHEST_GLOW.heal, Math.sin(Math.PI * span(opening, 0.35, 1)) * 0.9, opening);
-        bodyGlow(mid(solBox), first.y + Math.round((top(soldierName(sol)) + FIGHTER) / 2) * s, GLOW_R * L.sp, fx.tintSoldier, fx.flashSoldier);
+        bodyGlow(mid(solBox), bodyY(solBox), GLOW_R * L.sp, fx.tintSoldier, fx.flashSoldier);
         // TL.heal into the chest's opening (after its drop, when its kill did not drop it) the gain shows, then the bar fills to it.
         const at = (b.dropped === true ? 0 : TL.drop.end) + TL.heal;
         if (anim >= at) {
@@ -2002,7 +2083,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       if (e === 'enterFeature' || e === 'exitFeature') { o.alpha = worldFade; o.labels = worldFade; }
       drawSoldier(sol, first, o);
-      if (e === 'fall') dust((num(b.soldier) * 31 + st.kills * 101 + 11) | 0, mid(solBox), first.y + FIGHTER * s, anim);
+      if (e === 'fall') dust((num(b.soldier) * 31 + st.kills * 101 + 11) | 0, mid(solBox), solBox.feet, anim);
     }
     if (e === 'revive' && isObj(b.soldier)) {
       // Revival: the fallen soldier rises again as a pale ghost where it fell, then walks to the back of the queue.
@@ -2030,10 +2111,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       // round its feet (purple for the Lich King); its labels come once it stands.
       const m = { tier: b.tier, config: b.config, hp: b.hp, maxHp: b.hp, pay: b.pay };
       const world = b.world ?? st.world;
-      const box = artBox(monsterName(m, world), true, last);
+      const box = monsterArt(m, last) ?? boxAt(last);
       const color = num(b.tier) === 5 ? CLAWS.purple : CLAWS.soul;
       ripple(mid(box), box.feet, anim, color);
-      drawMonster(m, world, last, { rise: easeOut(span(anim, 0, TL.rise.up)), labels: span(anim, TL.rise.labels[0], TL.rise.labels[1]) });
+      drawMonster(m, last, { rise: easeOut(span(anim, 0, TL.rise.up)), labels: span(anim, TL.rise.labels[0], TL.rise.labels[1]) });
       clods((num(b.tier) * 31 + num(b.config) * 17 + num(b.hp) * 7 + st.kills * 101) | 0, mid(box), box.feet, anim, color);
     } else if (mon) {
       const o = { flash: fx.flashMonster, tint: fx.tintMonster };
@@ -2044,7 +2125,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           o.trail = trailValue(num(mon.hp), o.hp, ms - TL.hit.contact, TRAIL.fighter);
         }
         Object.assign(o, knocked(sinceHit, 10, 1));
-        bodyGlow(mid(monBox) + o.dx, last.y + Math.round((top(monsterName(mon, st.world)) + FIGHTER) / 2) * s, GLOW_R * L.sp, fx.tintMonster, fx.flashMonster);
+        bodyGlow(mid(monBox) + o.dx, bodyY(monBox), GLOW_R * L.sp, fx.tintMonster, fx.flashMonster);
       }
       if (e === 'counter') {
         const m = counterMotion(anim, reachTo(monBox, 80), L.sp);
@@ -2062,7 +2143,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           o.flash = clamp01(1 - struck.anim / FLASH_MS);
         }
         if (isObj(mon.struck)) o.trail = trailValue(num(mon.struck.from), num(mon.hp), struck.real, TRAIL.fighter);
-        bodyGlow(mid(monBox) + o.dx, last.y + Math.round((top(monsterName(mon, st.world)) + FIGHTER) / 2) * s, GLOW_R * L.sp, o.tint, o.flash);
+        bodyGlow(mid(monBox) + o.dx, bodyY(monBox), GLOW_R * L.sp, o.tint, o.flash);
       }
       if (e === 'exitFeature') {
         // Feature Spin is over: the monster turns away and walks off to the right.
@@ -2070,7 +2151,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         o.alpha = 1 - span(t, 0.2, 0.5);
         o.labels = 1 - span(t, 0, 0.15);
       }
-      drawMonster(mon, st.world, last, o);
+      drawMonster(mon, last, o);
     }
 
     // ----- the Undead Lord -----
@@ -2122,12 +2203,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // ----- what the beat adds on top -----
     // Damage and heal numbers float up beside the fighter's body, clear of its labels: the monster's on its left,
     // the soldier's on its right (the walking room between them).
-    const body = (name, at) => at.y + Math.round((top(name) + FIGHTER) / 2) * s;
-    const besideSoldier = { x: first.x + FIGHTER * s + 4 * s, y: sol ? body(soldierName(sol), first) : first.y + 12 * s };
+    const besideSoldier = { x: solBox.right + 4 * s, y: bodyY(solBox) };
     // Hit and counter numbers rise from just over the target's labels.
-    const numberAt = (name, at) => ({ x: at.x + (FIGHTER * s) / 2, y: at.y + top(name) * s - labelBlock(L).h - Math.round(L.font * 0.8) });
-    const aboveMonster = numberAt(monsterName(mon, st.world), last);
-    const aboveSoldier = numberAt(soldierName(sol), first);
+    const numberAt = box => ({ x: mid(box), y: box.top - labelsOver() - Math.round(L.font * 0.8) });
+    const aboveMonster = numberAt(monBox);
+    const aboveSoldier = numberAt(solBox);
     // Where the monster stood (its body's centre, from the layout: by a chest beat it has gone).
     const stood = () => ({ x: last.x + (FIGHTER * s) / 2, y: last.y + (FIGHTER / 2) * s });
     // A chest beat's chest: unless its kill dropped it, it bursts out where the monster stood with 8 bone shards and
@@ -2137,7 +2217,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       if (b.dropped !== true) {
         const seed = st.kills * 3 + CHEST_KINDS.indexOf(chest);
         const from = stood();
-        boneShards(seed, from.x, from.y, last.y + FIGHTER * s, anim, 1 - span(anim, TL.drop.end, TL.drop.end + 300), 8);
+        boneShards(seed, from.x, from.y, L.py + 2 * s, anim, 1 - span(anim, TL.drop.end, TL.drop.end + 300), 8);
         if (!chestDrop(chest, anim, TL.drop, from, seed)) return { cx: at.x + (CHEST * s) / 2, y: at.y };
       }
       return drawChest(chest, opening, at);
@@ -2167,7 +2247,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // A hit's or counter's numbers over the struck fighter's labels (`over`), when they fit under the stats bar there;
     // else (a short window) at body height in the room [lo, hi] the attacker has left, their top kept at `ceil` (the
     // heads, and the Lord's labels: they never rise into any labels).
-    const heads = Math.max(first.y + top(soldierName(sol)) * s, mon ? last.y + top(monsterName(mon, st.world)) * s : 0);
+    const heads = Math.max(solBox.top, mon ? monBox.top : 0);
     const numbers = (lines, over, age, { lo, hi, ceil = heads, right = null, life }) => {
       const { h, last: lastH } = stackOf(lines);
       if (over.y + lastH / 2 - h >= L.laneTop + L.hudH + lineGap()) floatLines(lines, over.x, over.y, age, { right, life });
@@ -2181,13 +2261,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const counterNumbers = (attacker, ceil) => numbers([{ str: S.damage(shownHp(b.dmg)), size: specFont(24), color: TINT.soldier }],
       aboveSoldier, ms - TL.counter.contact,
       { lo: attacker + roomGap, hi: L.laneX + L.laneW - L.pad, ceil, right: soldierRightEdge(), life: lifeFrom(TL.counter.contact) });
-    const soldierBody = { x: mid(solBox), y: sol ? body(soldierName(sol), first) : first.y + 12 * s };
+    const soldierBody = { x: mid(solBox), y: bodyY(solBox) };
     switch (e) {
       case 'hit': {
         // B2 / B3: the slash, debris and (a crit) the star at the monster's body; its number over its head, and a crit's
         // words over the number (a crit always kills a monster: its number goes on in the kill beat).
         const kx = knocked(sinceHit, 10, 1).dx;
-        strike(monBox.left + kx, mid(monBox) + kx, body(monsterName(mon, st.world), last), !!b.crit, hitNow);
+        strike(monBox.left + kx, mid(monBox) + kx, bodyY(monBox), !!b.crit, hitNow);
         numbers(hitLines(b.dmg, b.crit), aboveMonster, ms - TL.hit.contact, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: lifeFrom(TL.hit.contact) });
         break;
       }
@@ -2233,14 +2313,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           const crit = !!mon.struck?.crit;
           if (isObj(mon.struck)) {
             const kx = knocked(struck.anim, 10, 1).dx;
-            strike(monBox.left + kx, mid(monBox) + kx, body(monsterName(mon, st.world), last), crit,
+            strike(monBox.left + kx, mid(monBox) + kx, bodyY(monBox), crit,
               { age: struck.real, animAge: struck.anim, seed: seedOf(mon.struck.dmg, 0) });
             numbers(hitLines(mon.struck.dmg, crit), aboveMonster, struck.real, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: 800 });
           }
           // B5 / FX-10 / FX-11: the bone shards at once (on the ground, fading over the beat's last 200 ms), the souls.
-          const y = body(monsterName(mon, st.world), last);
+          const y = bodyY(monBox);
           const end = beatMs(b);
-          boneShards(st.kills + 1, mid(monBox), y, last.y + FIGHTER * s, ms, 1 - span(ms, end - 200, end));
+          boneShards(st.kills + 1, mid(monBox), y, monBox.feet, ms, 1 - span(ms, end - 200, end));
           souls(((st.kills + 1) * 13 + 5) | 0, mid(monBox), y, ms);
         }
         // B5 / B6: the reward over the monster's head, and over it the streak line (red from 6 kills).
@@ -2254,7 +2334,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         // (R11: in front of the reward, which it passes near its apex).
         const kind = b.ahead?.chests?.[0];
         if (isChestKind(kind)) {
-          const from = mon ? { x: mid(monBox), y: body(monsterName(mon, st.world), last) } : stood();
+          const from = mon ? { x: mid(monBox), y: bodyY(monBox) } : stood();
           if (chestDrop(kind, anim, TL.kill.chest, from, (st.kills + 1) * 3 + CHEST_KINDS.indexOf(kind))) drawChest(kind, 0, chestAt());
         }
         break;
@@ -2313,7 +2393,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const x = snap(lerp(at.x, queueTo.x, m));
         drawSoldier(b.soldier, at, { rise, dx: x - at.x, dy: -walkBob(t, m > 0 && m < 1), alpha: lerp(1, queueAlpha, m),
           labels: (1 - span(t, 0.5, 0.6)) * span(t, 0.35, 0.45), typeOnly: true });
-        if (m >= 1 && queueAlpha > 0) hiddenMark(queueTo, soldierName(b.soldier));
+        if (m >= 1 && queueAlpha > 0) hiddenMark(b.soldier, queueTo);
       }
       return;
     }
@@ -2322,7 +2402,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const from = Math.max(L.laneX, queueAt(QUEUE_SHOWN + 1).x);
     const x = snap(lerp(from, queueTo.x, m));
     drawSoldier(b.soldier, queueTo, { dx: x - queueTo.x, dy: -walkBob(t, m < 1), alpha: span(t, 0, 0.2) * (m < 1 ? 0.8 : Math.max(queueAlpha, 1 - span(t, 0.85, 1))), labels: 0 });
-    if (queueAlpha > 0) hiddenMark(queueTo, soldierName(b.soldier), span(t, 0.7, 0.85));
+    if (queueAlpha > 0) hiddenMark(b.soldier, queueTo, span(t, 0.7, 0.85));
   }
 
   /**

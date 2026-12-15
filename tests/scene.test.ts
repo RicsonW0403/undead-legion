@@ -16,7 +16,7 @@ import { drawSprite, loadArt } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
-import { stubImages } from './art-stub.ts'
+import { readManifest, stubImages } from './art-stub.ts'
 
 type Call = [string, unknown[]]
 
@@ -113,6 +113,34 @@ const barRects = (calls: Call[], color: string): number[][] => {
 const bars = (calls: Call[], color: string): number[] => barRects(calls, color).map((r) => r[2])
 /** A fighter's bar fill (device px) at `hp` of `max`. */
 const barW = (hp: number, max: number, L: any): number => Math.round((Math.round(120 * L.sp) * Math.min(Math.max(hp, 0), max)) / max)
+
+/**
+ * The drawImage calls of the stub image of sprite `name` (its src ends in `/${name}.png`), placed by the translate (and
+ * scale(-1, 1)) drawSprite makes before it: its drawn box in device px, and whether it is mirrored. For a frame at
+ * rest (no shake, no pose).
+ */
+function artDraws(calls: Call[], name: string): { x: number; y: number; w: number; h: number; flip: boolean }[] {
+  const out: { x: number; y: number; w: number; h: number; flip: boolean }[] = []
+  calls.forEach(([k, a], i) => {
+    if (k !== 'drawImage' || !String((a[0] as any)?.src).endsWith(`/${name}.png`)) return
+    let j = i - 1
+    while (j >= 0 && calls[j][0] !== 'translate') j--
+    const flip = calls.slice(j + 1, i).some(([n, b]) => n === 'scale' && b[0] === -1 && b[1] === 1)
+    const [tx, ty] = calls[j][1].map(Number)
+    const w = Number(a[3]), h = Number(a[4])
+    out.push({ x: flip ? tx - w : tx, y: ty, w, h, flip })
+  })
+  return out
+}
+/** The bottom (device px) of the first line drawn that passes `hit`: its y (middle baseline) plus half its font's size. */
+function lineBottom(calls: Call[], hit: (s: string) => boolean): number {
+  let font: unknown
+  for (const [k, a] of calls) {
+    if (k === '=font') font = a[0]
+    else if (k === 'fillText' && hit(String(a[0]))) return Number(a[2]) + fontPx(font) / 2
+  }
+  throw new Error('not drawn')
+}
 
 beforeAll(async () => {
   // Offscreen canvases (backdrops, sprite caches) come from document.createElement.
@@ -1173,12 +1201,8 @@ describe('kill, rise and fall', () => {
     const rot = before.filter(([k]) => k === 'rotate').at(-5)! // its own turn, then one per gold arm
     return { x: Number(tr[1][0]), y: Number(tr[1][1]), alpha: Number(al[1][0]), rot: Number(rot[1][0]) }
   }
-  /** Where the soldier on the front platform is drawn (its sprite's x), in a layout L. */
-  const soldierX = (calls: Call[], L: any) => {
-    const y = L.py + 2 * L.s - 24 * L.s
-    const c = calls.find(([k, a], i) => k === 'translate' && a[1] === y && calls[i + 1]?.[0] !== 'scale')
-    return c ? Number(c[1][0]) : undefined
-  }
+  /** Where the soldier (an Infantry L1, sol()) is drawn: its picture's x. */
+  const soldierX = (calls: Call[]) => artDraws(calls, 'soldier-infantry-1')[0]?.x
 
   it('the kill: the killing crit\'s words go on, the reward at 180 and the streak line', () => {
     expect(textsAt(base, kill, 250)).toEqual(expect.arrayContaining([S.reward(mult(1_000)), '3 kills ×1.25', 'Critical! One hit!', '−10']))
@@ -1208,18 +1232,17 @@ describe('kill, rise and fall', () => {
   })
 
   it('the kill walks the soldier back from the monster to its platform over 30–210', () => {
-    const L = L390
-    const home = L.platforms[0] + 4 * L.s
+    const home = soldierX(callsAt({ ...base, monster: null }, null, 0))!
     const hit = { e: 'hit', dmg: 10, crit: true, monsterHp: 0 }
     const before = { ...base, monster: { tier: 1, config: 0, hp: 10, maxHp: 10, pay: 1_000 } }
-    const reach = soldierX(callsAt(before, hit, beatMs(hit)), L)!
+    const reach = soldierX(callsAt(before, hit, beatMs(hit)))!
     expect(reach).toBeGreaterThan(home + 20)
-    expect(soldierX(callsAt(base, kill, 0), L)).toBe(reach)
-    expect(soldierX(callsAt(base, kill, 25), L)).toBe(reach)
-    const mid = soldierX(callsAt(base, kill, 120), L)!
+    expect(soldierX(callsAt(base, kill, 0))).toBe(reach)
+    expect(soldierX(callsAt(base, kill, 25))).toBe(reach)
+    const mid = soldierX(callsAt(base, kill, 120))!
     expect(mid).toBeLessThan(reach)
     expect(mid).toBeGreaterThan(home)
-    expect(soldierX(callsAt(base, kill, 211), L)).toBe(home)
+    expect(soldierX(callsAt(base, kill, 211))).toBe(home)
   })
 
   it('the seam: the killing hit\'s last frame and its kill\'s first draw its number (and a crit\'s words and star) alike', () => {
@@ -1249,8 +1272,8 @@ describe('kill, rise and fall', () => {
         expect(Math.abs(a.rot - b.rot), `star turn ${tag}`).toBeLessThan(0.05)
       }
       // the soldier stands where the hit left it
-      const Lw = computeLayout(w, h, 1, 40)
-      expect(soldierX(first, Lw), `soldier ${tag}`).toBe(soldierX(last, Lw))
+      expect(soldierX(first), `soldier ${tag}`).toBeDefined()
+      expect(soldierX(first), `soldier ${tag}`).toBe(soldierX(last))
     }
   })
 
@@ -1522,5 +1545,130 @@ describe('the chest drop', () => {
     const later = { ...heal, dropped: false }
     expect(beatFx(later, 330 / 1200, false).flashSoldier).toBe(0)
     expect(beatFx(later, 830 / 1200, false).flashSoldier).toBeGreaterThan(0)
+  })
+})
+
+describe('the owner\'s art: soldiers by level, monsters by tier and config', () => {
+  const TYPES = ['infantry', 'heavyArmour', 'knight']
+  const st5x24 = { ...initialState(), monster: { tier: 5, config: 24, hp: 9, maxHp: 9, pay: 100 } }
+
+  it('each soldier level is its own picture, 1.0 / 1.1 / 1.2 fighter heights, feet on its platform, facing right', () => {
+    for (const type of [0, 1, 2]) for (const level of [1, 2, 3]) {
+      const name = `soldier-${TYPES[type]}-${level}`
+      const [d] = artDraws(callsAt({ ...initialState(), soldier: { id: 1, type, level, hp: 100, atk: 60, hpMult: 100, atkMult: 100 } }, null, 0), name)
+      expect(d.h, name).toBe(Math.round([1, 1.1, 1.2][level - 1] * 24 * L390.s))
+      expect(d.y + d.h, name).toBe(L390.py + 2 * L390.s)
+      expect(d.flip, name).toBe(readManifest()[name].facing === 'left')
+    }
+  })
+
+  it('a monster is its tier\'s family at Lv4 + config % 5, 1.00 → 1.32 fighter heights, a front picture never mirrored', () => {
+    for (const [tier, config, lv, f] of [[3, 12, 6, 1.16], [5, 24, 8, 1.32], [1, 0, 4, 1], [2, 8, 7, 1.24], [4, 6, 5, 1.08]]) {
+      const name = `monster-${tier}-${lv}`
+      const [d] = artDraws(callsAt({ ...initialState(), monster: { tier, config, hp: 9, maxHp: 9, pay: 100 } }, null, 0), name)
+      expect(d.h, name).toBe(Math.round(f * 24 * L390.s))
+      expect(d.y + d.h, name).toBe(L390.py + 2 * L390.s)
+      expect(d.flip, name).toBe(readManifest()[name].facing === 'right')
+    }
+  })
+
+  it('fallbacks: no level is L1, no integer config is Lv4, a bad tier or type draws no fighter and does not throw', () => {
+    const sol = { id: 1, type: 1, hp: 100, atk: 60, hpMult: 100, atkMult: 100 }
+    expect(artDraws(callsAt({ ...initialState(), soldier: sol }, null, 0), 'soldier-heavyArmour-1')).toHaveLength(1)
+    expect(artDraws(callsAt({ ...initialState(), soldier: { ...sol, level: 4 } }, null, 0), 'soldier-heavyArmour-1')).toHaveLength(1)
+    for (const config of [undefined, 1.5]) expect(artDraws(callsAt({ ...initialState(), monster: { tier: 4, config, hp: 9, maxHp: 9, pay: 100 } }, null, 0), 'monster-4-4')).toHaveLength(1)
+    expect(artDraws(callsAt({ ...initialState(), monster: { tier: 2, config: -1, hp: 9, maxHp: 9, pay: 100 } }, null, 0), 'monster-2-8')).toHaveLength(1)
+    const bad = { ...initialState(), soldier: { ...sol, type: 7 }, monster: { tier: 9, config: 0, hp: 9, maxHp: 9, pay: 100 } }
+    expect(() => callsAt(bad, null, 0)).not.toThrow()
+    expect(callsAt(bad, null, 0).filter(([k, a]) => k === 'drawImage' && /\/(soldier|monster)-/.test(String((a[0] as any)?.src)))).toHaveLength(0)
+    for (const e of ['hit', 'counter', 'kill']) {
+      expect(() => callsAt(bad, { e, dmg: 5, crit: false, monsterHp: 4, soldierHp: 90, pay: 100 }, 300)).not.toThrow()
+    }
+  })
+
+  it('a monster wider than the lane\'s right half is scaled to it and kept inside the lane', async () => {
+    const real = readManifest()
+    await loadArt({ image: stubImages(), manifest: { ...real, 'monster-5-8': { ...real['monster-5-8'], w: 400, cols: [0, 399] } } })
+    try {
+      const [d] = artDraws(callsAt(st5x24, null, 0), 'monster-5-8')
+      expect(d.w).toBe(Math.floor(L390.laneW / 2))
+      expect(d.h).toBe(Math.round((64 * Math.floor(L390.laneW / 2)) / 400))
+      expect(d.y + d.h).toBe(L390.py + 2 * L390.s)
+      expect(d.x + d.w).toBeLessThanOrEqual(L390.laneX + L390.laneW)
+    } finally {
+      await loadArt({ image: stubImages() })
+    }
+  })
+
+  it('Knight L3 against each tier\'s Lv8 at every size: no label row enters the stats bar, each block over its own fighter\'s art', () => {
+    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 2, 3]) for (const tier of [1, 2, 3, 4, 5]) {
+      const at = `${w}x${h}@${dpr} tier ${tier}`
+      const calls: Call[] = []
+      const st = { ...initialState(), soldier: { id: 1, type: 2, level: 3, hp: 900, atk: 12_960, maxHp: 900 },
+        monster: { tier, config: 24, hp: 99_999, maxHp: 99_999, pay: 123_400 } }
+      ;(globalThis as any).devicePixelRatio = dpr
+      try { createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st) } finally { delete (globalThis as any).devicePixelRatio }
+      const L = computeLayout(w * dpr, h * dpr, dpr, 40)
+      const barBottom = L.laneTop + L.hudH
+      const [sol] = artDraws(calls, 'soldier-knight-3')
+      const [mon] = artDraws(calls, `monster-${tier}-8`)
+      expect(sol.h, at).toBe(Math.round(1.2 * 24 * L.s)) // the art keeps its size
+      expect(mon.h, at).toBe(Math.round(1.32 * 24 * L.s))
+      const lines = [[(x: string) => x.startsWith(S.soldierLine(2)), sol], [(x: string) => x === S.monsterLine(tier, 24, 123_400), mon]] as const
+      for (const [[line, d], color] of lines.map((l, i) => [l, ['#4CFF7A', '#C07BFF'][i]] as const)) {
+        // the type line's row (the top row): its top from its centre (text() draws at the row's top + typeH / 2 + 1)
+        let font: unknown
+        const c = calls.find(([k, a]) => (k === '=font' && (font = a[0]), k === 'fillText' && line(String(a[0]))))!
+        const typeH = Math.round(fontPx(font) * 1.35)
+        expect(Number(c[1][2]) - 1 - typeH / 2, `${at} type row`).toBeGreaterThanOrEqual(barBottom - 0.5)
+        // its bar is the block's lowest row: above the art's top, and across it
+        const [bar] = barRects(calls, color)
+        expect(bar[1] + bar[3], `${at} bar`).toBeLessThan(d.y)
+        expect(bar[0] < d.x + d.w && bar[0] + bar[2] > d.x, `${at} bar over the art`).toBe(true)
+        const [l0, l1] = lineExtent(calls, line)
+        expect(l0 < d.x + d.w && l1 > d.x, `${at} type line over the art`).toBe(true)
+      }
+    }
+  })
+
+  it('the head room changes no scale: s, rs and crestS are today\'s at every test size', () => {
+    const today = { '320x397': [[2, 3, 2], [4, 6, 4], [6, 9, 6]], '390x673': [[2, 5, 5], [4, 7, 7], [7, 10, 10]], '844x293': [[3, 4, 4], [6, 8, 8], [9, 12, 12]] }
+    for (const [size, rows] of Object.entries(today)) {
+      const [w, h] = size.split('x').map(Number)
+      rows.forEach((want, i) => { const L = computeLayout(w * (i + 1), h * (i + 1), i + 1, 40); expect([L.s, L.rs, L.crestS], `${size}@${i + 1}`).toEqual(want) })
+    }
+  })
+
+  it('320×568: Knight L3 against Death Knight Lv8, inside the lane, apart at rest, labels over their art in their own halves', () => {
+    for (const dpr of [1, 2, 3]) {
+      const calls: Call[] = []
+      const st = { ...initialState(), soldier: { id: 1, type: 2, level: 3, hp: 900, atk: 12_960, maxHp: 900 },
+        monster: { tier: 5, config: 24, hp: 99_999, maxHp: 99_999, pay: 123_400 } }
+      ;(globalThis as any).devicePixelRatio = dpr
+      try { createScene(fakeCanvas(320, 397, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st) } finally { delete (globalThis as any).devicePixelRatio }
+      const L = computeLayout(320 * dpr, 397 * dpr, dpr, 40)
+      const at = `@${dpr}`
+      const [sol] = artDraws(calls, 'soldier-knight-3')
+      const [mon] = artDraws(calls, 'monster-5-8')
+      expect(sol.x, at).toBeGreaterThanOrEqual(L.laneX)
+      expect(sol.x + sol.w, at).toBeLessThan(mon.x)
+      expect(mon.x + mon.w, at).toBeLessThanOrEqual(L.laneX + L.laneW)
+      expect(Math.min(sol.y, mon.y), at).toBeGreaterThanOrEqual(L.laneTop + L.hudH)
+      const solLine = (x: string) => x.startsWith(S.soldierLine(2))
+      const monLine = (x: string) => x === S.monsterLine(5, 24, 123_400)
+      expect(lineBottom(calls, solLine), at).toBeLessThanOrEqual(sol.y)
+      expect(lineBottom(calls, monLine), at).toBeLessThanOrEqual(mon.y)
+      for (const [color, d] of [['#4CFF7A', sol], ['#C07BFF', mon]] as const) {
+        const [bar] = barRects(calls, color)
+        expect(bar[1] + bar[3], `${color} ${at}`).toBeLessThan(d.y)
+      }
+      const middle = L.laneX + Math.floor(L.laneW / 2)
+      const [s0, s1] = lineExtent(calls, solLine)
+      const [m0, m1] = lineExtent(calls, monLine)
+      expect(s0, at).toBeGreaterThanOrEqual(L.laneX)
+      expect(s1, at).toBeLessThanOrEqual(middle)
+      expect(m0, at).toBeGreaterThanOrEqual(middle)
+      expect(m1, at).toBeLessThanOrEqual(L.laneX + L.laneW)
+    }
   })
 })

@@ -49,23 +49,29 @@ describe('sprites', () => {
 
   it('every name in the asset manifest is a sprite', () => {
     const all = names(ASSETS)
-    expect(all.length).toBe(3 + 5 + 1 + 1 + 6 + 3 + 1)
-    for (const n of all) expect(SPRITES, n).toHaveProperty(n)
+    expect(all.length).toBe(3 * 3 + 5 * 5 + 1 + 1 + 6 + 3 + 1)
+    for (const n of all) expect(hasSprite(n), n).toBe(true)
   })
 
   it('has one reel symbol per server symbol, in order', () => {
     expect(ASSETS.symbols.length).toBe(SYMBOLS.length)
   })
 
-  it('fighters fill a 24×24 box (soldiers as 48×48 at res 2), symbols and chests are 16×16, the platform 32×8', () => {
-    for (const n of ASSETS.soldiers) expect([SPRITES[n].w, SPRITES[n].h, SPRITES[n].res], n).toEqual([48, 48, 2])
-    for (const n of ASSETS.monsters) expect([SPRITES[n].w, SPRITES[n].h, SPRITES[n].res ?? 1], n).toEqual([24, 24, 1])
+  it('fighters are the owner\'s pictures (a soldier per type and level, a monster per tier and level), symbols and chests are 16×16, the platform 32×8', () => {
+    const manifest = readManifest()
+    expect(ASSETS.soldiers.map((l: string[]) => l.length)).toEqual([3, 3, 3])
+    expect(ASSETS.monsters.map((l: string[]) => l.length)).toEqual([5, 5, 5, 5, 5])
+    for (const n of [...ASSETS.soldiers.flat(), ...ASSETS.monsters.flat()]) {
+      expect(manifest, n).toHaveProperty(n)
+      expect(SPRITES, n).not.toHaveProperty(n)
+    }
     for (const n of [...ASSETS.symbols, ...Object.values(ASSETS.chests) as string[]]) expect([SPRITES[n].w, SPRITES[n].h], n).toEqual([16, 16])
     expect([SPRITES[ASSETS.platform].w, SPRITES[ASSETS.platform].h]).toEqual([32, 8])
   })
 
-  it('keeps no sprite of the old roster or the old soldier and symbol names', () => {
-    const old = 'slime wolf boar treant bear imp hellhound fiend wraith pitLord footman armoured symOrb symFootman symArmoured symDeathKnight'.split(' ')
+  it('keeps no sprite of the old roster, the old soldier and symbol names, or the palette fighters', () => {
+    const old = ('slime wolf boar treant bear imp hellhound fiend wraith pitLord footman armoured symOrb symFootman symArmoured symDeathKnight ' +
+      'infantry heavyArmour knight skeletonSoldier rottingCorpse ghoul deathKnight lichKing').split(' ')
     for (const n of old) expect(SPRITES, n).not.toHaveProperty(n)
   })
 
@@ -76,9 +82,9 @@ describe('sprites', () => {
     expect(SPRITES).toHaveProperty('coffinLid')
   })
 
-  it('names the V7.2 soldiers, monsters and symbols', () => {
-    expect(ASSETS.soldiers).toEqual(['infantry', 'heavyArmour', 'knight'])
-    expect(ASSETS.monsters).toEqual(['skeletonSoldier', 'rottingCorpse', 'ghoul', 'deathKnight', 'lichKing'])
+  it('names the soldiers by type and level, the monsters by tier and level (Lv4–8), and the V7.2 symbols', () => {
+    expect(ASSETS.soldiers).toEqual(['infantry', 'heavyArmour', 'knight'].map((t) => [1, 2, 3].map((l) => `soldier-${t}-${l}`)))
+    expect(ASSETS.monsters).toEqual([1, 2, 3, 4, 5].map((t) => [4, 5, 6, 7, 8].map((lv) => `monster-${t}-${lv}`)))
     expect(ASSETS.symbols).toEqual(['symInfantry', 'symHeavyArmour', 'symKnight', 'symCrystal', 'symSkull', 'symTombstone'])
     expect(ASSETS.boss).toBe('undeadLord')
     expect(ASSETS.coffin).toBe('coffin')
@@ -107,7 +113,7 @@ describe('sprites', () => {
       save() {}, restore() {}, translate() {}, scale() {},
       drawImage(img: unknown) { drawn.push(img); alphas.push(this.globalAlpha) },
     }
-    const name = 'ghoul'
+    const name = 'coffin'
     drawSprite(ctx, name, 0, 0, 2, { flash: 0.5, tint: '#FFD34D' })
     expect(drawn).toHaveLength(2)
     expect(drawn[1]).not.toBe(drawn[0])
@@ -192,6 +198,56 @@ describe('image sprites', () => {
     expect(translates[0]).toEqual([10, 21])
     expect(drawn[0].args.slice(1)).toEqual([0, 0, m.w * 2.5, m.h * 2.5])
     expect(drawn[0].img.src).toMatch(/\/soldier-knight-3\.png$/)
+  })
+
+  it('spriteInfo gives one frozen object per picture, a new one once loadArt swaps the manifest', async () => {
+    const a = spriteInfo('monster-2-7')
+    expect(spriteInfo('monster-2-7')).toBe(a)
+    expect(Object.isFrozen(a)).toBe(true)
+    const real = readManifest()
+    await loadArt({ image: stubImages(), manifest: { ...real, 'monster-2-7': { ...real['monster-2-7'], w: 50 } } })
+    expect(spriteInfo('monster-2-7')).not.toBe(a)
+    expect(spriteInfo('monster-2-7').w).toBe(50)
+    await loadArt({ image: stubImages() })
+    expect(spriteInfo('monster-2-7').w).toBe(real['monster-2-7'].w)
+  })
+
+  it('loadArt counts a picture that neither loads nor fails within 8 s as failed (logged once), and leaves no timer', async () => {
+    vi.useFakeTimers()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      let stalled: any = null
+      // Every picture loads on a microtask but monster-3-6, whose request never answers.
+      const image = () => {
+        let src = ''
+        const img: any = {
+          onload: null, onerror: null,
+          get src() { return src },
+          set src(v: string) { src = v; if (v.includes('monster-3-6')) stalled = img; else queueMicrotask(() => img.onload?.()) },
+        }
+        return img
+      }
+      let result: { loaded: string[]; failed: string[] } | null = null
+      loadArt({ image }).then((r: { loaded: string[]; failed: string[] }) => { result = r })
+      await vi.advanceTimersByTimeAsync(7999)
+      expect(result).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(result!.failed).toEqual(['monster-3-6'])
+      expect(result!.loaded).toHaveLength(Object.keys(readManifest()).length - 1)
+      expect(err).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+      // an answer after the timeout changes nothing: it still draws nothing, and nothing more is logged
+      stalled.onload?.()
+      stalled.onerror?.(new Error('late'))
+      fresh()
+      drawSprite(ctx, 'monster-3-6', 0, 0, 2)
+      expect(drawn).toHaveLength(0)
+      expect(err).toHaveBeenCalledTimes(1)
+    } finally {
+      err.mockRestore()
+      vi.useRealTimers()
+    }
+    await loadArt({ image: stubImages() })
   })
 
   it('spriteInfo reads a palette sprite and an image sprite alike; hasSprite knows both', () => {
