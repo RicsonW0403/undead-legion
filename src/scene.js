@@ -2452,9 +2452,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (pay) coins(pay.age, mult(shown));
 
     // The stats bar on the window's top.
+    // R7: a kill with a stage rise ahead shows the new stage from when its banner comes in, and the monster beat its own.
+    const stageUp = e === 'kill' && b.ahead?.stage != null && raw * beatMs(b) >= TL.kill.stage[0];
     const hud = back && k >= 0.4
       ? { ...st, world: 'normal', featureTier: 0, stage: num(st.paused[st.paused.length - 1].stage, 1) }
-      : st;
+      : stageUp ? { ...st, stage: num(b.ahead.stage, st.stage) }
+        : e === 'monster' ? { ...st, stage: num(b.stage, st.stage) } : st;
     // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
     const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
     drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown);

@@ -1273,6 +1273,18 @@ describe('kill, rise and fall', () => {
     expect(lookOf(callsAt(base, up, 600), 'Stage 4 · Monsters grow stronger')?.fill).toBe('#AAEEEE')
   })
 
+  it('R7: with a stage rise ahead the stats bar shows the new stage from 300 ms (as the banner comes in), and the next monster beat keeps it', () => {
+    const st = { ...base, stage: 3 }
+    const rise = { ...kill, ahead: { chests: [], stage: 4 } }
+    expect(textsAt(st, rise, 250)).toContain('Stage 3')
+    expect(textsAt(st, rise, 250)).not.toContain('Stage 4')
+    expect(textsAt(st, rise, 600)).toContain('Stage 4')
+    expect(textsAt(st, rise, 600)).not.toContain('Stage 3')
+    expect(textsAt(apply(st, rise), { ...next, stage: 4 }, 0)).toContain('Stage 4')
+    // no stage rise ahead: the stage stays
+    expect(textsAt(st, kill, 600)).toContain('Stage 3')
+  })
+
   it('the monster rises out of the ground: clods, a soul-green ripple (purple for the Lich King), S1, its labels from 320', () => {
     const st = { ...initialState(), soldier: sol() }
     const line = S.monsterLine(1, 0, 1_000)
