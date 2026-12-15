@@ -60,6 +60,25 @@ function callsAt(state: object, beat: any, ms: number, opts: object = {}, w = 39
 const textsAt = (...a: Parameters<typeof callsAt>): string[] =>
   callsAt(...a).filter(([k]) => k === 'fillText').map(([, x]) => String(x[0]))
 
+/**
+ * [left, right] of the first line drawn that is `str` (or passes `str` as a test), by the font and alignment in effect
+ * when it was drawn, for a context made with `em` 0.6.
+ */
+function lineExtent(calls: Call[], str: string | ((s: string) => boolean)): number[] {
+  const hit = typeof str === 'string' ? (x: string) => x === str : str
+  let font: unknown, align: unknown = 'start'
+  for (const [k, a] of calls) {
+    if (k === '=font') font = a[0]
+    else if (k === '=textAlign') align = a[0]
+    else if (k === 'fillText' && hit(String(a[0]))) {
+      const w = String(a[0]).length * 0.6 * fontPx(font)
+      const x = Number(a[1])
+      return align === 'center' ? [x - w / 2, x + w / 2] : align === 'right' ? [x - w, x] : [x, x + w]
+    }
+  }
+  throw new Error(`${String(str)} not drawn`)
+}
+
 /** The layout callsAt draws at by default. */
 const L390 = computeLayout(390, 673, 1, 40)
 /** The rects (x, y, w, h) filled in `color` (save / restore keep the fill style as a canvas does). */
@@ -650,20 +669,7 @@ describe('health bars and labels', () => {
       monster: { tier: 1, config: 4, hp: 50, maxHp: 50, pay: 123_400 } }
     createScene(fakeCanvas(320, 397, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st)
     const lay = computeLayout(320, 397, 1, 40)
-    /** [left, right] of a drawn line, by the font and alignment in effect when it was drawn (0.6 em a letter). */
-    const extent = (str: string) => {
-      let font: unknown, align: unknown = 'start'
-      for (const [k, a] of calls) {
-        if (k === '=font') font = a[0]
-        else if (k === '=textAlign') align = a[0]
-        else if (k === 'fillText' && a[0] === str) {
-          const w = str.length * 0.6 * fontPx(font)
-          const x = Number(a[1])
-          return align === 'center' ? [x - w / 2, x + w / 2] : align === 'right' ? [x - w, x] : [x, x + w]
-        }
-      }
-      throw new Error(`${str} not drawn`)
-    }
+    const extent = (str: string) => lineExtent(calls, str)
     const s = extent('Heavy Armour · ATK 12960')
     const m = extent('Skeleton Soldier-5 · 12.34×')
     expect(s[1]).toBeLessThan(m[0])
@@ -720,6 +726,25 @@ describe('health bars and labels', () => {
     expect(bars(callsAt(st, later, 840), '#B8FFC8')).toHaveLength(1)
   })
 
+  it('a heal past the max never shrinks the fill: the gain runs to the bar\'s end, the fill grows into it, and the next beat starts where it ends', () => {
+    const st = fighting({ hp: 150, maxHp: 180 })
+    const heal = { e: 'heal', amount: 330, soldierHp: 480, dropped: true }
+    const full = Math.round(120 * L.sp)
+    const fill = (calls: Call[]) => bars(calls, '#4CFF7A').reduce((a, b) => Math.max(a, b), 0)
+    let last = 0
+    for (let ms = 0; ms <= 700; ms += 5) {
+      const w = fill(callsAt(st, heal, ms))
+      expect(w, `${ms} ms`).toBeGreaterThanOrEqual(last)
+      last = w
+    }
+    // the gain shows from the fill to the bar's end
+    expect(bars(callsAt(st, heal, 340), '#B8FFC8')).toEqual([full - barW(150, 180, L)])
+    // the beat's last frame and the next beat's first (the state applied) draw the same full bar
+    expect(fill(callsAt(st, heal, 700))).toBe(full)
+    expect(fill(callsAt(apply(st, heal), null, 0))).toBe(full)
+    expect(textsAt(apply(st, heal), null, 0)).toContain('480')
+  })
+
   it('bars at their edges: a heal past the starting HP, a negative HP and an overkill stay inside the bar', () => {
     const full = Math.round(120 * L.sp)
     /** Every fill, trail and gain rect lies inside an empty bar's span. */
@@ -750,6 +775,37 @@ describe('health bars and labels', () => {
     for (const ms of [0, 300, 389]) inside(callsAt(st, hit, ms))
     expect(bars(callsAt(st, hit, 300), '#C07BFF').filter((w) => w > 0)).toEqual([])
     expect(bars(callsAt(st, hit, 300), '#FFFFFF')).toEqual([barW(40, 100, L)])
+  })
+
+  it('beside the Undead Lord the soldier\'s labels keep left of the Lord\'s, shrinking, then dropping ATK where even that is too long', () => {
+    for (const [type, atk] of [[1, 12_960], [1, 1_000], [0, 60]]) {
+      const st = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
+        soldier: sol({ type, hp: 700, atk, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
+      for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
+        const calls: Call[] = []
+        createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st)
+        const lay = computeLayout(w, h, 1, 40)
+        const name = S.soldiers[type]
+        const [l, r] = lineExtent(calls, (x) => x.startsWith(name))
+        // the Lord's labels: its name and HP pills, and its bar's frame
+        const pills = calls.filter(([k]) => k === 'roundRect').map(([, a]) => Number(a[0]))
+        const lordLeft = Math.min(...pills, ...rectsIn(calls, '#3a1418').map((x) => x[0] - 1))
+        expect(r, `${name} ${atk} @${w}`).toBeLessThan(lordLeft)
+        expect(l, `${name} ${atk} @${w}`).toBeGreaterThanOrEqual(lay.laneX)
+      }
+    }
+    // the line keeps its ATK where it fits (390, 844), and drops it at 320
+    const with12960 = (w: number, h: number) => {
+      const calls: Call[] = []
+      const st = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
+        soldier: sol({ type: 1, hp: 700, atk: 12_960, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
+      createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st)
+      return calls.filter(([k]) => k === 'fillText').map(([, a]) => String(a[0]))
+    }
+    expect(with12960(390, 673)).toContain('Heavy Armour · ATK 12960')
+    expect(with12960(844, 293)).toContain('Heavy Armour · ATK 12960')
+    expect(with12960(320, 397)).toContain('Heavy Armour')
+    expect(with12960(320, 397)).not.toContain('Heavy Armour · ATK 12960')
   })
 
   describe('the Undead Lord', () => {

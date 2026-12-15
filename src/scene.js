@@ -844,18 +844,28 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   // ----- the fighters' labels: a health bar, the HP number, the type line -----
   /** The type lines' size this frame (drawLane fits it to the lines it will draw). */
   let typeSize = null;
+  /**
+   * The right edge (device px) the front soldier's labels keep left of this frame: the lane's middle, or with the
+   * Undead Lord on the lane the left edge of the Lord's labels (they stand beside it, inside the lane's left half).
+   */
+  let soldierRight = null;
+  const soldierRightEdge = () => soldierRight ?? L.laneX + Math.floor(L.laneW / 2) - midGap();
+  /** The width the front soldier's labels have. */
+  const soldierRoom = () => soldierRightEdge() - (L.laneX + midGap());
   /** The room kept clear at the lane's edges and its middle, between the soldier's labels and the monster's. */
   const midGap = () => Math.max(2, Math.round(L.font * 0.3));
   /**
    * One size for the soldier's and the monster's type lines: L.font·0.8, made smaller (to 9·dpr at least) until every
-   * line fits its half of the lane.
+   * line fits its room (the monster's: its half of the lane; the soldier's: soldierRoom()).
    */
-  function fitTypeSize(lines) {
+  function fitTypeSize(soldierLines, monsterLines) {
     const B = labelBlock(L);
     const room = Math.floor(L.laneW / 2) - 2 * midGap();
+    const solRoom = soldierRoom();
     const least = Math.min(B.typeSize, Math.round(9 * L.dpr));
+    const over = size => soldierLines.some(str => textWidth(str, size) > solRoom) || monsterLines.some(str => textWidth(str, size) > room);
     let size = B.typeSize;
-    while (size > least && lines.some(str => textWidth(str, size) > room)) size--;
+    while (size > least && over(size)) size--;
     return size;
   }
 
@@ -909,7 +919,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const mid = midGap();
     const half = Math.floor(L.laneW / 2);
     const lo = (side === 'right' ? L.laneX + half + mid : L.laneX + mid) + w / 2;
-    const hi = (side === 'left' ? L.laneX + half - mid : L.laneX + L.laneW - mid) - w / 2;
+    const hi = (side === 'left' ? soldierRightEdge() : L.laneX + L.laneW - mid) - w / 2;
     const want = at.x + (FIGHTER * s) / 2;
     // Too wide for its room: the soldier's keeps its left edge in the lane, the monster's its right edge.
     const cx = Math.round(side === 'right' ? Math.min(hi, Math.max(lo, want)) : Math.max(lo, Math.min(hi, want)));
@@ -927,7 +937,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /**
    * The soldier's labels: its bar (fill `hp`, with `trail` or `gain`), the HP shown (the gain while it shows), and
    * "type · ATK n". `typeOnly` (a soldier out of its coffin, not yet in the fight) shows its type alone. Its max is
-   * its maxHp, or more when it shows more HP.
+   * its maxHp, or more when its fill is past it.
    */
   function drawSoldierLabels(sol, name, at, { hp = sol.hp, trail = null, gain = null, typeOnly = false } = {}) {
     const side = at.x === standAt(0).x ? 'left' : 'lane';
@@ -936,11 +946,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       return;
     }
     const shown = gain ?? hp;
-    const max = Math.max(1, num(sol.maxHp, num(sol.hp)), num(sol.hp), num(hp), num(gain));
+    // The max follows the filling value, never the gain: a heal past it shows the gain to the bar's end, then the fill
+    // grows into it (never shrinking first); apply() raises maxHp to the new HP for the next beat.
+    const max = Math.max(1, num(sol.maxHp, num(sol.hp)), num(sol.hp), num(hp));
+    // A line too long for its room even at the least size (beside the Undead Lord's labels at 320×568) drops its ATK.
+    const full = S.soldierLine(sol.type, shownHp(sol.atk));
+    const type = side === 'left' && textWidth(full, typeSize ?? labelBlock(L).typeSize) > soldierRoom() ? S.soldierLine(sol.type) : full;
     drawLabels(name, at, side, {
       bar: { hp, max, color: '#4CFF7A', trail, gain },
       number: shownHp(shown),
-      type: S.soldierLine(sol.type, shownHp(sol.atk)),
+      type,
     });
   }
 
@@ -1146,7 +1161,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * Name, HP as numbers and the HP bar (fill to `hp`, the white trail to `trail`), over the walking room beside the Lord
    * (there is no room above its head).
    */
-  function drawLordLabels(boss, hp, trail) {
+  /**
+   * Where the Lord's labels go at `hp`: their centre, sizes and HP string, and `left`, the leftmost device px they
+   * cover (the name pill, the HP pill with its icon, the bar's frame).
+   */
+  function lordLabelsAt(boss, hp) {
     const s = L.s;
     const box = lordBox();
     const size = L.font;
@@ -1158,8 +1177,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const max = Math.max(1, num(boss.maxHp, 1));
     const hpStr = S.lordHp(Math.max(0, Math.round(num(hp))), max);
     const barW = clamp(Math.max(textWidth(hpStr, size), textWidth(S.undeadLord, size)) + 2 * size, 40 * s, box.left - roomL - 4 * s);
-    let y = Math.max(L.laneTop + L.hudH + gap, box.top);
     const nameW = textWidth(S.undeadLord, size);
+    const padX = Math.round(size * 0.35);
+    const hpW = 7 * Math.max(1, Math.floor(size / 7)) + Math.round(size * 0.3) + textWidth(hpStr, size); // as labelLine
+    const left = Math.min(cx - nameW / 2 - padX, Math.round(cx - hpW / 2) - padX, Math.round(cx - barW / 2) - 1);
+    return { box, size, lineH, gap, barH, cx, max, hpStr, barW, nameW, left: Math.floor(left) };
+  }
+  function drawLordLabels(boss, hp, trail) {
+    const { box, size, lineH, gap, barH, cx, max, hpStr, barW, nameW } = lordLabelsAt(boss, hp);
+    let y = Math.max(L.laneTop + L.hudH + gap, box.top);
     pill(cx - nameW / 2 - Math.round(size * 0.35), y, nameW + Math.round(size * 0.7), lineH, 'rgba(40, 10, 60, .8)');
     text(S.undeadLord, cx - nameW / 2, y + lineH / 2 + 1, { size, color: '#e8c8ff' });
     y += lineH + gap;
@@ -1207,16 +1233,22 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   /** Sizes this frame's type lines: the soldiers' and monsters' lines the beat may draw share one size that fits. */
   function fitLabels(st, b) {
-    const lines = [];
-    const solLine = sol => { if (soldierName(sol)) lines.push(S.soldierLine(sol.type, shownHp(sol.atk))); };
-    const monLine = m => { if (monsterName(m)) lines.push(S.monsterLine(m.tier, m.config, num(m.pay))); };
+    // With the Undead Lord on the lane, the soldier's labels keep left of the Lord's (their widest HP string, its max,
+    // so the room does not change as the HP falls).
+    const boss = b?.e === 'boss' ? { hp: b.hp, maxHp: b.hp } : st.boss;
+    soldierRight = null;
+    if (isObj(boss)) soldierRight = Math.min(soldierRightEdge(), lordLabelsAt(boss, num(boss.maxHp)).left - midGap());
+    const sols = [];
+    const mons = [];
+    const solLine = sol => { if (soldierName(sol)) sols.push(S.soldierLine(sol.type, shownHp(sol.atk))); };
+    const monLine = m => { if (monsterName(m)) mons.push(S.monsterLine(m.tier, m.config, num(m.pay))); };
     solLine(st.soldier);
     if (b && isObj(b.soldier)) solLine(b.soldier);
     if (b?.e === 'takeover') solLine(st.queue.find(q => q.id === b.soldier));
     if (b?.e === 'exitFeature') solLine(st.paused[st.paused.length - 1]?.soldier);
     monLine(st.monster);
     if (b?.e === 'monster') monLine(b);
-    typeSize = fitTypeSize(lines);
+    typeSize = fitTypeSize(sols, mons);
   }
 
   /** The lane: platforms, the queue, the soldier, the monster, and whatever the beat adds. Returns the HUD total. */

@@ -74,7 +74,7 @@ Object.assign(S, {
   boostHidden: '?',
 });
 Object.assign(S, {
-  // FX Part 1: the type line under a fighter's health bar.
+  // FX Part 1: the type line over a fighter's HP number and health bar (the labels stand over its head).
   /** "Infantry · ATK 60"; without `atk` (a soldier out of its coffin) the type alone. */
   soldierLine: (type, atk) => (atk == null ? `${S.soldiers[type] ?? ''}` : `${S.soldiers[type] ?? ''} · ATK ${atk}`),
   /** "Rotting Corpse-1 · 1.01×": the tier's name, `-n` its config (config % 5 + 1, left out when not an integer), the pay by mult(). */
