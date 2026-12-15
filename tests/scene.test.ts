@@ -1032,11 +1032,19 @@ describe('hit feel', () => {
       [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 220, '−360!', 390, 673], // on the robe
       [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 220, '−360!', 320, 397],
       [mon, crit, 220, 'Critical! One hit!', 844, 293],
+      // the tallest pictures in the shortest window: over a Lv7 and a Lv8 monster, and a counter over a Knight L3
+      [{ ...mon, monster: { ...mon.monster, config: 3 } }, hit, 220, '−40', 844, 293],
+      [{ ...mon, monster: { ...mon.monster, config: 4 } }, hit, 220, '−40', 844, 293],
+      [{ ...mon, monster: { ...mon.monster, tier: 5, config: 4 } }, hit, 220, '−40', 844, 293],
+      [{ ...mon, soldier: sol({ type: 2, level: 3 }) }, counter, 270, '−20', 844, 293],
+      [{ ...mon, soldier: sol({ type: 2, level: 3 }), monster: { ...mon.monster, config: 4 } }, counter, 270, '−20', 844, 293],
     ]
-    for (const [state, b, contact, str, w, h] of cases) {
-      const ys = [5, 100, 200].map((age) => yAt(state, b, contact, age, str, w, h))
-      expect(ys[1], `${str} @${w}`).toBeLessThan(ys[0])
-      expect(ys[2], `${str} @${w}`).toBeLessThan(ys[1])
+    for (const [state, b, contact, str, w, h] of cases) for (const dpr of w === 844 ? [1, 3] : [1]) {
+      ;(globalThis as any).devicePixelRatio = dpr
+      let ys: number[]
+      try { ys = [5, 100, 200].map((age) => yAt(state, b, contact, age, str, w, h)) } finally { delete (globalThis as any).devicePixelRatio }
+      expect(ys[1], `${str} @${w}x${dpr}`).toBeLessThan(ys[0])
+      expect(ys[2], `${str} @${w}x${dpr}`).toBeLessThan(ys[1])
     }
   })
 

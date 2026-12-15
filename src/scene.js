@@ -230,7 +230,11 @@ function labelBlock(L) {
   return { barW, barH, gap, numH, typeSize, typeH, h: barH + numH + typeH + 3 * gap };
 }
 
-/** The top of the fighters' labels (device px): the room laneH keeps for them over the tallest fighter on a platform. */
+/**
+ * The top of the fighters' labels over the tallest fighter (a Lv8 monster) on a platform at full size (device px). Where
+ * the window is short (320×568) the labels close up instead (createScene's fitHeadRoom) and this lies above the stats
+ * bar's bottom: callers keep clear of the labels as far as they can (bannerBand falls back to under the stats bar).
+ */
 const labelsTopOf = L => L.py + 2 * L.s - TALLEST * L.s - L.labelsH;
 
 /**
@@ -2244,13 +2248,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       const n = { str: S.damage(shownHp(dmg)), size: specFont(24), color: TINT.white };
       return crit ? [{ str: S.critKill, size: specFont(32), color: TINT.crit, pop: 1.2 }, n] : [n];
     };
-    // A hit's or counter's numbers over the struck fighter's labels (`over`), when they fit under the stats bar there;
-    // else (a short window) at body height in the room [lo, hi] the attacker has left, their top kept at `ceil` (the
-    // heads, and the Lord's labels: they never rise into any labels).
+    // A hit's or counter's numbers over the struck fighter's labels (`over`), when they rise their whole way under the
+    // stats bar there; else (a short window, a tall fighter) at body height in the room [lo, hi] the attacker has left,
+    // their top kept at `ceil` (the heads, and the Lord's labels: they never rise into any labels).
     const heads = Math.max(solBox.top, mon ? monBox.top : 0);
     const numbers = (lines, over, age, { lo, hi, ceil = heads, right = null, life }) => {
       const { h, last: lastH } = stackOf(lines);
-      if (over.y + lastH / 2 - h >= L.laneTop + L.hudH + lineGap()) floatLines(lines, over.x, over.y, age, { right, life });
+      // Over the labels only when the stack can rise its whole way (floatLines' 40 spec px) there.
+      if (over.y + lastH / 2 - h - Math.round(40 * L.sp) >= L.laneTop + L.hudH + lineGap()) floatLines(lines, over.x, over.y, age, { right, life });
       else floatLines(lines, (lo + hi) / 2, risingTo(lines, ceil), age, { left: lo, right: hi, ceil, life });
     };
     // A number lives to its beat's end from contact (so it fades out with the beat), but a killing blow's 800 ms: the
