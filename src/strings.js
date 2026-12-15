@@ -74,6 +74,16 @@ Object.assign(S, {
   boostHidden: '?',
 });
 Object.assign(S, {
+  // FX Part 1: the hit feel's words over the fighters (B3, B4, K4–K6).
+  critKill: 'Critical! One hit!',
+  /** A crit on the Undead Lord: "−360!" (thousands grouped). */
+  critDamage: (n) => `−${grouped(n)}!`,
+  /** A hit on the Undead Lord: "−24,829". */
+  lordDamage: (n) => `−${grouped(n)}`,
+  counterNote: "Counter = the monster's HP left",
+  bossCounterNote: "The Lord's fixed counter",
+});
+Object.assign(S, {
   // FX Part 1: the type line over a fighter's HP number and health bar (the labels stand over its head).
   /** "Infantry · ATK 60"; without `atk` (a soldier out of its coffin) the type alone. */
   soldierLine: (type, atk) => (atk == null ? `${S.soldiers[type] ?? ''}` : `${S.soldiers[type] ?? ''} · ATK ${atk}`),

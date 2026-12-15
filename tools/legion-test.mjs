@@ -836,7 +836,7 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
     check(`Boss fight ${sz}: "Undead Lord falls!" and the Clear Prize were drawn`, drawn.includes(S.lordFalls) && drawn.includes(S.clearPrize(fall.prize, fall.treasure)));
   }, [
     ...COFFIN_BEATS,
-    { name: 'bossHit', texts: (ev, events) => [S.undeadLord, S.lordHp(ev.bossHp, lordOf(events).hp), S.damage(ev.dmg)], state: (st, ev, events) => st.boss.hp === lordOf(events).hp },
+    { name: 'bossHit', texts: (ev, events) => [S.undeadLord, S.lordHp(ev.bossHp, lordOf(events).hp), ev.crit ? S.critDamage(ev.dmg) : S.lordDamage(ev.dmg)], state: (st, ev, events) => st.boss.hp === lordOf(events).hp },
     { name: 'bossFall', texts: (ev) => [S.clearPrize(ev.prize, ev.treasure), S.reward(mult(ev.pay))], state: (st) => st.boss.hp === 0 },
   ]);
   await v72Round('bossFail', 'bossfail', 'bossFail', size, async (h, sz, drawn) => {

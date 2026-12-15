@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { SYMBOLS } from '../server/reels.ts'
 // @ts-expect-error plain JS module without types
-import { SPRITES } from '../src/sprites.js'
+import { SPRITES, drawSprite } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
 import { ASSETS } from '../src/assets.js'
 
@@ -81,5 +81,53 @@ describe('sprites', () => {
     expect(ASSETS.symbols).toEqual(['symInfantry', 'symHeavyArmour', 'symKnight', 'symCrystal', 'symSkull', 'symTombstone'])
     expect(ASSETS.boss).toBe('undeadLord')
     expect(ASSETS.coffin).toBe('coffin')
+  })
+
+  it('drawSprite: a tinted flash draws a second image; each tint is painted once', () => {
+    // Offscreen canvases come from document.createElement; each records the pixels put into it.
+    const made: { pixels: Uint8ClampedArray | null }[] = []
+    ;(globalThis as any).document = {
+      createElement: () => {
+        const c = {
+          width: 0, height: 0, pixels: null as Uint8ClampedArray | null,
+          getContext: () => ({
+            createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+            putImageData: (img: { data: Uint8ClampedArray }) => { c.pixels = img.data },
+          }),
+        }
+        made.push(c)
+        return c
+      },
+    }
+    const drawn: unknown[] = []
+    const alphas: number[] = []
+    const ctx = {
+      globalAlpha: 1, imageSmoothingEnabled: false,
+      save() {}, restore() {}, translate() {}, scale() {},
+      drawImage(img: unknown) { drawn.push(img); alphas.push(this.globalAlpha) },
+    }
+    const name = 'ghoul'
+    drawSprite(ctx, name, 0, 0, 2, { flash: 0.5, tint: '#FFD34D' })
+    expect(drawn).toHaveLength(2)
+    expect(drawn[1]).not.toBe(drawn[0])
+    expect(alphas[1]).toBe(0.5)
+    // the silhouette is the tint wherever the sprite has a pixel
+    const gold = drawn[1] as { pixels: Uint8ClampedArray }
+    const sprite = SPRITES[name] as Sprite
+    const at = sprite.rows[0].length * sprite.rows.findIndex((r) => /[^.]/.test(r)) + sprite.rows.find((r) => /[^.]/.test(r))!.search(/[^.]/)
+    expect([...gold.pixels.slice(at * 4, at * 4 + 4)]).toEqual([0xff, 0xd3, 0x4d, 255])
+    expect(gold.pixels[3]).toBe(0) // a transparent pixel stays transparent
+    const n = made.length
+    drawSprite(ctx, name, 0, 0, 2, { flash: 1, tint: '#ffd34d' }) // the same tint (in any case) is not painted again
+    expect(made.length).toBe(n)
+    expect(drawn[3]).toBe(drawn[1])
+    drawSprite(ctx, name, 0, 0, 2, { flash: 1, tint: '#FF6060' })
+    expect(made.length).toBe(n + 1)
+    expect(drawn[5]).not.toBe(drawn[1])
+    drawSprite(ctx, name, 0, 0, 2, { flash: 1 }) // white by default
+    drawSprite(ctx, name, 0, 0, 2, { flash: 1, tint: '#FFFFFF' })
+    expect(drawn[9]).toBe(drawn[7])
+    drawSprite(ctx, name, 0, 0, 2) // no flash: the sprite alone
+    expect(drawn).toHaveLength(11)
   })
 })

@@ -758,11 +758,12 @@ export const SPRITES = {
   },
 };
 
-// Each sprite is painted once at 1× into a small canvas (and once more as a white silhouette for `flash`), then
-// scaled up with smoothing off. Built on first use, so this module loads anywhere (tests run it under Node).
+// Each sprite is painted once at 1× into a small canvas (and once more per tint as a silhouette of that colour, for
+// `flash`), then scaled up with smoothing off. Built on first use, so this module loads anywhere (tests run it under Node).
 const cache = new Map();
 
-function paint(sprite, white) {
+/** The sprite in its palette, or (with `tint`, an [r, g, b]) as a silhouette in that colour. */
+function paint(sprite, tint) {
   const c = document.createElement('canvas');
   c.width = sprite.w;
   c.height = sprite.h;
@@ -773,7 +774,7 @@ function paint(sprite, white) {
     for (let x = 0; x < sprite.w; x++) {
       const ch = row[x];
       if (ch === '.') continue;
-      const [r, gr, b] = white ? [255, 255, 255] : rgb[parseInt(ch, 16)];
+      const [r, gr, b] = tint ?? rgb[parseInt(ch, 16)];
       const i = (y * sprite.w + x) * 4;
       img.data[i] = r;
       img.data[i + 1] = gr;
@@ -785,13 +786,16 @@ function paint(sprite, white) {
   return c;
 }
 
-function canvasFor(name, white) {
-  const key = name + (white ? ':white' : '');
+/** A tint as '#rrggbb' in lower case (white for anything else), so each colour is cached once. */
+const tintKey = tint => (typeof tint === 'string' && /^#[0-9a-f]{6}$/i.test(tint) ? tint.toLowerCase() : '#ffffff');
+
+function canvasFor(name, tint = null) {
+  const key = tint ? `${name}:${tint}` : name;
   let c = cache.get(key);
   if (!c) {
     const sprite = SPRITES[name];
     if (!sprite) throw new Error(`no sprite ${name}`);
-    c = paint(sprite, white);
+    c = paint(sprite, tint && [1, 3, 5].map(i => parseInt(tint.slice(i, i + 2), 16)));
     cache.set(key, c);
   }
   return c;
@@ -803,9 +807,10 @@ export const hasSprite = name => typeof name === 'string' && Object.hasOwn(SPRIT
 /**
  * Draws sprite `name` with its top-left corner at device pixel (x, y), each scene unit `scale` device pixels wide (an
  * art pixel is scale / res).
- * `flip` mirrors it (to face left), `flash` (0..1) tints it white, `alpha` fades it. An unknown name draws nothing.
+ * `flip` mirrors it (to face left), `flash` (0..1) lays its silhouette in `tint` (white by default) over it, `alpha`
+ * fades it. An unknown name draws nothing.
  */
-export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, alpha = 1 } = {}) {
+export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, alpha = 1, tint = '#ffffff' } = {}) {
   if (!hasSprite(name)) return; // an unknown name draws nothing
   const sprite = SPRITES[name];
   const res = sprite.res ?? 1;
@@ -821,10 +826,10 @@ export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, al
   } else {
     ctx.translate(Math.round(x), Math.round(y));
   }
-  ctx.drawImage(canvasFor(name, false), 0, 0, w, h);
+  ctx.drawImage(canvasFor(name), 0, 0, w, h);
   if (flash > 0) {
     ctx.globalAlpha *= Math.min(1, flash);
-    ctx.drawImage(canvasFor(name, true), 0, 0, w, h);
+    ctx.drawImage(canvasFor(name, tintKey(tint)), 0, 0, w, h);
   }
   ctx.restore();
 }

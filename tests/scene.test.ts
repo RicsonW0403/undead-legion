@@ -1,12 +1,12 @@
 // The scene under Node: a fake canvas whose 2D context records calls, so render() runs without a browser. The fake
 // drawImage throws on a source that is not an object, as a real canvas does.
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
-import { TRAIL, apply, beatMs, initialState } from '../src/playback.js'
+import { TRAIL, annotate, apply, beatMs, initialState } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
@@ -26,7 +26,11 @@ const fontPx = (font: unknown) => Number(/(\d+(?:\.\d+)?)px/.exec(String(font))?
  */
 function fakeContext(calls: Call[] = [], { em }: { em?: number } = {}) {
   const props: Record<string, unknown> = { globalAlpha: 1 }
+  const saved: Record<string, unknown>[] = []
   const methods: Record<string, (...a: any[]) => unknown> = {
+    // save / restore keep the properties as a canvas does (restoring them is not recorded as a write)
+    save: () => { saved.push({ ...props }) },
+    restore: () => { const p = saved.pop(); if (p) { for (const k of Object.keys(props)) delete props[k]; Object.assign(props, p) } },
     measureText: (s: string) => ({ width: String(s).length * (em ? em * fontPx(props.font) : 7) }),
     createImageData: (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
     drawImage: (img: unknown) => { if (img == null || typeof img !== 'object') throw new TypeError('drawImage: bad source') },
@@ -94,11 +98,16 @@ function rectsIn(calls: Call[], color: string): number[][] {
   }
   return out
 }
-/** The rects filled in `color` at a health bar's height. */
-const barRects = (calls: Call[], color: string, L = L390): number[][] =>
-  rectsIn(calls, color).filter((r) => r[3] === Math.max(3, Math.round(10 * L.sp)))
+/**
+ * The rects filled in `color` on a health bar's row: the y and height of a bar's empty part (a fighter's `#2a1830`,
+ * the Lord's `#3a1418`), so an effect's rect in a bar colour elsewhere is not counted.
+ */
+const barRects = (calls: Call[], color: string): number[][] => {
+  const rows = [...rectsIn(calls, '#2a1830'), ...rectsIn(calls, '#3a1418')]
+  return rectsIn(calls, color).filter(([, y, , h]) => rows.some(([, ey, , eh]) => y === ey && h === eh))
+}
 /** The widths of the health-bar rects drawn in `color`. */
-const bars = (calls: Call[], color: string, L = L390): number[] => barRects(calls, color, L).map((r) => r[2])
+const bars = (calls: Call[], color: string): number[] => barRects(calls, color).map((r) => r[2])
 /** A fighter's bar fill (device px) at `hp` of `max`. */
 const barW = (hp: number, max: number, L: any): number => Math.round((Math.round(120 * L.sp) * Math.min(Math.max(hp, 0), max)) / max)
 
@@ -184,7 +193,7 @@ describe('scene beats', () => {
         const sc = scene({ reducedMotion }, w, h)
         for (const ev of scripts()) {
           let state = initialState()
-          for (const e of ev) {
+          for (const e of annotate(ev)) {
             seen.add(e.e)
             for (const t of [0, 0.5, 1]) sc.render(state, e, t)
             state = apply(state, e)
@@ -209,7 +218,7 @@ describe('beatFx', () => {
   it('reduced motion: no screen shake and no flashes, on any beat', () => {
     for (const b of beats) for (const t of ts) {
       const fx = beatFx(b, t, true)
-      expect([fx.shake, fx.flashSoldier, fx.flashMonster]).toEqual([0, 0, 0])
+      expect([fx.shake, fx.rot, fx.flashSoldier, fx.flashMonster]).toEqual([0, 0, 0, 0])
     }
   })
 
@@ -217,11 +226,37 @@ describe('beatFx', () => {
     const peak = (b: any, k: 'shake' | 'flashSoldier' | 'flashMonster') => Math.max(...ts.map((t) => beatFx(b, t, false)[k]))
     expect(peak(beats[0], 'shake')).toBeGreaterThan(0)
     expect(peak(beats[3], 'shake')).toBeGreaterThan(0)
-    expect(peak(beats[1], 'shake')).toBe(0)
+    expect(peak(beats[1], 'shake')).toBeCloseTo(2)
     expect(peak(beats[1], 'flashMonster')).toBeGreaterThan(0)
     expect(peak(beats[1], 'flashSoldier')).toBe(0)
     expect(peak(beats[2], 'flashSoldier')).toBeGreaterThan(0)
-    expect(beatFx(null, 0.5, false)).toEqual({ shake: 0, flashSoldier: 0, flashMonster: 0 })
+    expect(beatFx(null, 0.5, false)).toEqual({ shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0, tintSoldier: '#FFFFFF',
+      tintMonster: '#FFFFFF', vignette: 0, gray: 0 })
+  })
+
+  it('beatFx: S1 on a hit and a counter, S2 with 0.3° on a crit, from contact; tints by who is struck', () => {
+    const at = (b: any, ms: number) => beatFx(b, ms / beatMs(b), false)
+    const hit = { e: 'hit', dmg: 40, crit: false, monsterHp: 60 }, crit = { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }
+    // sampled 1 ms inside each segment (ms / beatMs is not exact in floating point)
+    expect(at(hit, 219).shake).toBe(0)
+    expect(at(hit, 261).shake).toBeGreaterThan(1.9) // S1 (2 px) decays in animation time from contact (held through the freeze)
+    expect(at(hit, 261).rot).toBe(0)
+    expect(at(crit, 299)).toMatchObject({ shake: 5, rot: 0.3, tintMonster: '#FFD34D', flashMonster: 1 }) // frozen at contact
+    expect(at(hit, 221)).toMatchObject({ tintMonster: '#FFFFFF', flashMonster: 1, flashSoldier: 0 })
+    expect(at(hit, 260 + 75).flashMonster).toBeCloseTo(0.5) // α 1 − (anim − contact) / 150
+    expect(at(hit, 260 + 150).flashMonster).toBe(0)
+    const counter = { e: 'counter', dmg: 20, soldierHp: 5 }
+    expect(at(counter, 300)).toMatchObject({ tintSoldier: '#FF6060', flashSoldier: 1, flashMonster: 0 })
+    expect(at(counter, 300).shake).toBeCloseTo(2)
+    expect(at(counter, 300).vignette).toBeGreaterThan(0)
+    expect(at(counter, 269).vignette).toBe(0)
+    expect(at(counter, 600).vignette).toBe(0)
+    // the vignette is no flash: it stays under reduced motion
+    expect(beatFx(counter, 300 / beatMs(counter), true).vignette).toBeGreaterThan(0)
+    // the beats Part 1 does not restyle keep today's shake, in spec px
+    expect(Math.max(...Array.from({ length: 41 }, (_, i) => beatFx({ e: 'enterFeature', tier: 1 }, i / 40, false).shake))).toBe(2.5)
+    expect(Math.max(...Array.from({ length: 41 }, (_, i) => beatFx({ e: 'boss', hp: 10 }, i / 40, false).shake))).toBe(2.5)
+    expect(beatFx({ e: 'bossFall' }, 0.1, false).shake).toBe(5)
   })
 })
 
@@ -289,6 +324,16 @@ describe('V7.2 copy', () => {
     expect(S.reinforcement).toBe('Reinforcement!')
     expect(S.lordHp(24_829, 26_090)).toBe('24,829 / 26,090')
     expect(S.critTimes(3)).toBe('CRIT ×3')
+  })
+
+  it('gives the hit-feel copy', () => {
+    expect(S.critKill).toBe('Critical! One hit!')
+    expect(S.critDamage(360)).toBe('−360!')
+    expect(S.critDamage(12_000)).toBe('−12,000!')
+    expect(S.lordDamage(24_829)).toBe('−24,829')
+    expect(S.lordDamage(600)).toBe('−600')
+    expect(S.counterNote).toBe("Counter = the monster's HP left")
+    expect(S.bossCounterNote).toBe("The Lord's fixed counter")
   })
 })
 
@@ -383,11 +428,11 @@ describe('V7.2 beats', () => {
     expect(drawn(lord, null, 0).every((x) => !x.some((s) => s.includes('%')))).toBe(true)
     expect(everywhere(cases[7][1], cases[7][2], 1, '26,090 / 26,090')).toBe(true)
     expect(everywhere(lord, cases[9][2], 0.5, 'CRIT ×3')).toBe(true)
-    expect(everywhere(lord, cases[9][2], 0.5, '−360')).toBe(true)
+    expect(everywhere(lord, cases[9][2], 0.5, '−360!')).toBe(true)
     expect(everywhere(lord, cases[9][2], 0.5, '24,469 / 26,090')).toBe(true)
     expect(nowhere(lord, cases[8][2], 0.5, 'CRIT ×3')).toBe(true)
     // the felling blow's damage is shown as is, the HP at 0
-    expect(everywhere(cases[10][1], cases[10][2], 0.5, '−360')).toBe(true)
+    expect(everywhere(cases[10][1], cases[10][2], 0.5, '−360!')).toBe(true)
     expect(everywhere(cases[10][1], cases[10][2], 0.5, '0 / 26,090')).toBe(true)
     expect(everywhere(lord, cases[11][2], 0.5, '−600')).toBe(true)
   })
@@ -421,13 +466,13 @@ describe('V7.2 beats', () => {
   })
 
   it('beatFx: hits on the Lord flash it, its counter flashes the soldier, a crit shakes; reduced motion none', () => {
-    const peak = (b: any, k: 'shake' | 'flashSoldier' | 'flashMonster', reduced = false) =>
+    const peak = (b: any, k: 'shake' | 'rot' | 'flashSoldier' | 'flashMonster', reduced = false) =>
       Math.max(...Array.from({ length: 41 }, (_, i) => beatFx(b, i / 40, reduced)[k]))
     expect(peak(cases[8][2], 'flashMonster')).toBeGreaterThan(0)
     expect(peak(cases[9][2], 'shake')).toBeGreaterThan(0)
-    expect(peak(cases[8][2], 'shake')).toBe(0)
+    expect(peak(cases[8][2], 'shake')).toBeCloseTo(2)
     expect(peak(cases[11][2], 'flashSoldier')).toBeGreaterThan(0)
-    for (const [, , b] of cases) for (const k of ['shake', 'flashSoldier', 'flashMonster'] as const) expect(peak(b, k, true)).toBe(0)
+    for (const [, , b] of cases) for (const k of ['shake', 'rot', 'flashSoldier', 'flashMonster'] as const) expect(peak(b, k, true)).toBe(0)
   })
 })
 
@@ -651,7 +696,7 @@ describe('health bars and labels', () => {
         expect(labelTop, `${w}: ${type}`).toBeGreaterThanOrEqual(standTop - lay.labelsH)
         expect(labelTop, `${w}: ${type}`).toBeGreaterThanOrEqual(lay.laneTop + lay.hudH)
       }
-      const fills = [...barRects(calls, '#4CFF7A', lay), ...barRects(calls, '#C07BFF', lay)]
+      const fills = [...barRects(calls, '#4CFF7A'), ...barRects(calls, '#C07BFF')]
       expect(fills.map((r) => r[2]), `${w}`).toEqual([Math.round(120 * lay.sp), Math.round(120 * lay.sp)])
       for (const [, y] of fills) {
         expect(y, `${w}`).toBeGreaterThan(at('180')!.y)
@@ -853,4 +898,166 @@ describe('health bars and labels', () => {
     expect(textAt(calls, 'Knight · ATK 40')).toBeUndefined()
     expect(bars(calls, '#4CFF7A')).toHaveLength(1) // the soldier in the fight only
   })
+})
+
+describe('hit feel', () => {
+  const sol = (extra: object = {}) => ({ id: 1, type: 0, level: 1, hp: 100, atk: 50, maxHp: 100, ...extra })
+  const mon = { ...initialState(), soldier: sol(), monster: { tier: 1, config: 0, hp: 50, maxHp: 100, pay: 10_000 } }
+  const lord = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
+    soldier: sol({ type: 1, hp: 700, atk: 120, maxHp: 700 }), boss: { hp: 24_829, maxHp: 26_090, counter: 600 } }
+  const hit = { e: 'hit', dmg: 40, crit: false, monsterHp: 10 }
+  const crit = { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }
+  const counter = { e: 'counter', dmg: 20, soldierHp: 80 }
+  /** The values written to `key` (e.g. 'strokeStyle') in one render. */
+  const writes = (calls: Call[], key: string) => calls.filter(([k]) => k === '=' + key).map(([, a]) => a[0])
+
+  it('the texts of a crit kill, a counter and the Lord\'s crit and counter', () => {
+    expect(textsAt(mon, crit, 320)).toEqual(expect.arrayContaining(['Critical! One hit!', '−50']))
+    expect(textsAt(mon, counter, 380)).toEqual(expect.arrayContaining(['−20', S.counterNote]))
+    expect(textsAt(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350)).toEqual(expect.arrayContaining(['−360!', 'CRIT ×3']))
+    expect(textsAt(lord, { e: 'bossHit', dmg: 1_200, crit: false, bossHp: 23_629 }, 350)).toContain('−1,200')
+    expect(textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 380)).toEqual(expect.arrayContaining(['−600', S.bossCounterNote]))
+    expect(textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 380)).not.toContain(S.counterNote)
+  })
+
+  it('the numbers come at contact, on the clock the bars drop by, with or without reduced motion', () => {
+    for (const reducedMotion of [false, true]) {
+      expect(textsAt(mon, hit, 219, { reducedMotion })).not.toContain('−40')
+      expect(textsAt(mon, hit, 221, { reducedMotion })).toContain('−40')
+      expect(textsAt(mon, hit, 221, { reducedMotion })).not.toContain(S.crit)
+      expect(textsAt(mon, counter, 269, { reducedMotion })).not.toContain('−20')
+      expect(textsAt(mon, counter, 271, { reducedMotion })).toContain('−20')
+    }
+  })
+
+  it('the slash is white, gold on a crit; the claws soul-green, purple for the Lich King and the Lord; reduced motion keeps them', () => {
+    for (const reducedMotion of [false, true]) {
+      const o = { reducedMotion }
+      expect(writes(callsAt(mon, hit, 260), 'strokeStyle'), 'hit').toContain('#FFFFFF')
+      expect(writes(callsAt(mon, crit, 330), 'strokeStyle'), 'crit').toContain('#FFD34D')
+      expect(writes(callsAt(mon, crit, 330, o), 'fillStyle'), 'crit star and gold shards').toContain('#FFD34D')
+      expect(writes(callsAt(mon, hit, 300, o), 'fillStyle'), 'bone shards').toContain('#E8E2CF')
+      expect(writes(callsAt(mon, counter, 330, o), 'strokeStyle'), 'claws').toContain('#8AFFC8')
+      const lich = { ...mon, world: 'feature', featureTier: 1, monster: { ...mon.monster, tier: 5 } }
+      expect(writes(callsAt(lich, counter, 330, o), 'strokeStyle'), 'Lich King').toContain('#C07BFF')
+      expect(writes(callsAt(lich, counter, 330, o), 'strokeStyle'), 'Lich King').not.toContain('#8AFFC8')
+      expect(writes(callsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 330, o), 'strokeStyle'), 'the Lord').toContain('#C07BFF')
+      expect(writes(callsAt(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 330, o), 'strokeStyle'), 'the Lord crit').toContain('#FFD34D')
+      // the red vignette on the window's edges (no flash: it stays)
+      expect(writes(callsAt(mon, counter, 300, o), 'fillStyle'), 'vignette').toContain('#FF3030')
+      expect(writes(callsAt(mon, counter, 600, o), 'fillStyle'), 'vignette over').not.toContain('#FF3030')
+    }
+    // before contact, nothing of it
+    expect(writes(callsAt(mon, hit, 200), 'strokeStyle')).not.toContain('#FFFFFF')
+    expect(writes(callsAt(mon, hit, 200), 'fillStyle')).not.toContain('#E8E2CF')
+  })
+
+  it('a Strike-held bossHit (t = 0) draws nothing of the hit: no slash, shards, star, glow, number or shake', () => {
+    const calls: Call[] = []
+    createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
+      .render(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 0)
+    expect(writes(calls, 'strokeStyle')).not.toContain('#FFFFFF')
+    expect(writes(calls, 'strokeStyle')).not.toContain('#FFD34D')
+    expect(writes(calls, 'fillStyle')).not.toContain('#FFD34D')
+    expect(writes(calls, 'fillStyle')).not.toContain('#E8E2CF')
+    expect(calls.filter(([k]) => k === 'arc')).toEqual([])
+    expect(calls.filter(([k]) => k === 'fillText').map(([, a]) => a[0])).not.toContain('−360!')
+    expect(writes(calls, 'fillStyle')).not.toContain('#000')
+  })
+
+  it('the coloured flash draws the struck body\'s tinted silhouette over it, and not under reduced motion', () => {
+    const images = (o: object, b: object, ms: number) => callsAt(mon, b, ms, o).filter(([k]) => k === 'drawImage').length
+    expect(images({}, hit, 261)).toBe(images({ reducedMotion: true }, hit, 261) + 1)
+    expect(images({}, counter, 300)).toBe(images({ reducedMotion: true }, counter, 300) + 1)
+    expect(images({}, hit, 200)).toBe(images({ reducedMotion: true }, hit, 200))
+  })
+
+  it('the shake moves the battle window only (inside its clip, rotated about its centre); reduced motion none', () => {
+    const L = L390
+    for (const reducedMotion of [false, true]) {
+      const calls = callsAt(mon, crit, 230, { reducedMotion })
+      const black = calls.findIndex(([k], i) => k === 'fillRect' && i > 0 && calls[i - 1][0] === '=fillStyle' && calls[i - 1][1][0] === '#000')
+      if (reducedMotion) { expect(black).toBe(-1); continue }
+      expect(black).toBeGreaterThan(calls.findIndex(([k]) => k === 'clip'))
+      const next = calls.slice(black + 1, black + 5)
+      const rot = next.find(([k]) => k === 'rotate')
+      expect(rot).toBeTruthy()
+      expect(Math.abs(Number(rot![1][0]))).toBeLessThanOrEqual((0.3 * Math.PI) / 180)
+      // about the window's centre
+      const inside = { x: L.laneX, y: L.laneTop + L.hudH, w: L.laneW, h: L.laneBottom - L.laneTop - L.hudH }
+      expect(next[0]).toEqual(['translate', [inside.x + inside.w / 2, inside.y + inside.h / 2]])
+      // S2 at contact: at most round(5 · 0.4 · s) device px each way
+      const t2 = next.filter(([k]) => k === 'translate')[1][1].map(Number)
+      const amp = Math.round(5 * 0.4 * L.s)
+      expect(Math.abs(t2[0] + inside.x + inside.w / 2)).toBeLessThanOrEqual(amp)
+      expect(Math.abs(t2[1] + inside.y + inside.h / 2)).toBeLessThanOrEqual(amp)
+    }
+  })
+
+  it('the numbers and words stay clear of every label at 390×844, 320×568 and 844×390 (over the labels, or under the heads)', () => {
+    /** The box of the first line drawn that is `str` (or `str · …`): its extent, and its font's height round its middle. */
+    const box = (calls: Call[], str: string) => {
+      const is = (x: string) => x === str || x.startsWith(`${str} · `)
+      const [x0, x1] = lineExtent(calls, is)
+      let font: unknown
+      for (const [k, a] of calls) {
+        if (k === '=font') font = a[0]
+        else if (k === 'fillText' && is(String(a[0]))) { const y = Number(a[2]), h = fontPx(font) * 0.6; return { x0, x1, y0: y - h, y1: y + h } }
+      }
+      throw new Error(str)
+    }
+    const apart = (a: any, b: any) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0
+    const st = { ...mon, soldier: sol({ hp: 180, maxHp: 180 }), monster: { ...mon.monster, hp: 65, maxHp: 130 } }
+    const shots: [object, object, number, string[], string[]][] = [
+      [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry · ATK 50', '180', 'Skeleton Soldier-1 · 1.00×', '0']],
+      [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry · ATK 50', '180', 'Skeleton Soldier-1 · 1.00×', '25']],
+      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65', S.counterNote], ['Infantry · ATK 50', '115', 'Skeleton Soldier-1 · 1.00×', '65']],
+      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600', S.bossCounterNote], ['Heavy Armour', '100', 'Undead Lord', '24,829 / 26,090']],
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour', '700', 'Undead Lord', '24,469 / 26,090']],
+    ]
+    for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
+      for (const [state, beat, ms, words, labels] of shots) {
+        const calls: Call[] = []
+        createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(state, beat, ms / beatMs(beat))
+        const L = computeLayout(w, h, 1, 40)
+        for (const word of words) {
+          const a = box(calls, word)
+          expect(a.y0, `${word} @${w}`).toBeGreaterThanOrEqual(L.laneTop + L.hudH)
+          expect(a.x0, `${word} @${w}`).toBeGreaterThanOrEqual(L.laneX)
+          expect(a.x1, `${word} @${w}`).toBeLessThanOrEqual(L.laneX + L.laneW)
+          for (const label of labels) expect(apart(a, box(calls, label)), `${word} / ${label} @${w}`).toBe(true)
+          // nor over a health bar's row
+          for (const [x, y, bw, bh] of [...rectsIn(calls, '#2a1830'), ...rectsIn(calls, '#3a1418')]) {
+            expect(apart(a, { x0: x, x1: x + bw, y0: y, y1: y + bh }), `${word} / bar @${w}`).toBe(true)
+          }
+        }
+      }
+    }
+  })
+
+  it('replay: two fresh scenes draw every beat of real scripts identically, and never call Math.random', () => {
+    const spy = vi.spyOn(Math, 'random').mockImplementation(() => { throw new Error('Math.random while rendering') })
+    try {
+      for (const reducedMotion of [false, true]) {
+        const callsA: Call[] = []
+        const callsB: Call[] = []
+        const a = createScene(fakeCanvas(390, 673, callsA), { reducedMotion, lineRoom: 40, now: () => 0 })
+        const b = createScene(fakeCanvas(390, 673, callsB), { reducedMotion, lineRoom: 40, now: () => 0 })
+        for (const ev of scripts()) {
+          let state = initialState()
+          for (const e of annotate(ev)) {
+            for (const t of [0, 0.13, 0.37, 0.5, 0.71, 1]) {
+              a.render(state, e, t)
+              b.render(state, e, t)
+              expect(JSON.stringify(callsA), `${e.e} at ${t}`).toBe(JSON.stringify(callsB))
+              callsA.length = callsB.length = 0
+            }
+            state = apply(state, e)
+          }
+        }
+      }
+    } finally {
+      spy.mockRestore()
+    }
+  }, 60_000)
 })
