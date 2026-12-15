@@ -2269,14 +2269,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         if (num(b.mult, 100) > 100) {
           lines.unshift({ str: S.streakLine(num(b.streak), (num(b.mult) / 100).toFixed(2)), size: specFont(20), color: num(b.streak) >= 6 ? '#FF6A4A' : '#FFB040' });
         }
-        // The first chest ahead bursts out of the breaking monster and lands mid-lane, where it sits to the beat's end.
+        const at = rewardAt();
+        floatLines(lines, at.x, at.y, ms - TL.kill.reward, { life: TL.kill.souls[1] - TL.kill.reward, rise: 16 });
+        // The first chest ahead bursts out of the breaking monster and lands mid-lane, where it sits to the beat's end
+        // (R11: in front of the reward, which it passes near its apex).
         const kind = b.ahead?.chests?.[0];
         if (isChestKind(kind)) {
           const from = mon ? { x: mid(monBox), y: body(monsterName(mon, st.world), last) } : stood();
           if (chestDrop(kind, anim, TL.kill.chest, from, (st.kills + 1) * 3 + CHEST_KINDS.indexOf(kind))) drawChest(kind, 0, chestAt());
         }
-        const at = rewardAt();
-        floatLines(lines, at.x, at.y, ms - TL.kill.reward, { life: TL.kill.souls[1] - TL.kill.reward, rise: 16 });
         break;
       }
       // The chest beats: the chest drops first unless its kill dropped it, then opens; the popups and the gold roll at

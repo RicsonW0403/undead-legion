@@ -1473,6 +1473,20 @@ describe('the chest drop', () => {
     for (const c of ['#FFCF4A', '#C07BFF']) expect(count(null, c)).toBe(0)
   })
 
+  it('R11: the flying chest passes in front of the kill\'s reward and streak text', () => {
+    const k = { ...kill, streak: 3, mult: 110 }
+    const calls = callsAt(st, k, 250)
+    const size = 16 * L.s
+    const chest = calls.findIndex(([n, a]) => n === 'drawImage' && a.length === 5 && a[3] === size && a[4] === size)
+    const reward = calls.findIndex(([n, a]) => n === 'fillText' && a[0] === S.reward(mult(1_000)))
+    const streak = calls.findIndex(([n, a]) => n === 'fillText' && a[0] === '3 kills ×1.10')
+    expect(chestDraws(st, k, 250)).toHaveLength(1)
+    expect(reward).toBeGreaterThanOrEqual(0)
+    expect(streak).toBeGreaterThanOrEqual(0)
+    expect(chest).toBeGreaterThan(reward)
+    expect(chest).toBeGreaterThan(streak)
+  })
+
   it('a heal flashes the soldier green as the gain shows; reduced motion does not', () => {
     const heal = { e: 'heal', amount: 60, soldierHp: 160, dropped: true }
     expect(beatFx(heal, 330 / 700, false)).toMatchObject({ tintSoldier: '#4CFF7A' })
