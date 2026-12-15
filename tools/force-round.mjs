@@ -1,7 +1,7 @@
 // Finds a seeded round of a given shape and prints a ?force= string that replays it exactly in local mode, with the
 // beat indexes worth a screenshot. Every draw of the round (and of its reel layout) is recorded as label:value, so
 // src/local-backend.js forcedDraw serves them back in order; the string is checked by replaying it here first.
-// Usage: node tools/force-round.mjs [long|takeover|chest|feature|boss|bossFail|revive|horn|crit|counter|stage] [maxSeed=20000]
+// Usage: node tools/force-round.mjs [long|takeover|chest|feature|boss|bossFail|revive|horn|crit|counter|stage|woundedHeal] [maxSeed=20000]
 //   long:     the longest round that enters Feature Spin from a chest and comes back (for tools/perf-check.mjs)
 //   takeover: a short round with a Feature Spin takeover
 //   chest:    a short round with a heal and a gold chest
@@ -13,11 +13,12 @@
 //   crit:     the shortest round with a crit hit in the normal world (a one-hit kill, before any Feature Spin)
 //   counter:  the shortest round with a monster's counter
 //   stage:    the shortest round with a kill whose look-ahead (annotate in src/playback.js) has a stage rise
+//   woundedHeal: the shortest round whose first heal lands on a wounded soldier, its gain a quarter of the bar or more
 import { pathToFileURL } from 'node:url';
 import { playRound } from '../server/engine.ts';
 import { RULES, seededDraw } from '../server/legion-rules.ts';
 import { forcedDraw } from '../src/local-backend.js';
-import { annotate } from '../src/playback.js';
+import { annotate, stateAt } from '../src/playback.js';
 
 const has = (ev, e) => ev.some(x => x.e === e);
 const fromChest = ev => ev.some((x, i) => x.e === 'enterFeature' && i > 0 && ev[i - 1].e === 'featureChest');
@@ -26,6 +27,19 @@ export const normalCrit = ev => {
   const i = ev.findIndex(x => x.e === 'hit' && x.crit);
   const enter = ev.findIndex(x => x.e === 'enterFeature');
   return i >= 0 && (enter < 0 || i < enter) ? i : -1;
+};
+/**
+ * The first heal that lands on a soldier below its max HP (the state before it, folded over annotate): { i, shown },
+ * `shown` the share of the bar its pale-green gain covers (up to the max), or null.
+ */
+export const woundedHeal = ev => {
+  const beats = annotate(ev);
+  for (let i = 0; i < beats.length; i++) {
+    if (beats[i].e !== 'heal') continue;
+    const sol = stateAt(beats, i - 1).soldier;
+    if (sol != null && sol.hp < sol.maxHp) return { i, shown: (Math.min(beats[i].soldierHp, sol.maxHp) - sol.hp) / sol.maxHp };
+  }
+  return null;
 };
 const SHAPES = {
   long: { ok: ev => fromChest(ev) && has(ev, 'exitFeature') && has(ev, 'takeover'), score: ev => ev.length },
@@ -39,6 +53,7 @@ const SHAPES = {
   crit: { ok: ev => normalCrit(ev) >= 0, score: ev => -ev.length },
   counter: { ok: ev => has(ev, 'counter'), score: ev => -ev.length },
   stage: { ok: ev => annotate(ev).some(x => x.e === 'kill' && x.ahead.stage != null), score: ev => -ev.length },
+  woundedHeal: { ok: ev => woundedHeal(ev)?.shown >= 0.25, score: ev => -ev.length },
 };
 
 /** A draw that records every (label, value) it serves. */

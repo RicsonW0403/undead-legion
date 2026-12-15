@@ -27,11 +27,12 @@
 //   the cabinet, clear of the Lord), and shots/game-{hp,total}-labels-390x844.png (the HP labels, and with the Total banner).
 // - the layout checks also keep the line off the stats bar and the reels, Skip off the symbols, the lever and the
 //   Lord's place, the lever's target 44×44 and out of the battle window, and the battle dialog off the cabinet.
-// - the hit feel (FX Part 1), at 390×844 and 844×390: forced rounds (tools/force-round.mjs counter, crit, chest, stage,
-//   feature) held on one beat with ?beat=, then drawn at a ms into it with __legion.show(n, ms / beatMs(annotate(events)[n]))
-//   and checked on that frame's canvas texts: a hit's −n, the crit's "Critical! One hit!", the counter's −n, the kill's
-//   reward, the stage banner, each chest's flight (heal, gold, Feature) and landing, the white trail (the monster's new
-//   HP) and a heal's gain (the healed HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
+// - the hit feel (FX Part 1), at 390×844 and 844×390: forced rounds (tools/force-round.mjs counter, crit, chest,
+//   stage, feature, woundedHeal) held on one beat with ?beat=, then drawn at a ms into it with
+//   __legion.show(n, ms / beatMs(annotate(events)[n])) and checked on that frame's canvas texts: a hit's −n, the crit's
+//   "Critical! One hit!", the counter's −n, the kill's reward, the stage banner, each chest's flight (heal, gold,
+//   Feature) and landing, the white trail (the monster's new HP) and a heal's pale-green gain on a wounded soldier (the
+//   healed HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -39,7 +40,7 @@ import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
 import { annotate, beatMs, stateAt, TL } from '../src/playback.js';
 import { S } from '../src/strings.js';
-import { findRound, normalCrit } from './force-round.mjs';
+import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
 import { PPM, RULES } from '../server/legion-rules.ts';
 
@@ -857,7 +858,7 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
 }
 
 // ---------- FX Part 1: the hit feel, the health bars and the chest drop, each held at a ms into one beat ----------
-const FX_ROUNDS = Object.fromEntries(['counter', 'crit', 'chest', 'stage', 'feature'].map((s) => [s, findRound(s)]));
+const FX_ROUNDS = Object.fromEntries(['counter', 'crit', 'chest', 'stage', 'feature', 'woundedHeal'].map((s) => [s, findRound(s)]));
 const firstAt = (beats, ok) => beats.findIndex(ok);
 const struckAt = (beats) => firstAt(beats, (x) => x.e === 'hit' && x.monsterHp > 0); // the first hit that does not kill
 /** A chest's flight: its kill's beat at 300 ms when that kill dropped it (it is the kill's ahead.chests[0]), else its own beat at 200 ms. */
@@ -874,7 +875,8 @@ const FX_SHOTS = [
   { name: 'chest-feature', shape: 'feature', at: (b) => flightOf(b, 'featureChest'), texts: () => [] },
   { name: 'chest-land', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.chests.length > 0), ms: 470 }), texts: () => [] },
   { name: 'bars-trail', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }), texts: (ev) => [String(ev.monsterHp)] },
-  { name: 'bars-heal', shape: 'chest', at: (b) => { const n = firstAt(b, (x) => x.e === 'heal'); return { n, ms: 340 + (b[n].dropped ? 0 : TL.drop.end) }; },
+  // A heal on a wounded soldier (woundedHeal), so its pale-green gain has width on the bar.
+  { name: 'bars-heal', shape: 'woundedHeal', at: (b) => { const n = woundedHeal(b).i; return { n, ms: 340 + (b[n].dropped ? 0 : TL.drop.end) }; },
     texts: (ev) => [String(ev.soldierHp)] },
 ];
 /** At 320×568: the type lines over both fighters' heads (the soldier's with its ATK, outside a Boss fight). */
