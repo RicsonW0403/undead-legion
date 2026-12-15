@@ -12,10 +12,11 @@ import { TRAIL, annotate, apply, beatMs, initialState } from '../src/playback.js
 // @ts-expect-error plain JS module without types
 import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
-import { drawSprite } from '../src/sprites.js'
+import { drawSprite, loadArt } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
+import { stubImages } from './art-stub.ts'
 
 type Call = [string, unknown[]]
 
@@ -113,9 +114,10 @@ const bars = (calls: Call[], color: string): number[] => barRects(calls, color).
 /** A fighter's bar fill (device px) at `hp` of `max`. */
 const barW = (hp: number, max: number, L: any): number => Math.round((Math.round(120 * L.sp) * Math.min(Math.max(hp, 0), max)) / max)
 
-beforeAll(() => {
+beforeAll(async () => {
   // Offscreen canvases (backdrops, sprite caches) come from document.createElement.
   ;(globalThis as any).document = { createElement: () => fakeCanvas(1, 1) }
+  await loadArt({ image: stubImages() })
 })
 
 const scene = (opts: object = {}, w = 844, h = 300, calls: Call[] = []) =>

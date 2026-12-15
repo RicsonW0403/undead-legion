@@ -1,9 +1,10 @@
 // The palette-indexed sprites: every grid is well formed, and the asset manifest names only sprites that exist.
 
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SYMBOLS } from '../server/reels.ts'
 // @ts-expect-error plain JS module without types
-import { SPRITES, drawSprite } from '../src/sprites.js'
+import { SPRITES, drawInBox, drawSprite, hasSprite, loadArt, spriteInfo } from '../src/sprites.js'
+import { readManifest, stubImages } from './art-stub.ts'
 // @ts-expect-error plain JS module without types
 import { ASSETS } from '../src/assets.js'
 
@@ -129,5 +130,116 @@ describe('sprites', () => {
     expect(drawn[9]).toBe(drawn[7])
     drawSprite(ctx, name, 0, 0, 2) // no flash: the sprite alone
     expect(drawn).toHaveLength(11)
+  })
+})
+
+describe('image sprites', () => {
+  // A recording ctx: drawImage (with the transform's translates), property writes and the offscreen canvases.
+  type Op = [string, ...unknown[]]
+  let drawn: { img: any; args: unknown[] }[]
+  let translates: number[][]
+  let ctx: any
+  let made: { ops: Op[] }[]
+  const savedDocument = (globalThis as any).document
+
+  beforeAll(async () => {
+    ;(globalThis as any).document = {
+      createElement: () => {
+        const c: any = { width: 0, height: 0, ops: [] as Op[] }
+        c.getContext = () => new Proxy({}, {
+          get: (_t, k: string) => (...a: unknown[]) => {
+            c.ops.push([k, ...a])
+            if (k === 'createImageData') return { data: new Uint8ClampedArray((a[0] as number) * (a[1] as number) * 4) }
+          },
+          set: (_t, k: string, v) => { c.ops.push(['=' + k, v]); return true },
+        })
+        made.push(c)
+        return c
+      },
+    }
+    await loadArt({ image: stubImages() })
+  })
+  afterAll(() => { ;(globalThis as any).document = savedDocument })
+
+  const fresh = () => {
+    drawn = []; translates = []; made = []
+    ctx = {
+      globalAlpha: 1, imageSmoothingEnabled: true,
+      save() {}, restore() {}, scale() {},
+      translate(x: number, y: number) { translates.push([x, y]) },
+      drawImage(img: unknown, ...args: unknown[]) { drawn.push({ img, args: [img, ...args] }) },
+    }
+  }
+
+  it('loadArt loads every picture; one that fails is reported and draws nothing', async () => {
+    fresh()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const r = await loadArt({ image: stubImages(['monster-3-6']) })
+    expect(r.failed).toEqual(['monster-3-6'])
+    expect(r.loaded).toHaveLength(Object.keys(readManifest()).length - 1)
+    expect(err).toHaveBeenCalledTimes(1)
+    err.mockRestore()
+    drawSprite(ctx, 'monster-3-6', 0, 0, 2)
+    expect(drawn).toHaveLength(0)
+    await loadArt({ image: stubImages() })
+  })
+
+  it('an image sprite is drawn at the exact scale with smoothing off, also at a scale that is not whole', () => {
+    fresh()
+    const m = readManifest()['soldier-knight-3']
+    drawSprite(ctx, 'soldier-knight-3', 10.4, 20.6, 2.5)
+    expect(ctx.imageSmoothingEnabled).toBe(false)
+    expect(translates[0]).toEqual([10, 21])
+    expect(drawn[0].args.slice(1)).toEqual([0, 0, m.w * 2.5, m.h * 2.5])
+    expect(drawn[0].img.src).toMatch(/\/soldier-knight-3\.png$/)
+  })
+
+  it('spriteInfo reads a palette sprite and an image sprite alike; hasSprite knows both', () => {
+    expect(spriteInfo('coffin')).toMatchObject({ w: 16, h: 24, res: 1, facing: 'right', image: false })
+    const { w, h, cols, top, feet, facing } = readManifest()['boss-1']
+    expect(spriteInfo('boss-1')).toEqual({ w, h, cols, top, feet, facing, res: 1, image: true })
+    expect([hasSprite('boss-1'), hasSprite('toString'), spriteInfo('nope')]).toEqual([true, false, null])
+  })
+
+  it('a flash on a mirrored image sprite is its alpha silhouette in the tint, painted once per tint', () => {
+    fresh()
+    const m = readManifest()['monster-5-8']
+    drawSprite(ctx, 'monster-5-8', 0, 0, 3, { flip: true, flash: 1, tint: '#FFD34D' })
+    expect(drawn).toHaveLength(2)
+    const sil = drawn[1].img as { ops: Op[] }
+    expect(sil).not.toBe(drawn[0].img)
+    expect(sil.ops).toEqual([
+      ['drawImage', drawn[0].img, 0, 0],
+      ['=globalCompositeOperation', 'source-in'],
+      ['=fillStyle', '#ffd34d'],
+      ['fillRect', 0, 0, m.w, m.h],
+    ])
+    const n = made.length
+    drawSprite(ctx, 'monster-5-8', 0, 0, 3, { flip: true, flash: 1, tint: '#ffd34d' })
+    expect(made.length).toBe(n)
+    expect(drawn[3].img).toBe(sil)
+    drawSprite(ctx, 'monster-5-8', 0, 0, 3, { flash: 1, tint: '#ff6060' })
+    expect(made.length).toBe(n + 1)
+  })
+
+  it('drawSprite with size draws exactly that many device px', () => {
+    fresh()
+    drawSprite(ctx, 'boss-2', 0, 0, 1.37, { size: [101, 83] })
+    expect(drawn[0].args.slice(3)).toEqual([101, 83])
+  })
+
+  it('drawInBox fits a picture in its square, centred, in whole px; a 16×16 palette sprite draws as drawSprite at size / 16', () => {
+    fresh()
+    const m = readManifest()['sym-knight']
+    const k = 48 / Math.max(m.w, m.h)
+    const w = Math.round(m.w * k), h = Math.round(m.h * k)
+    drawInBox(ctx, 'sym-knight', 100, 200, 48)
+    expect(drawn[0].args.slice(3)).toEqual([w, h])
+    expect(translates[0]).toEqual([Math.round(100 + (48 - w) / 2), Math.round(200 + (48 - h) / 2)])
+    const a: unknown[][] = []
+    fresh(); drawInBox(ctx, 'symSkull', 5, 6, 40, { flash: 0.5 }); a.push(drawn.map(d => d.args), translates)
+    fresh(); drawSprite(ctx, 'symSkull', 5, 6, 40 / 16, { flash: 0.5 }); a.push(drawn.map(d => d.args), translates)
+    expect(a[0]).toEqual(a[2])
+    expect(a[1]).toEqual(a[3])
   })
 })

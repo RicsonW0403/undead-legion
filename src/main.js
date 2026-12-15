@@ -54,6 +54,7 @@ import { cryptoInt } from './random.js';
 import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
+import { loadArt } from './sprites.js';
 import { beatCues, lagCues } from './cues.js';
 import { S } from './strings.js';
 import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, placeSkip, render, showLine, toggleAutoMenu } from './ui.js';
@@ -129,6 +130,7 @@ function startLocal() {
 }
 
 async function boot() {
+  await loadArt();
   const launch = q.get('launch');
   const forceLocal = q.get('mode') === 'local';
   // meant for server mode: in an iframe (the hub's) or opened with a launch token

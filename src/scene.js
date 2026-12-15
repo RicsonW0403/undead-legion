@@ -47,7 +47,7 @@ import { ASSETS } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
 import { BIG_BOOST, TL, TRAIL, beatClock, beatMs } from './playback.js';
-import { SPRITES, drawSprite, hasSprite } from './sprites.js';
+import { SPRITES, drawSprite, hasSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
 // The slot cabinet, in art px at the reel scale: a crest standing on the body's top, three column windows (each a
@@ -90,28 +90,15 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // The first row of each sprite with a visible pixel, so labels sit just above the art rather than the 24 px box.
-const tops = new Map();
 function spriteTop(name) {
   // in scene units: a res-2 sprite's art rows count half
-  if (!tops.has(name)) tops.set(name, Math.floor(Math.max(0, SPRITES[name].rows.findIndex(r => /[^.]/.test(r))) / (SPRITES[name].res ?? 1)));
-  return tops.get(name);
+  const { top, res } = spriteInfo(name);
+  return Math.floor(top / res);
 }
 
 /** The first and last columns of a sprite with a visible pixel (art px of a res-1 sprite), mirrored when `flip`. */
-const cols = new Map();
 function spriteCols(name, flip) {
-  const { w, rows } = SPRITES[name];
-  if (!cols.has(name)) {
-    let a = w, b = -1;
-    for (const r of rows) {
-      const m = r.match(/[^.]/);
-      if (!m) continue;
-      a = Math.min(a, m.index);
-      b = Math.max(b, r.search(/[^.]\.*$/));
-    }
-    cols.set(name, [a, b]);
-  }
-  const [a, b] = cols.get(name);
+  const { w, cols: [a, b] } = spriteInfo(name);
   return flip ? [w - 1 - b, w - 1 - a] : [a, b];
 }
 

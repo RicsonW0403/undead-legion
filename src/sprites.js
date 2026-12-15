@@ -5,6 +5,8 @@
 // symbols and chests are 16×16, the platform 32×8.
 // Which sprite plays which game role is decided in assets.js only.
 
+import MANIFEST from './art/manifest.json';
+
 export const SPRITES = {
   // Infantry: a human swordsman with brown hair, a red cape and tabard over a chain shirt, sword raised. Drawn at twice the detail (res 2).
   infantry: {
@@ -773,24 +775,101 @@ function canvasFor(name, tint = null) {
   return c;
 }
 
-/** Whether `name` is one of SPRITES' own sprites (not an inherited property such as 'toString'). */
-export const hasSprite = name => typeof name === 'string' && Object.hasOwn(SPRITES, name);
+// Image sprites: the owner's art, small PNGs listed in art/manifest.json. The registry holds the manifest's entries
+// from import time (so sizes and boxes work before any image loads); `loadArt` attaches the pictures. One that has not
+// loaded, or failed to, draws nothing.
+let registry = MANIFEST;
+const images = new Map();      // name -> a loaded image
+const silhouettes = new Map(); // `${name}:${tint}` -> the picture's alpha silhouette in that tint
+
+const hasImage = name => typeof name === 'string' && Object.hasOwn(registry, name);
 
 /**
- * Draws sprite `name` with its top-left corner at device pixel (x, y), each scene unit `scale` device pixels wide (an
- * art pixel is scale / res).
- * `flip` mirrors it (to face left), `flash` (0..1) lays its silhouette in `tint` (white by default) over it, `alpha`
- * fades it. An unknown name draws nothing.
+ * Loads the pictures of `manifest` (the committed one by default; another replaces the registry's entries, as a test's
+ * fixture does) and resolves, once each has loaded or failed, with the names of both. A failure is logged once.
  */
-export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, alpha = 1, tint = '#ffffff' } = {}) {
+export function loadArt({ image = () => new Image(), manifest = MANIFEST } = {}) {
+  registry = manifest;
+  images.clear();
+  silhouettes.clear();
+  const loaded = [], failed = [];
+  return Promise.all(Object.keys(manifest).map(name => new Promise(resolve => {
+    const img = image();
+    img.onload = () => { images.set(name, img); loaded.push(name); resolve(); };
+    img.onerror = () => { console.error(`art: ${name} failed to load`); failed.push(name); resolve(); };
+    img.src = new URL(`./art/${name}.png`, import.meta.url).href;
+  }))).then(() => ({ loaded, failed }));
+}
+
+/** Whether `name` is a palette sprite or a picture of the current manifest (own properties only, not 'toString'). */
+export const hasSprite = name => typeof name === 'string' && (Object.hasOwn(SPRITES, name) || hasImage(name));
+
+const paletteInfo = new Map();
+
+/**
+ * The size and visible box of a sprite, in its own pixels: { w, h, res, cols: [a, b], top, feet, facing, image }, or
+ * null for an unknown name. A picture's comes from the manifest (read on every call), a palette sprite's from its rows.
+ */
+export function spriteInfo(name) {
+  if (typeof name !== 'string') return null;
+  if (Object.hasOwn(SPRITES, name)) {
+    let info = paletteInfo.get(name);
+    if (!info) {
+      const { w, h, rows, res = 1 } = SPRITES[name];
+      let a = w, b = -1, top = -1, feet = -1;
+      rows.forEach((r, y) => {
+        const m = r.match(/[^.]/);
+        if (!m) return;
+        a = Math.min(a, m.index);
+        b = Math.max(b, r.search(/[^.]\.*$/));
+        if (top < 0) top = y;
+        feet = y;
+      });
+      info = { w, h, res, cols: [Math.min(a, b < 0 ? 0 : a), Math.max(b, 0)], top: Math.max(0, top), feet: Math.max(0, feet), facing: 'right', image: false };
+      paletteInfo.set(name, info);
+    }
+    return info;
+  }
+  if (!hasImage(name)) return null;
+  const { w, h, cols, top, feet, facing } = registry[name];
+  return { w, h, cols, top, feet, facing, res: 1, image: true };
+}
+
+/** The picture in `tint` ('#rrggbb' lower case) with its alpha kept: drawn into a canvas, then filled source-in. */
+function silhouette(name, tint) {
+  const key = `${name}:${tint}`;
+  let c = silhouettes.get(key);
+  if (!c) {
+    const { w, h } = registry[name];
+    c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    g.drawImage(images.get(name), 0, 0);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = tint;
+    g.fillRect(0, 0, w, h);
+    silhouettes.set(key, c);
+  }
+  return c;
+}
+
+/**
+ * Draws sprite `name` with its top-left corner at device pixel (x, y). A palette sprite is `scale` device pixels per
+ * scene unit (an art pixel is scale / res); a picture is `scale` device pixels per image pixel, with smoothing off at
+ * any scale. `size: [w, h]` (device px) is the drawn size instead.
+ * `flip` mirrors it (to face left), `flash` (0..1) lays its silhouette in `tint` (white by default) over it, `alpha`
+ * fades it. An unknown name, or a picture that is not loaded, draws nothing.
+ */
+export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, alpha = 1, tint = '#ffffff', size = null } = {}) {
   if (!hasSprite(name)) return; // an unknown name draws nothing
-  const sprite = SPRITES[name];
-  const res = sprite.res ?? 1;
-  const w = sprite.w * scale / res;
-  const h = sprite.h * scale / res;
+  const info = spriteInfo(name);
+  if (info.image && !images.has(name)) return;
+  const w = size ? size[0] : info.w * scale / info.res;
+  const h = size ? size[1] : info.h * scale / info.res;
   ctx.save();
-  // Crisp pixels at a whole scale; a fractional one (a res-2 sprite at an odd scale) is smoothed, not torn unevenly.
-  ctx.imageSmoothingEnabled = !Number.isInteger(scale / res);
+  // Pictures are always crisp; a palette sprite at a fractional scale (a res-2 one at an odd scale) is smoothed, not torn unevenly.
+  ctx.imageSmoothingEnabled = info.image ? false : !Number.isInteger(scale / info.res);
   ctx.globalAlpha *= alpha;
   if (flip) {
     ctx.translate(Math.round(x) + w, Math.round(y));
@@ -798,10 +877,24 @@ export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, al
   } else {
     ctx.translate(Math.round(x), Math.round(y));
   }
-  ctx.drawImage(canvasFor(name), 0, 0, w, h);
+  ctx.drawImage(info.image ? images.get(name) : canvasFor(name), 0, 0, w, h);
   if (flash > 0) {
     ctx.globalAlpha *= Math.min(1, flash);
-    ctx.drawImage(canvasFor(name, tintKey(tint)), 0, 0, w, h);
+    ctx.drawImage(info.image ? silhouette(name, tintKey(tint)) : canvasFor(name, tintKey(tint)), 0, 0, w, h);
   }
   ctx.restore();
+}
+
+/**
+ * Draws sprite `name` fitted (aspect kept) and centred in the `size` × `size` square at (x, y). A picture is drawn at
+ * whole device px; a 16×16 palette sprite draws exactly as drawSprite at size / 16.
+ */
+export function drawInBox(ctx, name, x, y, size, opts = {}) {
+  const info = spriteInfo(name);
+  if (!info) return;
+  const uw = info.w / info.res, uh = info.h / info.res;
+  const k = size / Math.max(uw, uh);
+  if (!info.image) return drawSprite(ctx, name, x + (size - uw * k) / 2, y + (size - uh * k) / 2, k, opts);
+  const w = Math.round(info.w * k), h = Math.round(info.h * k);
+  drawSprite(ctx, name, x + (size - w) / 2, y + (size - h) / 2, 1, { ...opts, size: [w, h] });
 }
