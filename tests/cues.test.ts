@@ -1,0 +1,84 @@
+// The sound cues of each beat (src/cues.js): which sfx plays at which ms, with a seeded ±10 % pitch. Pure: no audio.
+import { describe, expect, it } from 'vitest'
+import { RULES, seededDraw } from '../server/legion-rules.ts'
+import { playRound } from '../server/engine.ts'
+// @ts-expect-error plain JS module without types
+import { beatCues } from '../src/cues.js'
+// @ts-expect-error plain JS module without types
+import { annotate, apply, BIG_BOOST, initialState } from '../src/playback.js'
+
+const st = initialState()
+const hitEv = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
+const at = (cs: any[], name: string) => cs.find((c) => c.sfx === name)?.args[0].at
+const names = (cs: any[]) => cs.map((c) => c.sfx)
+
+describe('beat cues', () => {
+  it('a hit: swing at contact, impact and thump 30 ms later, a ring on a crit; scaled by speed', () => {
+    const hit = beatCues({ e: 'hit', dmg: 9, crit: false, monsterHp: 5 }, st, { i: 7, speed: 1 })
+    expect([at(hit, 'swing'), at(hit, 'impact'), at(hit, 'thump')]).toEqual([0.22, 0.25, 0.25])
+    expect(at(beatCues({ e: 'hit', dmg: 9, crit: true, monsterHp: 0 }, st, { i: 7, speed: 2 }), 'critRing')).toBe(0.11)
+    expect(hit.some((c: any) => c.sfx === 'critRing')).toBe(false)
+  })
+  it('pitches are within ±10 %, differ by layer and beat, and are the same on a replay', () => {
+    const a = beatCues(hitEv, st, { i: 7, speed: 1 }), b = beatCues(hitEv, st, { i: 7, speed: 4 })
+    for (const c of a) { expect(c.args[0].pitch).toBeGreaterThanOrEqual(0.9); expect(c.args[0].pitch).toBeLessThanOrEqual(1.1) }
+    expect(a.map((c: any) => c.args[0].pitch)).toEqual(b.map((c: any) => c.args[0].pitch))
+    expect(beatCues(hitEv, st, { i: 8, speed: 1 })[0].args[0].pitch).not.toBe(a[0].args[0].pitch)
+    expect(a[0].args[0].pitch).not.toBe(a[1].args[0].pitch)
+  })
+  it('the monster rises at 0; Heavy Armour deadens the impact', () => {
+    expect(names(beatCues({ e: 'monster' }, st, { i: 1, speed: 1 }))).toEqual(['rise'])
+    const heavy = { ...st, soldier: { type: 1 } }
+    expect(beatCues({ e: 'hit', dmg: 1, monsterHp: 5 }, heavy, { i: 1, speed: 1 }).find((c: any) => c.sfx === 'impact').args[0].heavy).toBe(true)
+    expect(beatCues({ e: 'hit', dmg: 1, monsterHp: 5 }, st, { i: 1, speed: 1 }).find((c: any) => c.sfx === 'impact').args[0].heavy).toBeFalsy()
+  })
+  it("the kill looks ahead: stage fanfare at 300, the first chest's drop and landing at 150 / 450; its own beat only opens", () => {
+    const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100, ahead: { chests: ['gold', 'heal'], stage: 3 } }
+    const k = beatCues(kill, st, { i: 3, speed: 1 })
+    expect(at(k, 'stageUp')).toBe(0.3); expect(at(k, 'chestDrop')).toBe(0.15); expect(at(k, 'chestLand')).toBe(0.45)
+    expect([at(k, 'killChime'), at(k, 'coinIn')]).toEqual([0, 0.8])
+    expect(k.some((c: any) => c.sfx === 'streakUp')).toBe(false)
+    expect(k.find((c: any) => c.sfx === 'chestDrop').args[0].kind).toBe('gold')
+    expect(k.find((c: any) => c.sfx === 'chestLand').args[0].kind).toBe('gold')
+    const hot = beatCues({ ...kill, streak: 4, mult: 300, ahead: { chests: [], stage: null } }, st, { i: 3, speed: 2 })
+    expect(at(hot, 'streakUp')).toBe(0.09)
+    expect(hot.find((c: any) => c.sfx === 'streakUp').args[0].n).toBe(3)
+    expect(['stageUp', 'chestDrop', 'chestLand'].some((n) => hot.some((c: any) => c.sfx === n))).toBe(false)
+    expect(beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: true }, st, { i: 4, speed: 1 }).map((c: any) => c.sfx)).toEqual(['chest'])
+    const heal = beatCues({ e: 'heal', amount: 60, soldierHp: 9, dropped: false }, st, { i: 5, speed: 2 })
+    expect(names(heal)).toEqual(['chestDrop', 'chestLand', 'chest'])
+    expect([at(heal, 'chestDrop'), at(heal, 'chestLand'), heal[2].args[1].at]).toEqual([0, 0.18, 0.25])
+    expect(heal[2].args[0]).toBe('heal')
+  })
+  it("the counter and the fall have their L-xx cues at the cue table's times", () => {
+    const c = beatCues({ e: 'counter', dmg: 3, soldierHp: 5 }, st, { i: 2, speed: 1 })
+    expect([at(c, 'monsterAttack'), at(c, 'hurt')]).toEqual([0, 0.27])
+    expect(at(beatCues({ e: 'bossCounter', dmg: 3, soldierHp: 5 }, st, { i: 2, speed: 2 }), 'hurt')).toBe(0.135)
+    expect(at(beatCues({ e: 'fall' }, st, { i: 2, speed: 1 }), 'soldierFall')).toBe(0)
+  })
+  it('old sounds keep their arguments', () => {
+    expect(beatCues({ e: 'reels' }, st, { i: 0, speed: 2 })).toEqual([{ sfx: 'reels', args: [0.7] }])
+    expect(beatCues({ e: 'enterFeature', tier: 1 }, st, { i: 0, speed: 1 })).toEqual([{ sfx: 'rumble', args: [2] }])
+    expect(beatCues({ e: 'bossFall' }, st, { i: 0, speed: 1 })).toEqual([{ sfx: 'bossFall', args: [2.4] }])
+    expect(beatCues({ e: 'summon', soldier: { hpMult: BIG_BOOST } }, st, { i: 0, speed: 1 })).toEqual([{ sfx: 'boostBig', args: [] }])
+    expect(beatCues({ e: 'summon', soldier: { hpMult: 1 } }, st, { i: 0, speed: 1 })).toEqual([{ sfx: 'summon', args: [] }])
+    expect(beatCues({ e: 'end', total: 1 }, st, { i: 0, speed: 1 })).toEqual([])
+  })
+  it('every event that made a sound before still does, and only those', () => {
+    const OLD = new Set('reels summon monster hit counter kill heal gold featureChest enterFeature fall legion boss bossHit bossCounter horn revive bossFall'.split(' '))
+    const seen = new Set<string>()
+    for (let seed = 1; seed <= 300; seed++) {
+      const ev = annotate(playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!)
+      let s = initialState()
+      ev.forEach((e: any, i: number) => {
+        const cues = beatCues(e, s, { i, speed: 1 })
+        if (e.e !== 'takeover' && e.e !== 'summon') expect(cues.length > 0, e.e).toBe(OLD.has(e.e))
+        if (e.e === 'summon') expect(cues.length > 0).toBe(true)
+        for (const c of cues) expect(typeof c.sfx).toBe('string')
+        seen.add(e.e)
+        s = apply(s, e)
+      })
+    }
+    expect(seen.has('kill') && seen.has('hit') && seen.has('counter')).toBe(true)
+  })
+})

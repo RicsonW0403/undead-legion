@@ -1,7 +1,8 @@
 // Synthesized sound (no audio files), as in scratch-card: a reel tick while the reels spin and a clunk as each column
 // stops, a rising chime for a summon, hits (a crit rings), a thud for a counter, a coin for a kill, a chest opening,
 // a low rumble as Feature Spin opens, a fall, and a jingle when a round wins. V7.2: a coffin creaking open, the Undead
-// Lord appearing and striking back, Revival, the War Horn and the Lord falling (a crit on the Lord is hit(true)).
+// Lord appearing, Revival, the War Horn and the Lord falling. FX: the L-xx sounds below (rise, swing, impact ...), each
+// (o = { at, pitch }) starting `at` s from now with every frequency x `pitch`; src/cues.js says which plays when.
 // Mute is saved in localStorage.
 const MUTE_KEY = 'undead-legion-mute-v1';
 let ctx, master, noiseBuf;
@@ -31,13 +32,15 @@ export function toggleMute() {
 export const unlock = () => { if (!muted) ac(); };
 const ready = () => !muted && ctx && ctx.state !== 'closed';
 
-function tone(freq, dur, { type = 'sine', vol = 0.25, slide = 0, delay = 0 } = {}) {
+function tone(freq, dur, { type = 'sine', vol = 0.25, slide = 0, delay = 0, pitch = 1 } = {}) {
   if (!ready()) return;
+  const target = (freq + slide) * pitch;
+  freq *= pitch;
   const t = ctx.currentTime + delay;
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type;
   o.frequency.setValueAtTime(freq, t);
-  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, target), t + dur);
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol, t + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -48,8 +51,10 @@ function tone(freq, dur, { type = 'sine', vol = 0.25, slide = 0, delay = 0 } = {
 }
 
 /** A burst of filtered noise: `freq` the band's centre, `dur` seconds. */
-function noise(dur, { freq = 1200, q = 1, vol = 0.2, delay = 0, type = 'bandpass', slide = 0 } = {}) {
+function noise(dur, { freq = 1200, q = 1, vol = 0.2, delay = 0, type = 'bandpass', slide = 0, pitch = 1 } = {}) {
   if (!ready()) return;
+  const target = (freq + slide) * pitch;
+  freq *= pitch;
   if (!noiseBuf) {
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const data = noiseBuf.getChannelData(0);
@@ -62,7 +67,7 @@ function noise(dur, { freq = 1200, q = 1, vol = 0.2, delay = 0, type = 'bandpass
   const f = ctx.createBiquadFilter();
   f.type = type;
   f.frequency.setValueAtTime(freq, t);
-  if (slide) f.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  if (slide) f.frequency.exponentialRampToValueAtTime(Math.max(30, target), t + dur);
   f.Q.value = q;
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
@@ -110,25 +115,17 @@ export const boostBig = () => {
   tone(2093, 0.6, { type: 'sine', vol: 0.05, delay: 0.4 });
 };
 export const monster = () => noise(0.25, { freq: 220, q: 0.8, vol: 0.08, type: 'lowpass' });
-export function hit(crit) {
-  noise(0.08, { freq: 1800, q: 1.2, vol: 0.22 });
-  tone(240, 0.08, { type: 'square', vol: 0.08, slide: -120 });
-  if (crit) [1318.5, 1760].forEach((f, i) => tone(f, 0.25, { type: 'triangle', vol: 0.12, delay: 0.03 + i * 0.05 }));
-}
-export const counter = () => { tone(110, 0.16, { type: 'sawtooth', vol: 0.12, slide: -50 }); noise(0.1, { freq: 400, vol: 0.15 }); };
-export const kill = () => { tone(987.77, 0.08, { type: 'square', vol: 0.06 }); tone(1318.5, 0.18, { type: 'square', vol: 0.06, delay: 0.07 }); };
-/** A chest drops and opens: 'heal', 'gold' or 'feature'. */
-export function chest(kind) {
-  noise(0.1, { freq: 500, vol: 0.14 });
+/** A chest opens: 'heal', 'gold' or 'feature', starting `at` seconds from now (its drop and landing are chestDrop / chestLand). */
+export function chest(kind, { at = 0 } = {}) {
+  noise(0.1, { freq: 500, vol: 0.14, delay: at });
   const notes = kind === 'gold' ? [783.99, 987.77, 1174.66] : kind === 'heal' ? [523.25, 659.25, 783.99] : [311.13, 369.99, 466.16];
-  notes.forEach((f, i) => tone(f, 0.22, { type: kind === 'feature' ? 'sawtooth' : 'triangle', vol: 0.08, delay: 0.12 + i * 0.07 }));
+  notes.forEach((f, i) => tone(f, 0.22, { type: kind === 'feature' ? 'sawtooth' : 'triangle', vol: 0.08, delay: at + 0.12 + i * 0.07 }));
 }
 /** Feature Spin opens: a low rumble over `sec` seconds. */
 export function rumble(sec) {
   noise(sec, { freq: 120, q: 0.6, vol: 0.3, type: 'lowpass', slide: 200 });
   tone(55, sec, { type: 'sawtooth', vol: 0.12, slide: 30 });
 }
-export const fall = () => { tone(300, 0.4, { type: 'triangle', vol: 0.1, slide: -220 }); noise(0.2, { freq: 300, vol: 0.1, delay: 0.25 }); };
 
 /** A coffin opens: a creak (a slow sliding saw through a narrow band) and the lid's thud. */
 export function coffin() {
@@ -143,11 +140,6 @@ export function bossAppear() {
   [55, 65.41, 82.41].forEach((f, i) => tone(f, 1.3, { type: 'sawtooth', vol: 0.08, delay: 0.1 + i * 0.12 }));
   tone(130.81, 0.9, { type: 'square', vol: 0.04, slide: -40, delay: 0.5 });
 }
-/** The Lord strikes back: a heavier, lower thud than a monster's counter. */
-export const bossCounter = () => {
-  tone(70, 0.24, { type: 'sawtooth', vol: 0.16, slide: -35 });
-  noise(0.16, { freq: 240, vol: 0.2, type: 'lowpass' });
-};
 /** Revival: a ghostly rising shimmer. */
 export function revive() {
   noise(0.7, { freq: 1500, q: 1.5, vol: 0.05, slide: 2500 });
@@ -176,4 +168,62 @@ export function bossFall(sec = 2.4) {
 export function jingle() {
   [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.22, { type: 'triangle', vol: 0.16, delay: i * 0.09 }));
   [1046.5, 1318.5].forEach((f) => tone(f, 0.6, { vol: 0.1, delay: 0.38 }));
+}
+
+// FX sounds (spec V7.2 section 9). Each takes { at = 0, pitch = 1 }: it starts `at` seconds from now (scheduled, so
+// hush() cuts it with the rest) and every frequency is multiplied by `pitch`.
+const fx = (o) => ({ delay: o?.at ?? 0, pitch: o?.pitch ?? 1 });
+const t = (freq, to, dur, o, opts) => tone(freq, dur, { ...fx(o), slide: to - freq, ...opts });
+const nz = (dur, freq, to, o, opts) => noise(dur, { ...fx(o), freq, slide: to - freq, ...opts });
+
+/** L-13 a monster rises: low-pass noise and a saw climbing 70 to 110 Hz. */
+export function rise(o) { nz(0.4, 200, 600, o, { type: 'lowpass', vol: 0.12 }); t(70, 110, 0.4, o, { type: 'sawtooth', vol: 0.1 }); }
+/** L-20 a swing: a noise sweep 2500 to 5000 Hz and a short 800 Hz square. */
+export function swing(o) { nz(0.08, 2500, 5000, o, { vol: 0.12 }); t(800, 800, 0.05, o, { type: 'square', vol: 0.04 }); }
+/** L-21 an impact: low-pass noise and a square 160 to 90 Hz; Heavy Armour (`o.heavy`) is duller. */
+export function impact(o) {
+  nz(0.1, o?.heavy ? 500 : 1200, o?.heavy ? 500 : 1200, o, { type: 'lowpass', vol: o?.heavy ? 0.12 : 0.2 });
+  t(160, 90, 0.1, o, { type: 'square', vol: 0.09 });
+}
+/** The low layer of a hit: a sine 70 to 40 Hz. */
+export function thump(o) { t(70, 40, 0.12, o, { vol: 0.25 }); }
+/** L-22 a crit rings: a ding 1800 to 2600 Hz over a 90 to 40 Hz sub. */
+export function critRing(o) { t(1800, 2600, 0.3, o, { vol: 0.1 }); t(90, 40, 0.2, o, { vol: 0.2 }); }
+/** L-23 a monster attacks: a saw 220 to 110 Hz and band-pass noise. */
+export function monsterAttack(o) { t(220, 110, 0.2, o, { type: 'sawtooth', vol: 0.1 }); nz(0.12, 600, 600, o, { vol: 0.12 }); }
+/** L-24 the soldier is hurt: a square 300 to 150 Hz. */
+export function hurt(o) { t(300, 150, 0.15, o, { type: 'square', vol: 0.09 }); }
+/** L-25 a kill: band-pass noise and three high square dings. */
+export function killChime(o) {
+  nz(0.1, 2000, 2000, o, { vol: 0.08 });
+  [1318.5, 1568, 2093].forEach((f, k) => t(f, f, 0.12, { ...o, at: (o?.at ?? 0) + k * 0.06 }, { type: 'square', vol: 0.05 }));
+}
+/** L-26 coins in: two high square dings. */
+export function coinIn(o) { [1760, 2349.3].forEach((f, k) => t(f, f, 0.1, { ...o, at: (o?.at ?? 0) + k * 0.07 }, { type: 'square', vol: 0.05 })); }
+/** L-27 a streak: a three-note arpeggio that starts two semitones higher for each kill (`o.n`, at most 6). */
+export function streakUp(o) {
+  const up = 2 ** ((2 * Math.min(6, Math.max(0, o?.n ?? 0))) / 12);
+  [523.25, 659.25, 783.99].forEach((f, k) => t(f * up, f * up, 0.1, { ...o, at: (o?.at ?? 0) + k * 0.06 }, { type: 'square', vol: 0.05 }));
+}
+/** L-28 a new stage: C4 G4 C5 and a long G5. */
+export function stageUp(o) {
+  [261.63, 392, 523.25].forEach((f, k) => t(f, f, 0.12, { ...o, at: (o?.at ?? 0) + k * 0.1 }, { type: 'square', vol: 0.06 }));
+  t(783.99, 783.99, 0.6, { ...o, at: (o?.at ?? 0) + 0.3 }, { type: 'square', vol: 0.05 });
+}
+/** L-29 the soldier falls: G4 E4 C4 G3 and low-pass noise. */
+export function soldierFall(o) {
+  [392, 329.63, 261.63, 196].forEach((f, k) => t(f, f, 0.2, { ...o, at: (o?.at ?? 0) + k * 0.12 }, { type: 'triangle', vol: 0.1 }));
+  nz(0.5, 300, 300, o, { type: 'lowpass', vol: 0.1 });
+}
+/** L-40 a chest drops (`o.kind`): heal a falling sine, gold a falling square and a hiss, feature a noise sweep. */
+export function chestDrop(o) {
+  if (o?.kind === 'gold') { t(2200, 600, 0.3, o, { type: 'square', vol: 0.05 }); nz(0.3, 6000, 6000, o, { type: 'highpass', vol: 0.05 }); }
+  else if (o?.kind === 'feature') nz(0.5, 3000, 300, o, { vol: 0.14 });
+  else t(2400, 900, 0.4, o, { vol: 0.08 });
+}
+/** L-41 a chest lands (`o.kind`): heal a soft thud, gold a metallic clank and ding, feature a deep sub. */
+export function chestLand(o) {
+  if (o?.kind === 'gold') { t(90, 90, 0.15, o, { type: 'square', vol: 0.12 }); nz(0.15, 4000, 4000, o, { q: 4, vol: 0.12 }); t(2093, 2093, 0.2, o, { vol: 0.05 }); }
+  else if (o?.kind === 'feature') { t(55, 55, 0.5, o, { vol: 0.3 }); nz(0.4, 150, 150, o, { type: 'lowpass', vol: 0.2 }); }
+  else { t(300, 120, 0.15, o, { vol: 0.15 }); nz(0.08, 300, 300, o, { type: 'lowpass', vol: 0.1 }); }
 }

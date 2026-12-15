@@ -47,13 +47,14 @@ import { createHubLink } from './hub.js';
 import { featureForce, soldierRange, spinControls } from './game.js';
 import { createLocalBackend, forcedDraw, localRules, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
-import { annotate, BIG_BOOST, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
+import { annotate, initialState, SPEEDS, stateAt } from './playback.js';
 import { createPlayer } from './player.js';
 import { createRounds, errorLine } from './rounds.js';
 import { cryptoInt } from './random.js';
 import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
+import { beatCues } from './cues.js';
 import { S } from './strings.js';
 import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, placeSkip, render, showLine, toggleAutoMenu } from './ui.js';
 
@@ -291,34 +292,14 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
 
   /** Sounds for the beat on screen; none for the beats a late frame passed over (only the last one started sounds). */
   /**
-   * The sound of beat i. player.state is the state before it: in a V7.2 Feature Spin (it has a legion) an opening
-   * summon creaks its coffin open, and the big-boost bells ring when a soldier enters the fight (the first opening
-   * summon, a takeover), not when a queued soldier is summoned.
+   * The sound of beat i: src/cues.js says which sounds play at which ms from player.state, the state before it.
    */
   function beatSound(i, ev, late) {
     if (late || !ev) return;
-    const sec = beatMs(ev) / 1000 / player.speed;
-    const before = player.state;
-    const legion = !!before?.legion && before.world === 'feature';
-    const big = (sol) => (sol?.hpMult ?? 0) >= BIG_BOOST || (sol?.atkMult ?? 0) >= BIG_BOOST;
-    const summon = () => {
-      if (!legion) return big(ev.soldier) ? sfx.boostBig() : sfx.summon();
-      if (before.coffins > 0) sfx.coffin();
-      if (!ev.queued) return big(ev.soldier) ? sfx.boostBig() : sfx.summon(); // into the fight
-      if (before.coffins === 0) sfx.summon(); // a Reinforcement
-    };
-    const play = {
-      reels: () => sfx.reels(sec), summon, monster: sfx.monster, hit: () => sfx.hit(!!ev.crit),
-      counter: sfx.counter, kill: sfx.kill, heal: () => sfx.chest('heal'), gold: () => sfx.chest('gold'),
-      featureChest: () => sfx.chest('feature'), enterFeature: () => sfx.rumble(sec), fall: sfx.fall,
-      legion: sfx.monster, boss: sfx.bossAppear, bossHit: () => sfx.hit(!!ev.crit), bossCounter: sfx.bossCounter,
-      horn: sfx.horn, revive: sfx.revive, bossFall: () => sfx.bossFall(sec),
-    };
-    const taker = legion && ev.e === 'takeover' ? before.queue.find((q) => q.id === ev.soldier) : null;
-    if (taker && !taker.revived && big(taker)) play.takeover = sfx.boostBig; // a revived soldier's bells rang at its summon
-    if (!Object.hasOwn(play, ev.e)) return;
+    const cues = beatCues(ev, player.state, { i, speed: player.speed });
+    if (!cues.length) return;
     sounds?.push(ev.e);
-    play[ev.e]();
+    for (const c of cues) sfx[c.sfx](...c.args);
   }
 
   document.addEventListener('visibilitychange', () => {
