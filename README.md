@@ -314,7 +314,7 @@ tools other than `e2e-test.mjs` need the dev server up (`npm run dev`).
 |---|---|
 | `tools/env.sh` | sets the Chromium path and libraries for Playwright |
 | `node tools/simulate.mjs [rounds] [seed] [--caps=…] [--rules=file.json] [--payouts=file.u32]` | measured vs target return per cap, with standard errors |
-| `node tools/force-round.mjs [shape] [maxSeed]` | finds a seeded round of that shape and prints a `?force=` string and the beats worth a screenshot. Shapes: `long`, `takeover`, `chest`, `feature`, `boss`, `bossFail`, `revive`, `horn`, and for the hit feel `crit` (a normal-world crit), `counter` (a monster's counter), `stage` (a kill with a stage rise) |
+| `node tools/force-round.mjs [shape] [maxSeed]` | finds a seeded round of that shape and prints a `?force=` string and the beats worth a screenshot. Shapes: `long`, `takeover`, `chest`, `feature`, `boss`, `bossFail`, `revive`, `horn`, and for the hit feel `crit` (a normal-world crit), `counter` (a monster's counter), `stage` (a kill with a stage rise), `woundedHeal` (a heal on a wounded soldier whose pale-green gain covers at least 25% of the bar) |
 | `node tools/legion-test.mjs` | the local game in a browser: forced wins, reloads during and after playback, Auto stops, layout, the Boss fight, and the hit feel (frames held at a ms into a beat; `shots/fx-*.png`) |
 | `node tools/perf-check.mjs` | a long round plays smoothly at 4×, and Skip in Feature Spin lands on the end banner |
 | `node tools/admin-test.mjs` | the stand-in admin page changes the open game's rules; bad tables are refused |
