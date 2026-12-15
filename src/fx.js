@@ -64,7 +64,7 @@ export function burst(seed, n, ms, o) {
       else if (vy > 0) tf = floor / vy;
     }
     const age = ms - start;
-    const ts = Math.min(Math.max(age, 0), tf) / 1000; // seconds of flight, frozen at the floor
+    const ts = Math.min(Math.max(age, 0) / 1000, tf); // seconds of flight, frozen at the floor (tf is in seconds)
     const landed = age / 1000 >= tf;
     let alpha = age >= 0 && age < lf ? 1 : 0;
     if (alpha && fade) alpha = clamp((lf - age) / FADE_MS, 0, 1);

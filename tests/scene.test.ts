@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
+import { mult } from '../src/format.js'
+// @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
 import { TRAIL, annotate, apply, beatMs, initialState } from '../src/playback.js'
@@ -268,18 +270,20 @@ describe('game feel beats', () => {
     const calls: Call[] = []
     const sc = scene({}, 844, 300, calls)
     const base = { ...initialState(), soldier: sol(1), streak: 3, monster: { tier: 1, hp: 0, maxHp: 10, pay: 1_000 } }
-    sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult: 125 }, 0.6)
-    expect(texts(calls)).toContain('×1.25')
+    // sampled at 250 ms (the reward and the streak line come at 180)
+    const at250 = 250 / beatMs({ e: 'kill' })
+    sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult: 125 }, at250)
+    expect(texts(calls)).toContain('3 kills ×1.25')
     expect(texts(calls)).toContain('Streak 3')
-    for (const [mult, str] of [[110, '×1.10'], [150, '×1.50'], [200, '×2.00']] as const) {
+    for (const [mult, str] of [[110, '3 kills ×1.10'], [150, '3 kills ×1.50'], [200, '3 kills ×2.00']] as const) {
       calls.length = 0
-      sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult }, 0.6)
+      sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult }, at250)
       expect(texts(calls)).toContain(str)
     }
     calls.length = 0
     calls.length = 0
-    sc.render({ ...base, mult: 0 }, { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100 }, 0.6)
-    expect(texts(calls).some((t) => t.startsWith('×1.'))).toBe(false)
+    sc.render({ ...base, mult: 0 }, { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100 }, at250)
+    expect(texts(calls).some((t) => t.includes(' kills ×'))).toBe(false)
     calls.length = 0
     const boosted = sol(2, { hpMult: 1200, atkMult: 1000 })
     sc.render({ ...initialState() }, { e: 'summon', world: 'normal', soldier: boosted, queued: false }, 0.9)
@@ -334,6 +338,12 @@ describe('V7.2 copy', () => {
     expect(S.lordDamage(600)).toBe('−600')
     expect(S.counterNote).toBe("Counter = the monster's HP left")
     expect(S.bossCounterNote).toBe("The Lord's fixed counter")
+  })
+
+  it('gives the kill and stage copy', () => {
+    expect(S.streakLine(3, '1.25')).toBe('3 kills ×1.25')
+    expect(S.streakLine(6, (200 / 100).toFixed(2))).toBe('6 kills ×2.00')
+    expect(S.stageBanner(4)).toBe('Stage 4 · Monsters grow stronger')
   })
 })
 
@@ -1108,4 +1118,201 @@ describe('hit feel', () => {
       spy.mockRestore()
     }
   }, 60_000)
+})
+
+describe('kill, rise and fall', () => {
+  const sol = (extra: object = {}) => ({ id: 1, type: 0, level: 1, hp: 100, atk: 10, maxHp: 100, hpMult: 100, atkMult: 100, ...extra })
+  const base = { ...initialState(), soldier: sol(), streak: 2, kills: 4, total: 1_000,
+    monster: { tier: 1, config: 0, hp: 0, maxHp: 10, pay: 1_000, struck: { dmg: 10, crit: true, from: 10 } } }
+  const kill = { e: 'kill', pay: 1_000, total: 2_000, streak: 3, mult: 125, ahead: { chests: [], stage: null } }
+  const up = { ...kill, ahead: { chests: [], stage: 4 } }
+  const next = { e: 'monster', world: 'normal', stage: 1, tier: 1, config: 0, hp: 10, pay: 1_000, protected: false }
+  const fall = { e: 'fall', soldier: 1 }
+  /** The values written to `key` in one render. */
+  const writes = (calls: Call[], key: string) => calls.filter(([k]) => k === '=' + key).map(([, a]) => a[0])
+  /** The stats bar's total: the last line drawn right-aligned (the stats bar comes last). */
+  const hudTotal = (state: object, beat: any, ms: number, opts: object = {}): string => {
+    let align: unknown = 'start'
+    let out = ''
+    for (const [k, a] of callsAt(state, beat, ms, opts)) {
+      if (k === '=textAlign') align = a[0]
+      else if (k === 'fillText' && align === 'right') out = String(a[0])
+    }
+    return out
+  }
+  /** The globalCompositeOperation values written in one render. */
+  const compositeOps = (state: object, beat: any, ms: number, opts: object = {}): string[] =>
+    writes(callsAt(state, beat, ms, opts), 'globalCompositeOperation').map(String)
+  /** The fill colour and alpha `str` was drawn in (save / restore keep both, as a canvas does). */
+  const lookOf = (calls: Call[], str: string) => {
+    let fill: unknown, alpha = 1
+    const stack: [unknown, number][] = []
+    for (const [k, a] of calls) {
+      if (k === 'save') stack.push([fill, alpha])
+      else if (k === 'restore') [fill, alpha] = stack.pop() ?? [undefined, 1]
+      else if (k === '=fillStyle') fill = a[0]
+      else if (k === '=globalAlpha') alpha = Number(a[0])
+      else if (k === 'fillText' && a[0] === str) return { fill, alpha, x: Number(a[1]), y: Number(a[2]) }
+    }
+    return undefined
+  }
+  /** The crit star (its pale core): where it is turned about and its alpha, or undefined. */
+  const starOf = (calls: Call[]) => {
+    const i = calls.findIndex(([k, a]) => k === '=fillStyle' && a[0] === '#FFF6D0')
+    if (i < 0) return undefined
+    const before = calls.slice(0, i)
+    const tr = before.filter(([k]) => k === 'translate').at(-1)!
+    const al = before.filter(([k]) => k === '=globalAlpha').at(-1)!
+    const rot = before.filter(([k]) => k === 'rotate').at(-5)! // its own turn, then one per gold arm
+    return { x: Number(tr[1][0]), y: Number(tr[1][1]), alpha: Number(al[1][0]), rot: Number(rot[1][0]) }
+  }
+  /** Where the soldier on the front platform is drawn (its sprite's x), in a layout L. */
+  const soldierX = (calls: Call[], L: any) => {
+    const y = L.py + 2 * L.s - 24 * L.s
+    const c = calls.find(([k, a], i) => k === 'translate' && a[1] === y && calls[i + 1]?.[0] !== 'scale')
+    return c ? Number(c[1][0]) : undefined
+  }
+
+  it('the kill: the killing crit\'s words go on, the reward at 180 and the streak line', () => {
+    expect(textsAt(base, kill, 250)).toEqual(expect.arrayContaining([S.reward(mult(1_000)), '3 kills ×1.25', 'Critical! One hit!', '−10']))
+    expect(textsAt(base, kill, 170)).not.toContain(S.reward(mult(1_000)))
+    expect(textsAt(base, kill, 170)).not.toContain('3 kills ×1.25')
+    const calls = callsAt(base, kill, 300)
+    expect(lookOf(calls, S.reward(mult(1_000)))?.fill).toBe('#FFD34D')
+    expect(lookOf(calls, '3 kills ×1.25')?.fill).toBe('#FFB040')
+    // the streak line over the reward
+    expect(lookOf(calls, '3 kills ×1.25')!.y).toBeLessThan(lookOf(calls, S.reward(mult(1_000)))!.y)
+    // red from 6 kills; none at ×1.00
+    expect(lookOf(callsAt(base, { ...kill, streak: 6, mult: 200 }, 300), '6 kills ×2.00')?.fill).toBe('#FF6A4A')
+    expect(textsAt(base, { ...kill, streak: 1, mult: 100 }, 300).some((t) => t.includes(' kills ×'))).toBe(false)
+    // gone by the plain kill's end
+    expect(lookOf(callsAt(base, kill, 649), S.reward(mult(1_000)))?.alpha ?? 0).toBeLessThan(0.05)
+  })
+
+  it('the kill: bone shards at once, then souls rising white to soul-green, and the monster fades over 60–330', () => {
+    const plain = { ...base, monster: { ...base.monster, struck: undefined } }
+    expect(writes(callsAt(plain, kill, 1), 'fillStyle')).toContain('#E8E2CF')
+    expect(writes(callsAt(plain, kill, 90), 'fillStyle')).not.toContain('#8AFFC8')
+    expect(writes(callsAt(plain, kill, 500), 'fillStyle')).toContain('#8AFFC8')
+    expect(writes(callsAt(plain, kill, 200), 'fillStyle')).toContain('#FFFFFF')
+    // the shards lie on the ground and fade over the beat's last 200 ms
+    expect(writes(callsAt(plain, kill, 640), 'fillStyle')).toContain('#E8E2CF')
+    expect(writes(callsAt(plain, kill, 650), 'fillStyle')).not.toContain('#E8E2CF')
+  })
+
+  it('the kill walks the soldier back from the monster to its platform over 30–210', () => {
+    const L = L390
+    const home = L.platforms[0] + 4 * L.s
+    const hit = { e: 'hit', dmg: 10, crit: true, monsterHp: 0 }
+    const before = { ...base, monster: { tier: 1, config: 0, hp: 10, maxHp: 10, pay: 1_000 } }
+    const reach = soldierX(callsAt(before, hit, beatMs(hit)), L)!
+    expect(reach).toBeGreaterThan(home + 20)
+    expect(soldierX(callsAt(base, kill, 0), L)).toBe(reach)
+    expect(soldierX(callsAt(base, kill, 25), L)).toBe(reach)
+    const mid = soldierX(callsAt(base, kill, 120), L)!
+    expect(mid).toBeLessThan(reach)
+    expect(mid).toBeGreaterThan(home)
+    expect(soldierX(callsAt(base, kill, 211), L)).toBe(home)
+  })
+
+  it('the seam: the killing hit\'s last frame and its kill\'s first draw its number (and a crit\'s words and star) alike', () => {
+    for (const crit of [false, true]) for (const reducedMotion of [false, true]) for (const [w, h] of [[390, 673], [320, 397], [844, 293]]) {
+      const hit = { e: 'hit', dmg: 10, crit, monsterHp: 0 }
+      const before = { ...base, monster: { tier: 1, config: 0, hp: 10, maxHp: 10, pay: 1_000 } }
+      const after = apply(before, hit)
+      const o = { reducedMotion }
+      const last = callsAt(before, hit, beatMs(hit), o, w, h)
+      const first = callsAt(after, kill, 0, o, w, h)
+      const tag = `crit ${crit} reduced ${reducedMotion} @${w}`
+      for (const str of crit ? ['−10', 'Critical! One hit!'] : ['−10']) {
+        const a = lookOf(last, str)!, b = lookOf(first, str)!
+        expect(a, `${str} ${tag}`).toBeTruthy()
+        expect(b, `${str} ${tag}`).toBeTruthy()
+        expect(Math.abs(a.x - b.x), `${str} x ${tag}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(a.y - b.y), `${str} y ${tag}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(a.alpha - b.alpha), `${str} alpha ${tag}`).toBeLessThan(0.02)
+      }
+      if (crit) {
+        const a = starOf(last)!, b = starOf(first)!
+        expect(a, `star ${tag}`).toBeTruthy()
+        expect(b, `star ${tag}`).toBeTruthy()
+        expect(Math.abs(a.x - b.x), `star x ${tag}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(a.y - b.y), `star y ${tag}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(a.alpha - b.alpha), `star alpha ${tag}`).toBeLessThan(0.02)
+        expect(Math.abs(a.rot - b.rot), `star turn ${tag}`).toBeLessThan(0.05)
+      }
+      // the soldier stands where the hit left it
+      const Lw = computeLayout(w, h, 1, 40)
+      expect(soldierX(first, Lw), `soldier ${tag}`).toBe(soldierX(last, Lw))
+    }
+  })
+
+  it('the pay flies in while the next monster rises: the total rolls 800–1100 from the kill\'s start', () => {
+    expect(hudTotal(base, kill, 649)).toBe(mult(1_000))
+    const after = apply(base, kill) // payIn { from: 1_000, age: 650 }
+    expect(after.payIn).toEqual({ from: 1_000, age: 650 })
+    expect(hudTotal(after, next, 100)).toBe(mult(1_000)) // age 750: the coins are still flying
+    expect(hudTotal(after, next, 500)).toBe(mult(2_000)) // age 1150: rolled
+    // a stage kill (1100 ms) rolls inside its own beat
+    expect(hudTotal(base, up, 799)).toBe(mult(1_000))
+    expect(hudTotal(base, up, 1100)).toBe(mult(2_000))
+    expect(apply(base, up).payIn).toBe(null)
+    // the coins: gold, from 400 in the kill beat, and on into the next beat until 800
+    const coins = (state: object, beat: any, ms: number) => rectsIn(callsAt(state, beat, ms), '#FFD34D').length
+    expect(coins(base, { ...kill, mult: 100, streak: 1, ahead: { chests: [], stage: null } }, 390)).toBe(0)
+    expect(coins({ ...base, monster: { ...base.monster, struck: undefined } }, kill, 600)).toBeGreaterThan(0)
+    expect(coins(after, next, 100)).toBeGreaterThan(0)
+    expect(coins(after, next, 200)).toBe(0)
+  })
+
+  it('a kill with a stage rise ahead shows "Stage n" with the kill; the monster beat shows none', () => {
+    expect(textsAt(base, up, 600)).toContain('Stage 4 · Monsters grow stronger')
+    expect(textsAt(base, up, 250)).not.toContain('Stage 4 · Monsters grow stronger')
+    expect(textsAt(base, kill, 600)).not.toContain('Stage 4 · Monsters grow stronger')
+    expect(textsAt({ ...initialState(), stage: 3 }, { ...next, stage: 4 }, 300)).not.toContain('Stage 4 · Monsters grow stronger')
+    expect(lookOf(callsAt(base, up, 600), 'Stage 4 · Monsters grow stronger')?.fill).toBe('#AAEEEE')
+  })
+
+  it('the monster rises out of the ground: clods, a soul-green ripple (purple for the Lich King), S1, its labels from 320', () => {
+    const st = { ...initialState(), soldier: sol() }
+    const line = S.monsterLine(1, 0, 1_000)
+    expect(textsAt(st, next, 300)).not.toContain(line)
+    expect(textsAt(st, next, 460)).toContain(line)
+    expect(writes(callsAt(st, next, 150), 'strokeStyle')).toContain('#8AFFC8')
+    expect(writes(callsAt(st, next, 150), 'fillStyle')).toContain('#4a3826')
+    const lich = { ...next, world: 'feature', tier: 5 }
+    expect(writes(callsAt({ ...st, world: 'feature', featureTier: 1 }, lich, 150), 'strokeStyle')).toContain('#C07BFF')
+    expect(writes(callsAt(st, next, 500), 'strokeStyle')).not.toContain('#8AFFC8')
+    expect(beatFx(next, 10 / beatMs(next), false).shake).toBeGreaterThan(1.5)
+    expect(beatFx(next, 10 / beatMs(next), true).shake).toBe(0)
+    expect(beatFx(next, 100 / beatMs(next), false).shake).toBe(0)
+  })
+
+  it('the fall: tips back to −80°, its labels gone by 150, grey dust, fading out by the end', () => {
+    const st = { ...initialState(), soldier: sol({ hp: 0 }) }
+    const turns = (ms: number, o = {}) => callsAt(st, fall, ms, o).filter(([k]) => k === 'rotate').map(([, a]) => Number(a[0]))
+    for (const reducedMotion of [false, true]) {
+      expect(turns(800, { reducedMotion }).some((r) => Math.abs(r + (80 * Math.PI) / 180) < 1e-6)).toBe(true)
+    }
+    expect(textsAt(st, fall, 160)).not.toContain('Infantry · ATK 10')
+    expect(writes(callsAt(st, fall, 300), 'fillStyle')).toContain('#8a8478')
+    // nothing of it is left at the end: as many images as with no soldier
+    const images = (state: object, ms: number) => callsAt(state, fall, ms).filter(([k]) => k === 'drawImage').length
+    expect(images(st, 1100)).toBe(images({ ...st, soldier: null }, 1100))
+    expect(images(st, 1000)).toBeGreaterThan(images({ ...st, soldier: null }, 1000))
+    // slow motion halves the first 300 ms: at 200 real ms it has tipped less than with reduced motion
+    const at200 = (o: object) => Math.min(...turns(200, o), 0)
+    expect(at200({})).toBeGreaterThan(at200({ reducedMotion: true }))
+  })
+
+  it('the fall desaturates the window, also under reduced motion, and gives it back by the end', () => {
+    const st = { ...initialState(), soldier: sol({ hp: 0 }) }
+    for (const reducedMotion of [false, true]) {
+      expect(compositeOps(st, fall, 300, { reducedMotion })).toContain('saturation')
+      expect(compositeOps(st, fall, 1100, { reducedMotion })).not.toContain('saturation')
+      expect(beatFx(fall, 300 / 1100, reducedMotion).gray).toBeCloseTo(0.65)
+      expect(beatFx(fall, 900 / 1100, reducedMotion).gray).toBeCloseTo(0.325)
+    }
+    expect(compositeOps(st, { e: 'counter', dmg: 1, soldierHp: 0 }, 300)).not.toContain('saturation')
+  })
 })

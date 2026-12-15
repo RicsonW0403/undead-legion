@@ -30,6 +30,9 @@ describe('effects helper', () => {
     expect(burst(7, 14, 300, o)).toHaveLength(14)
     expect(burst(7, 14, 4000, o).every((p: any) => p.y === 30)).toBe(true)
     expect(burst(7, 14, 4000, o)).toEqual(burst(7, 14, 4900, o)) // settled: nothing moves
+    // before any reaches the floor (all thrown upwards: the first lands after 2·|vy|/g ≥ 110 ms) the floor changes nothing
+    expect(burst(7, 14, 100, o)).toEqual(burst(7, 14, 100, { ...o, floor: Infinity }))
+    expect(Math.max(...burst(7, 14, 100, o).map((p: any) => Math.abs(p.x)))).toBeGreaterThan(5)
   })
   it('sparks: one per 20 ms of flight, each fading over 300 ms', () => {
     const path = (ms: number) => ({ x: ms, y: 0 })

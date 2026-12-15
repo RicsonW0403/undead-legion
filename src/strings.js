@@ -22,7 +22,6 @@ export const S = {
   feature: 'Feature Spin',
   stage: (n) => `Stage ${n}`,
   streak: (n) => `Streak ${n}`,
-  streakMult: (x) => `×${x}`,
   sceneLabel: 'The reels and the battle lane',
 };
 Object.assign(S, {
@@ -82,6 +81,12 @@ Object.assign(S, {
   lordDamage: (n) => `−${grouped(n)}`,
   counterNote: "Counter = the monster's HP left",
   bossCounterNote: "The Lord's fixed counter",
+});
+Object.assign(S, {
+  // FX Part 1: the kill's streak line over its reward (B6) and the stage banner that comes with a kill (B8).
+  /** "3 kills ×1.25": the soldier's kills in a row and the streak multiplier `x` (a string such as "1.25"). */
+  streakLine: (n, x) => `${n} kills ×${x}`,
+  stageBanner: (n) => `Stage ${n} · Monsters grow stronger`,
 });
 Object.assign(S, {
   // FX Part 1: the type line over a fighter's HP number and health bar (the labels stand over its head).

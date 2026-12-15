@@ -605,13 +605,14 @@ export function counterMotion(a, reach, sp) {
 const TINT = { white: '#FFFFFF', crit: '#FFD34D', soldier: '#FF6060' };
 const FLASH_MS = 150; // FX-09: the flash fades over 150 ms from contact
 const VIGNETTE_MS = 250; // B4: the counter's red vignette
+const FALL_GRAY = 0.65; // B9: the window desaturated to 35 %
 
 /**
  * The beat's screen effects at progress t: `shake` (spec px of amplitude) and `rot` (degrees) for the battle window,
  * `flashSoldier` / `flashMonster` (0..1) in `tintSoldier` / `tintMonster` (the monster's is the Lord's too), `vignette`
- * (0..1, the counter's red edges) and `gray` (0..1, the window's desaturation). A hit or counter's run on the beat's
- * animation ms (beatClock): from contact, held through the hit-stop. `reduced` (the player's prefers-reduced-motion)
- * turns off the shake and the flashes; the vignette stays.
+ * (0..1, the counter's red edges) and `gray` (0..1, the window's desaturation: the fall's). A hit or counter's run on
+ * the beat's animation ms (beatClock): from contact, held through the hit-stop. `reduced` (the player's
+ * prefers-reduced-motion) turns off the shake and the flashes; the vignette and the grey stay.
  */
 export function beatFx(beat, t, reduced) {
   const fx = { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0, tintSoldier: TINT.white, tintMonster: TINT.white, vignette: 0, gray: 0 };
@@ -644,6 +645,10 @@ export function beatFx(beat, t, reduced) {
       fx.vignette = real >= 0 ? clamp01(1 - real / VIGNETTE_MS) : 0;
       break;
     }
+    case 'monster':
+      // B1: S1 as it breaks out of the ground
+      shake(SHAKE.S1, anim);
+      break;
     case 'boss':
       if (k >= LORD_RISE[0] && k < LORD_RISE[1]) fx.shake = 2.5;
       break;
@@ -653,6 +658,9 @@ export function beatFx(beat, t, reduced) {
       break;
     case 'fall':
       fx.flashSoldier = k < 0.25 ? 0.8 * (1 - k / 0.25) : 0;
+      // B9: the window greys to 35 % saturation at once and gets its colour back over TL.fall.gray (real ms; no flash, so
+      // it plays under reduced motion too)
+      fx.gray = FALL_GRAY * (1 - span(ms, TL.fall.gray[0], TL.fall.gray[1]));
       break;
     case 'enterFeature':
       if (k >= 0.1 && k < BURN[1] - 0.1) fx.shake = 2.5;
@@ -977,6 +985,141 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
+  /** Spec px to device px for a particle: at least `least` device px (an art pixel), so it still reads. */
+  const dot = (px, least = L.s) => Math.max(least, Math.round(px * L.sp));
+
+  /**
+   * FX-10: the monster breaks into 14 bone shards (`burst` of `seed`) from (x, y), `ms` into the kill: rectangles of 3–6
+   * spec px, spinning, falling onto the ground at `floor` (device px) and lying there; `alpha` fades them.
+   */
+  function boneShards(seed, x, y, floor, ms, alpha) {
+    if (!(ms >= 0 && alpha > 0)) return;
+    const parts = burst(seed, 14, ms, { angle: [-165, -15], speed: [200, 420], gravity: 1100, floor: Math.max(0, (floor - y) / L.sp),
+      life: [1e9, 1e9], size: [3, 6], spin: 540, fade: false });
+    const base = ctx.globalAlpha;
+    ctx.save();
+    ctx.fillStyle = BONE_SHARD;
+    ctx.globalAlpha = base * alpha;
+    for (const p of parts) {
+      // (two art px long at least: smaller, a shard reads as one more soul)
+      const w = dot(p.size, 2 * L.s);
+      const h = Math.max(L.s, Math.round(w * 0.5));
+      ctx.save();
+      ctx.translate(Math.round(x + p.x * L.sp), Math.round(Math.min(floor - h / 2, y + p.y * L.sp)));
+      ctx.rotate((p.rot * Math.PI) / 180);
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /** FX-11: 24 souls rising from the body at (x, y) over TL.kill.souls, white turning soul-green as they go. */
+  function souls(seed, x, y, ms) {
+    const [from, to] = TL.kill.souls;
+    if (!(ms >= from && ms < to)) return;
+    const base = ctx.globalAlpha;
+    ctx.save();
+    for (let i = 0; i < 24; i++) {
+      const r = j => rand(seed, 8 * i + j);
+      const start = from + r(0) * 200;
+      const life = (to - start) * (0.7 + 0.3 * r(1));
+      const age = ms - start;
+      if (!(age >= 0 && age < life)) continue;
+      const k = age / life;
+      const sx = x + ((r(2) * 2 - 1) * 24 + Math.sin(k * Math.PI * 2 + r(3) * 6) * 5) * L.sp;
+      const sy = y + ((r(4) * 2 - 1) * 12 - easeOut(k) * (70 + 50 * r(5))) * L.sp;
+      const size = dot(3 + 2 * r(6));
+      ctx.fillStyle = k < 0.3 ? '#FFFFFF' : k < 0.6 ? '#C4FFE3' : CLAWS.soul;
+      ctx.globalAlpha = base * (1 - span(k, 0.7, 1));
+      ctx.fillRect(Math.round(sx - size / 2), Math.round(sy - size / 2), size, size);
+    }
+    ctx.restore();
+  }
+
+  /** B1's ripple: an ellipse in `color` growing round the feet at (x, y) for TL.rise.ripple ms, fading as it goes. */
+  function ripple(x, y, ms, color) {
+    const len = TL.rise.ripple;
+    if (!(ms >= 0 && ms < len)) return;
+    const k = ms / len;
+    const rx = lerp(10, 70, easeOut(k)) * L.sp;
+    const base = ctx.globalAlpha;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = base * (1 - k);
+    ctx.lineWidth = Math.max(1, Math.round(4 * L.sp));
+    ctx.beginPath();
+    ctx.ellipse(Math.round(x), Math.round(y), rx, rx * 0.28, 0, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * FX-04: 14 clods out of the ground at the feet (x, y): 7 of dirt thrown up and falling back onto the ground, 7 glowing
+   * points in `color` rising.
+   */
+  function clods(seed, x, y, ms, color) {
+    if (!(ms >= 0)) return;
+    const dirt = burst(seed, 7, ms, { angle: [-155, -25], speed: [140, 300], gravity: 1200, floor: 0, life: [460, 540], size: [4, 7], spin: 360 });
+    const glowing = burst(seed + 1, 7, ms, { angle: [-120, -60], speed: [50, 130], life: [380, 520], size: [3, 5], stagger: 80 });
+    const base = ctx.globalAlpha;
+    ctx.save();
+    ctx.fillStyle = '#4a3826';
+    for (const p of dirt) {
+      if (p.alpha <= 0) continue;
+      const w = dot(p.size, 2 * L.s);
+      ctx.globalAlpha = base * p.alpha;
+      ctx.fillRect(Math.round(x + p.x * L.sp - w / 2), Math.round(y + p.y * L.sp - w), w, w);
+    }
+    ctx.fillStyle = color;
+    for (const p of glowing) {
+      if (p.alpha <= 0) continue;
+      const w = dot(p.size);
+      const px = Math.round(x + p.x * L.sp - w / 2);
+      const py = Math.round(y + p.y * L.sp - w);
+      ctx.globalAlpha = base * p.alpha * 0.3;
+      ctx.fillRect(px - w / 2, py - w / 2, 2 * w, 2 * w);
+      ctx.globalAlpha = base * p.alpha;
+      ctx.fillRect(px, py, w, w);
+    }
+    ctx.restore();
+  }
+
+  /** B9's dust: 10 grey puffs (α .5) spreading slowly from the fallen soldier's feet at (x, y), `ms` animation ms in. */
+  function dust(seed, x, y, ms) {
+    if (!(ms >= 0)) return;
+    const base = ctx.globalAlpha;
+    ctx.save();
+    ctx.fillStyle = '#8a8478';
+    for (let i = 0; i < 10; i++) {
+      const r = j => rand(seed, 8 * i + j);
+      const start = 60 + r(0) * 260;
+      const life = 520 + r(1) * 260;
+      const age = ms - start;
+      if (!(age >= 0 && age < life)) continue;
+      const k = age / life;
+      const dir = i % 2 ? 1 : -1;
+      const px = x + (dir * (6 + 26 * r(2)) * (0.3 + 0.7 * easeOut(k)) + (r(3) * 2 - 1) * 6) * L.sp;
+      const py = y - (2 + 6 * r(4) + 14 * easeOut(k)) * L.sp;
+      ctx.globalAlpha = base * 0.5 * (1 - easeIn(k));
+      ctx.beginPath();
+      ctx.arc(Math.round(px), Math.round(py), Math.max(L.s, lerp(5, 13, easeOut(k)) * L.sp), 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** B9: the battle window's inside greyed by `k` (0..1): a grey fill in 'saturation' (its hue and light stay). */
+  function desaturate(k) {
+    if (!(k > 0)) return;
+    const { x, y, w, h } = insideOf(L);
+    ctx.save();
+    ctx.globalCompositeOperation = 'saturation';
+    ctx.globalAlpha = Math.min(1, k);
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+  }
+
   /** One label line centred on cx with its top at y: an icon and a number. Returns the line height. */
   function labelLine(cx, y, icon, str, color) {
     const size = L.font;
@@ -1258,27 +1401,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * A soldier at `at` (+dx, dy). `rise` (0..1) brings it up out of the ground, `lying` draws it fallen on its back,
-   * `labels` fades its labels (0 hides them); `hp`, `trail`, `gain` and `typeOnly` are its labels' (drawSoldierLabels).
+   * A soldier at `at` (+dx, dy). `rise` (0..1) brings it up out of the ground, `labels` fades its labels (0 hides them); `hp`, `trail`, `gain` and `typeOnly` are its labels' (drawSoldierLabels).
    * `flash` lays its silhouette in `tint` over it; `sx`, `sy` scale it about its feet and `rot` turns it about its back
    * foot (degrees). Its labels stay by the platform.
    */
-  function drawSoldier(sol, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, lying = false, typeOnly = false } = {}) {
+  function drawSoldier(sol, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, typeOnly = false } = {}) {
     const name = soldierName(sol);
     if (!name) return;
     const s = L.s;
     const pos = { x: at.x + dx, y: at.y + dy };
     const look = { flash, tint };
     faded(alpha, () => {
-      if (lying) {
-        // Turned a quarter back, so it lies on the platform with its head towards the queue.
-        ctx.save();
-        ctx.translate(pos.x, at.y + FIGHTER * s + 4 * s);
-        ctx.rotate(-Math.PI / 2);
-        drawSprite(ctx, name, 0, 0, s, look);
-        ctx.restore();
-        return;
-      }
       if (rise < 1) {
         ctx.save();
         ctx.beginPath();
@@ -1294,13 +1427,25 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     });
   }
 
-  /** A monster at `at` (+dx, dy), facing left; the options as drawSoldier's (`rot` about its back foot, on the right). */
-  function drawMonster(m, world, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null } = {}) {
+  /**
+   * A monster at `at` (+dx, dy), facing left; the options as drawSoldier's (`rot` about its back foot, on the right;
+   * `rise` (0..1) brings it up out of the ground at its feet).
+   */
+  function drawMonster(m, world, at, { dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, rise = 1 } = {}) {
     const name = monsterName(m, world);
     if (!name) return;
     const pos = { x: at.x + dx, y: at.y + dy };
     faded(alpha, () => {
-      posed(artBox(name, true, pos), 'right', { sx, sy, rot }, () => drawSprite(ctx, name, pos.x, pos.y, L.s, { flip: true, flash, tint }));
+      if (rise < 1) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, L.W, at.y + FIGHTER * L.s);
+        ctx.clip();
+        drawSprite(ctx, name, pos.x, pos.y + Math.round((1 - rise) * FIGHTER) * L.s, L.s, { flip: true, flash, tint });
+        ctx.restore();
+      } else {
+        posed(artBox(name, true, pos), 'right', { sx, sy, rot }, () => drawSprite(ctx, name, pos.x, pos.y, L.s, { flip: true, flash, tint }));
+      }
       if (labels > 0) faded(labels, () => drawMonsterLabels(m, name, at, { hp: hp ?? m.hp, trail }));
     });
   }
@@ -1530,6 +1675,56 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     multPopups(sol, first.x + FIGHTER * s + 4 * s, first.y + 10 * s, t, pick(GLOW, sol.type) ?? GLOW[0], 'left', from, extra);
   }
 
+  /**
+   * Where a kill's reward pops (its centre, device px): over the monster's platform, just over a fighter's box there.
+   * From the layout alone, so the coins can still leave it after the monster has gone.
+   */
+  function rewardAt() {
+    const box = standAt(4);
+    return { x: box.x + (FIGHTER * L.s) / 2, y: box.y - Math.round((specFont(30) * 1.25 * 1.15) / 2) };
+  }
+
+  /** Where the stats bar's total stands (its centre, device px), showing `shown`. */
+  function totalAt(shown) {
+    const right = L.laneX + L.laneW - Math.round(L.font * 0.5);
+    return { x: right - textWidth(shown, Math.round(L.font * 1.25), 900) / 2, y: L.laneTop + Math.round(L.hudH / 2) + 1 };
+  }
+
+  /**
+   * FX-12: six gold coins flying on an arc from a kill's reward to the stats bar's total over TL.kill.coins, `age` ms after
+   * that kill began (they cross into the beats after it). The arc bows left, inside the window and its stats bar.
+   */
+  function coins(age, shown) {
+    const [from, to] = TL.kill.coins;
+    if (!(age >= from && age < to)) return;
+    const a = rewardAt();
+    const z = totalAt(shown);
+    const lo = L.laneX + L.pad;
+    const flight = 200;
+    const c = Math.max(2 * L.s, Math.round(14 * L.sp));
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const start = from + i * ((to - from - flight) / 5);
+      const k = (age - start) / flight;
+      if (!(k >= 0 && k < 1)) continue;
+      const u = easeInOut(k);
+      // a quadratic arc through a control point up and to the left of both ends (each coin a little different)
+      const cx = Math.max(lo, Math.min(a.x, z.x) - L.laneW * (0.18 + 0.12 * hash(i * 7 + 101)));
+      const cy = Math.max(L.laneTop, z.y + (a.y - z.y) * (0.25 + 0.2 * hash(i * 7 + 102)));
+      const x = (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * cx + u * u * z.x;
+      const y = (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * cy + u * u * z.y;
+      const px = Math.round(x - c / 2);
+      const py = Math.round(y - c / 2);
+      ctx.fillStyle = '#7a4a08';
+      ctx.fillRect(px - 1, py - 1, c + 2, c + 2);
+      ctx.fillStyle = '#FFD34D';
+      ctx.fillRect(px, py, c, c);
+      ctx.fillStyle = '#FFF6C8';
+      ctx.fillRect(px, py, Math.max(1, Math.round(c / 3)), Math.max(1, Math.round(c / 3)));
+    }
+    ctx.restore();
+  }
+
   /** Sizes this frame's type lines: the soldiers' and monsters' lines the beat may draw share one size that fits. */
   function fitLabels(st, b) {
     // With the Undead Lord on the lane, the soldier's labels keep left of the Lord's (their widest HP string, its max,
@@ -1584,6 +1779,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     };
     // FX-09's glow on the struck body, the soldier's or a monster's (the Lord's is larger).
     const GLOW_R = 70;
+    // A kill beat goes on from its killing hit, which ended mid-return (beatMs: after its hit-stop): `hitEnd` is that
+    // hit's clock at its end (as this frame's reduced motion has it) and `struck` the ages since its contact now, in real
+    // and animation ms, so its bar's trail, its marks, its number and the soldier's walk back carry on without a jump.
+    const struckHit = e === 'kill' && mon ? { e: 'hit', monsterHp: 0, crit: !!mon.struck?.crit } : null;
+    const hitEnd = struckHit ? beatClock(struckHit, 1, reduced()) : null;
+    const struck = hitEnd ? { real: hitEnd.ms - TL.hit.contact + ms, anim: hitEnd.anim - TL.hit.contact + anim } : null;
 
     // ----- the coffins -----
     if (e === 'legion') {
@@ -1648,6 +1849,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         o.dx = Math.round(m.dx);
         o.rot = m.rot;
       }
+      if (hitEnd) {
+        // B5: from where the killing hit left it, back to its platform over TL.kill.soldierBack
+        const from = strikeMotion(hitEnd.anim, num(sol.type), reachTo(monBox, 70), L.sp).dx;
+        o.dx = Math.round(from * (1 - easeInOut(span(ms, TL.kill.soldierBack[0], TL.kill.soldierBack[1]))));
+      }
       if (e === 'counter' || e === 'bossCounter') {
         // The bar drops at contact and leaves the white trail; the soldier is knocked back 12 px in its red flash.
         if (anim >= TL.counter.contact) {
@@ -1667,13 +1873,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         }
       }
       if (e === 'fall') {
-        o.dx = -Math.round(span(t, 0, 0.2) * 3) * s;
-        o.labels = 1 - span(t, 0, 0.3);
-        o.lying = t >= 0.3;
-        o.alpha = 1 - span(t, 0.55, 1);
+        // B9: it tips back −80° about its back foot and sinks 8 px (ease-in, in the beat's slow motion), fades to 35 %,
+        // then out by the beat's end; its labels go at once.
+        const k = easeIn(span(anim, 0, TL.fall.tip));
+        const [a, z] = TL.fall.fade;
+        o.rot = -80 * k;
+        o.dy = Math.round(8 * L.sp * k);
+        o.labels = 1 - span(ms, 0, 150);
+        o.alpha = anim < z ? lerp(1, 0.35, span(anim, a, z)) : 0.35 * (1 - span(anim, z, beatClock(b, 1, reduced()).anim));
       }
       if (e === 'enterFeature' || e === 'exitFeature') { o.alpha = worldFade; o.labels = worldFade; }
       drawSoldier(sol, first, o);
+      if (e === 'fall') dust((num(b.soldier) * 31 + st.kills * 101 + 11) | 0, mid(solBox), first.y + FIGHTER * s, anim);
     }
     if (e === 'revive' && isObj(b.soldier)) {
       // Revival: the fallen soldier rises again as a pale ghost where it fell, then walks to the back of the queue.
@@ -1697,10 +1908,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
     // ----- the monster -----
     if (e === 'monster') {
+      // B1: it rises out of the ground at its platform (as a summoned soldier does), throwing up clods, with a ripple
+      // round its feet (purple for the Lich King); its labels come once it stands.
       const m = { tier: b.tier, config: b.config, hp: b.hp, maxHp: b.hp, pay: b.pay };
-      const k = easeOut(span(t, 0, 0.85));
-      const from = L.laneX + L.laneW;
-      drawMonster(m, b.world ?? st.world, last, { dx: snap(lerp(from - last.x, 0, k)), dy: -walkBob(t, k < 1), labels: span(t, 0.65, 0.85) });
+      const world = b.world ?? st.world;
+      const box = artBox(monsterName(m, world), true, last);
+      const color = num(b.tier) === 5 ? CLAWS.purple : CLAWS.soul;
+      ripple(mid(box), box.feet, anim, color);
+      drawMonster(m, world, last, { rise: easeOut(span(anim, 0, TL.rise.up)), labels: span(anim, TL.rise.labels[0], TL.rise.labels[1]) });
+      clods((num(b.tier) * 31 + num(b.config) * 17 + num(b.hp) * 7 + st.kills * 101) | 0, mid(box), box.feet, anim, color);
     } else if (mon) {
       const o = { flash: fx.flashMonster, tint: fx.tintMonster };
       if (e === 'hit') {
@@ -1718,13 +1934,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         o.sy = m.sy;
       }
       if (e === 'kill') {
-        o.alpha = 1 - span(t, 0.1, 0.8);
-        o.labels = 1 - span(t, 0, 0.25);
-        // The killing blow's trail goes on from the HP before it, aged from that hit's contact.
-        if (isObj(mon.struck)) {
-          const age = beatMs({ e: 'hit', monsterHp: 0, crit: !!mon.struck.crit }) - TL.hit.contact + ms;
-          o.trail = trailValue(num(mon.struck.from), num(mon.hp), age, TRAIL.fighter);
+        // B5: it breaks up (the bone shards) and fades; its labels go first.
+        o.alpha = 1 - span(ms, TL.kill.fade[0], TL.kill.fade[1]);
+        o.labels = 1 - span(ms, 0, 150);
+        // The killing blow's knock-back and flash run out, and its trail goes on from the HP before it.
+        Object.assign(o, knocked(struck.anim, 10, 1));
+        if (!reduced()) {
+          o.tint = mon.struck?.crit ? TINT.crit : TINT.white;
+          o.flash = clamp01(1 - struck.anim / FLASH_MS);
         }
+        if (isObj(mon.struck)) o.trail = trailValue(num(mon.struck.from), num(mon.hp), struck.real, TRAIL.fighter);
+        bodyGlow(mid(monBox) + o.dx, last.y + Math.round((top(monsterName(mon, st.world)) + FIGHTER) / 2) * s, GLOW_R * L.sp, o.tint, o.flash);
       }
       if (e === 'exitFeature') {
         // Feature Spin is over: the monster turns away and walks off to the right.
@@ -1782,7 +2002,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
 
     // ----- what the beat adds on top -----
-    const overMonster = { x: last.x + (FIGHTER * s) / 2, y: last.y + 6 * s };
     // Damage and heal numbers float up beside the fighter's body, clear of its labels: the monster's on its left,
     // the soldier's on its right (the walking room between them).
     const body = (name, at) => at.y + Math.round((top(name) + FIGHTER) / 2) * s;
@@ -1794,18 +2013,24 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // The Lord's damage numbers rise over its chest (its labels are beside it).
     const onLord = { x: Math.round((lord.left + lord.right) / 2), y: lord.top + 16 * s };
     // The strike's and the counter's marks: the slash, star and claws in real ms from contact (they play through the
-    // hit-stop), the debris on the animation's clock (it waits out the freeze); seeded by the beat and the kills so far.
-    const seed = b ? (num(b.dmg) * 31 + num(b.monsterHp ?? b.bossHp ?? b.soldierHp) * 17 + st.kills * 101) | 0 : 0;
+    // hit-stop), the debris on the animation's clock (it waits out the freeze); seeded by the blow (its damage and the HP
+    // it left) and the kills so far.
+    const seedOf = (dmg, hp) => (num(dmg) * 31 + num(hp) * 17 + st.kills * 101) | 0;
     // At the struck body (`front`: its art's left edge, `y` its chest): the slash round it (centred a little towards the
     // striker, so its front shows over the gap between them), the crit's star on its front where the blow lands, and the
-    // debris flying on from there.
-    const strike = (front, x, y, crit) => {
-      const age = ms - TL.hit.contact;
+    // debris flying on from there. `age` / `animAge`: real and animation ms since contact.
+    const strike = (front, x, y, crit, { age, animAge, seed }) => {
       if (age < 0) return;
       const look = crit ? { r: 60 * L.sp, thick: 16 * L.sp, color: TINT.crit, glow: '#FF9A2A' } : { r: 42 * L.sp, thick: 10 * L.sp, color: TINT.white, glow: '#8FD0FF' };
       slash(x - look.r * 0.35, y, age, look);
       if (crit) critStar(front + 2 * s, y - 2 * s, age, 32 * L.sp);
-      debris(seed, x, y, anim - TL.hit.contact, 1, crit ? TINT.crit : BONE_SHARD);
+      debris(seed, x, y, animAge, 1, crit ? TINT.crit : BONE_SHARD);
+    };
+    const hitNow = { age: ms - TL.hit.contact, animAge: sinceHit, seed: b ? seedOf(b.dmg, b.monsterHp ?? b.bossHp ?? b.soldierHp) : 0 };
+    // A hit's number over the monster, and over it a crit's words (a crit always kills: its words go on in the kill beat).
+    const hitLines = (dmg, crit) => {
+      const n = { str: S.damage(shownHp(dmg)), size: specFont(24), color: TINT.white };
+      return crit ? [{ str: S.critKill, size: specFont(32), color: TINT.crit, pop: 1.2 }, n] : [n];
     };
     // A hit's or counter's numbers over the struck fighter's labels (`over`), when they fit under the stats bar there;
     // else (a short window) at body height in the room [lo, hi] the attacker has left, their top kept at `ceil` (the
@@ -1829,17 +2054,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         // B2 / B3: the slash, debris and (a crit) the star at the monster's body; its number over its head, and a crit's
         // words over the number (a crit always kills a monster: its number goes on in the kill beat).
         const kx = knocked(sinceHit, 10, 1).dx;
-        strike(monBox.left + kx, mid(monBox) + kx, body(monsterName(mon, st.world), last), !!b.crit);
-        const dmg = { str: S.damage(shownHp(b.dmg)), size: specFont(24), color: TINT.white };
-        const lines = b.crit ? [{ str: S.critKill, size: specFont(32), color: TINT.crit, pop: 1.2 }, dmg] : [dmg];
-        numbers(lines, aboveMonster, ms - TL.hit.contact, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: lifeFrom(TL.hit.contact) });
+        strike(monBox.left + kx, mid(monBox) + kx, body(monsterName(mon, st.world), last), !!b.crit, hitNow);
+        numbers(hitLines(b.dmg, b.crit), aboveMonster, ms - TL.hit.contact, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: lifeFrom(TL.hit.contact) });
         break;
       }
       case 'bossHit': {
         // K4 / K5: the same marks at the Lord's chest; its damage grouped (the felling blow's in full, as the event has
         // it). A crit's is larger and gold, with its multiple ("CRIT ×3") over it.
         const kx = knocked(sinceHit, 4, 1).dx;
-        strike(lord.left + kx + 6 * s, mid(lord) + kx, Math.round(lord.top + (lord.feet - lord.top) * 0.4), !!b.crit);
+        strike(lord.left + kx + 6 * s, mid(lord) + kx, Math.round(lord.top + (lord.feet - lord.top) * 0.4), !!b.crit, hitNow);
         const dmg = Math.max(0, Math.round(num(b.dmg)));
         const atk = num(sol?.atk);
         const times = atk > 0 ? Math.round((num(b.dmg) * 10) / atk) / 10 : 0;
@@ -1871,14 +2094,32 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       case 'bossFall':
         total = Math.round(lerp(st.total, num(b.total, st.total), span(t, FALL_BANNER + 0.05, 0.8)));
         break;
-      case 'kill':
-        popup(S.reward(mult(num(b.pay))), overMonster.x, overMonster.y, t, 0.1, { size: Math.round(L.font * 1.5), color: '#ffd04a', rise: 18 });
-        if (num(b.mult, 100) > 100) {
-          popup(S.streakMult((num(b.mult) / 100).toFixed(2)), overMonster.x, overMonster.y - Math.round(L.font * 1.7), t, 0.15,
-            { size: Math.round(L.font * 1.25), color: '#ff9a3a', rise: 18 });
+      case 'kill': {
+        if (mon) {
+          // The killing hit's marks and number go on (its star, its shards, "Critical! One hit!"), where it left them.
+          const crit = !!mon.struck?.crit;
+          if (isObj(mon.struck)) {
+            const kx = knocked(struck.anim, 10, 1).dx;
+            strike(monBox.left + kx, mid(monBox) + kx, body(monsterName(mon, st.world), last), crit,
+              { age: struck.real, animAge: struck.anim, seed: seedOf(mon.struck.dmg, 0) });
+            numbers(hitLines(mon.struck.dmg, crit), aboveMonster, struck.real, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: 800 });
+          }
+          // B5 / FX-10 / FX-11: the bone shards at once (on the ground, fading over the beat's last 200 ms), the souls.
+          const y = body(monsterName(mon, st.world), last);
+          const end = beatMs(b);
+          boneShards(st.kills + 1, mid(monBox), y, last.y + FIGHTER * s, ms, 1 - span(ms, end - 200, end));
+          souls(((st.kills + 1) * 13 + 5) | 0, mid(monBox), y, ms);
         }
-        total = Math.round(lerp(st.total, num(b.total, st.total), span(t, 0.2, 0.7)));
+        // B5 / B6: the reward over the monster's head, and over it the streak line (red from 6 kills).
+        const lines = [{ str: S.reward(mult(num(b.pay))), size: specFont(30), color: '#FFD34D', pop: 1.25 }];
+        if (num(b.mult, 100) > 100) {
+          lines.unshift({ str: S.streakLine(num(b.streak), (num(b.mult) / 100).toFixed(2)), size: specFont(20), color: num(b.streak) >= 6 ? '#FF6A4A' : '#FFB040' });
+        }
+        const at = rewardAt();
+        floatLines(lines, at.x, at.y, ms - TL.kill.reward, { life: TL.kill.souls[1] - TL.kill.reward, rise: 16 });
+        // with b.ahead.chests: the first chest's drop (Task 6)
         break;
+      }
       case 'heal': {
         drawChest('heal', t);
         popup(S.healed(shownHp(b.amount)), besideSoldier.x, besideSoldier.y, t, 0.4, { size: Math.round(L.font * 1.5), color: '#7cff8a' });
@@ -2191,6 +2432,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     drawV72Banners(st, b, raw);
     if (st.banner) drawBanner(st.banner);
     ctx.restore();
+    desaturate(fx.gray); // the whole inside (it does not shake)
     vignette(fx.vignette); // on the window's edges, which do not shake
     ctx.restore();
 
@@ -2200,13 +2442,22 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const pull = leverFx(b, raw, reduced());
     drawLever(leverOn || pull.swing > 0, pull.swing, pull.flash); // in hand while it swings
 
+    // A kill's pay flying in (FX-12) and the total rolling up to it, in the kill beat (from st.total to its total) and on
+    // into the beats after it (st.payIn). While it rolls it is the total shown (a gold chest's own roll comes after it).
+    // Its coins leave the window for the stats bar: drawn outside the window's clip, and they never shake.
+    const now = b ? beatClock(b, raw, reduced()).ms : 0;
+    const pay = e === 'kill' ? { from: st.total, to: num(b.total, st.total), age: now }
+      : st.payIn && num(st.payIn.age) + now < TL.kill.roll[1] ? { from: num(st.payIn.from), to: st.total, age: num(st.payIn.age) + now } : null;
+    const shown = pay ? Math.round(lerp(pay.from, pay.to, span(pay.age, TL.kill.roll[0], TL.kill.roll[1]))) : total;
+    if (pay) coins(pay.age, mult(shown));
+
     // The stats bar on the window's top.
     const hud = back && k >= 0.4
       ? { ...st, world: 'normal', featureTier: 0, stage: num(st.paused[st.paused.length - 1].stage, 1) }
       : st;
     // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
     const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
-    drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, total);
+    drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown);
     ctx.restore();
   }
 
@@ -2216,6 +2467,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const inOut = (a = 0, z = 1) => span(t, a, a + 0.08) * (1 - span(t, z - 0.1, z));
     const PURPLE = { color: '#f0c8ff', edge: 'rgba(200, 110, 255, .6)' };
     switch (e) {
+      case 'kill': {
+        // B8: a stage rise ahead shows with the kill, over TL.kill.stage (in and out over 80 ms each)
+        const stage = b.ahead?.stage;
+        if (stage == null) break;
+        const ms = t * beatMs(b);
+        const [a, z] = TL.kill.stage;
+        faded(span(ms, a, a + 80) * (1 - span(ms, z - 80, z)),
+          () => drawBanner(S.stageBanner(num(stage)), { color: '#AAEEEE', edge: 'rgba(170, 238, 238, .5)', scale: 34 / 18.5 }));
+        break;
+      }
       case 'legion': {
         const strength = num(b.strength, 100);
         faded(span(t, 0.15, 0.25), () => drawBanner(num(b.count) === 1 ? S.loneSoldier(strength) : S.legionStrength(strength), PURPLE));
