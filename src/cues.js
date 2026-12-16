@@ -3,10 +3,9 @@
 // 0.9–1.1 by beat and layer (seeded, so a replay sounds the same). The times are the 1× ms of the beat's visuals.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, readBoard, TL } from './playback.js';
+import { beatMs, BIG_BOOST, featureBannerMs, readBoard, summonMoments, TL } from './playback.js';
 
 const K = TL.kill;
-const hasFrom = (ev) => Array.isArray(ev?.from) && ev.from.length > 0;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
 
 /** The cues of beat `i` (event `ev`, played from state `before`) at `speed`: [{ sfx, args }]. */
@@ -38,27 +37,24 @@ export function beatCues(ev, before, { i, speed }) {
       add('leverPull', 0);
       add('reelDrone', T.spin, { sec: s(verdict - T.spin) });
       stops.forEach((ms, col) => note('reelStop', ms, { col }));
+      if (read.win != null && read.win !== 3 && read.nudge) note('reelStop', T.nudge[1], { col: 2 }); // the nudge lands
       if (read.nearMiss) { add('nearMissRiser', stops[1]); note('nearMissFail', stops[2]); } // L-06 is its verdict sound
       else if (read.win == null) add('emptySpin', verdict);
       else if (read.win === 3) {
         read.order.forEach((_, k) => note('countTick', verdict + k * T.frame, { k }));
-        note('crystalFeature', verdict + (read.order.length - 1) * T.frame + 700);
+        note('crystalFeature', featureBannerMs(read));
       }
       break;
     }
-    case 'summon':
-      if (hasFrom(ev)) {
+    case 'summon': {
+      const m = summonMoments(ev);
+      if (m) {
         // The normal world's opening summon (R6): a tick per framed cell, the orbs leave, the flight, the landing.
-        const T = TL.summon;
-        const level = ev.soldier?.level === 3 ? 3 : ev.soldier?.level === 2 ? 2 : 1;
-        const head = (ev.from.length - 1) * T.frame + 700;
-        const fly = head + T.toCentre + (level === 3 ? T.l3Hold : 0);
-        const land = fly + (level === 3 ? 1000 : T.flight);
-        ev.from.forEach((_, k) => note('countTick', k * T.frame, { k }));
-        add('orbWhoosh', head);
-        add('orbFly', fly);
-        note('summonLand', land, { level });
-        if (level === 3) note('levelThree', land);
+        ev.from.forEach((_, k) => note('countTick', k * TL.summon.frame, { k }));
+        add('orbWhoosh', m.head);
+        add('orbFly', m.flight);
+        note('summonLand', m.land, { level: m.level });
+        if (m.level === 3) note('levelThree', m.land);
       } else if (!legion) old(big(ev.soldier) ? 'boostBig' : 'summon');
       else {
         if (before.coffins > 0) old('coffin');
@@ -66,6 +62,7 @@ export function beatCues(ev, before, { i, speed }) {
         else if (before.coffins === 0) old('summon'); // a Reinforcement
       }
       break;
+    }
     case 'takeover': {
       const taker = legion ? before.queue?.find((q) => q.id === ev.soldier) : null;
       if (taker && !taker.revived && big(taker)) old('boostBig'); // a revived soldier's bells rang at its summon

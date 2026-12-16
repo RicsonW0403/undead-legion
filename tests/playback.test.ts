@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, initialState, readBoard, resultLine, shownBalance, stateAt, timeline, TRAIL } from '../src/playback.js'
+import { annotate, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, readBoard, resultLine, shownBalance, stateAt, summonMoments, timeline, TRAIL } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 import { forced, openingDraw } from './draws.ts'
@@ -547,5 +547,27 @@ describe('reading the board and the spin and summon beats', () => {
     const l3 = { e: 'summon', world: 'normal', queued: false, soldier: { ...sold(1), level: 3 }, from: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
     expect(beatMs(l3)).toBe(4600)
     expect(beatWarps(l3)).toEqual([{ at: 2280, len: 600, rate: 0.5 }])
+  })
+  it('summonMoments: one timeline for the beat, its slow motion, the scene and the sounds', () => {
+    const l1 = { e: 'summon', world: 'normal', queued: false, soldier: sold(1), from: [0, 1, 2] }
+    expect(summonMoments(l1)).toEqual({ level: 1, head: 940, merge: 1240, flight: 1240, drop: 1690, land: 1910, end: 2210 })
+    expect(summonMoments(l1).end).toBe(beatMs(l1))
+    const l3 = { e: 'summon', world: 'normal', queued: false, soldier: { ...sold(1), level: 3 }, from: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
+    const m = summonMoments(l3)
+    expect(m).toEqual({ level: 3, head: 1660, merge: 1960, flight: 2280, drop: 3280, land: 3500, end: 4600 })
+    expect(m.end).toBe(beatMs(l3))
+    expect(beatWarps(l3)[0].at).toBe(m.flight)
+    // the level 3 flight: 700 animation ms over 1000 real ms (its first 600 at half speed)
+    expect(beatClock(l3, m.drop / m.end, false).anim - beatClock(l3, m.flight / m.end, false).anim).toBeCloseTo(700, 6)
+    expect(summonMoments({ ...l1, soldier: { ...sold(1), level: 2 } })).toMatchObject({ level: 2, land: 1910 })
+    for (const b of [null, undefined, 'summon', { e: 'summon' }, { e: 'summon', from: [] }, { e: 'reels', from: [0] }]) {
+      expect(summonMoments(b)).toBeNull()
+      expect(hasFrom(b) && (b as any).e === 'summon').toBe(false)
+    }
+    expect(hasFrom(l1)).toBe(true)
+  })
+  it("featureBannerMs: a crystal win's banner, its last crystal framed and bumped twice", () => {
+    expect(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1]))).toBe(1270 + 240 + 700)
+    expect(beatMs({ e: 'reels', cells: [3, 1, 3, 0, 4, 3, 2, 0, 1] })).toBe(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1])) + 900)
   })
 })

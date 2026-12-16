@@ -7,7 +7,7 @@ import { beatCues, lagCues } from '../src/cues.js'
 // @ts-expect-error plain JS module without types
 import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BIG_BOOST, initialState } from '../src/playback.js'
+import { annotate, apply, BIG_BOOST, initialState, summonMoments } from '../src/playback.js'
 
 const st = initialState()
 const hitEv = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
@@ -115,7 +115,12 @@ describe('beat cues', () => {
     expect(ms(miss, 'reelStop')).toEqual([750, 950, 2350])
     expect(names(miss)).not.toContain('emptySpin')
     expect(names(run([0, 1, 2, 0, 4, 4, 0, 2, 1]))).not.toContain('emptySpin')
-    expect(names(run([0, 0, 0, 1, 2, 4, 2, 1, 4]))).not.toContain('emptySpin') // a nudge win
+    const nudge = run([0, 0, 0, 1, 2, 4, 2, 1, 4]) // a nudge win
+    expect(names(nudge)).not.toContain('emptySpin')
+    // the nudge's slide lands on a fourth stop note: column 3's, at TL.spin.nudge[1]
+    expect(ms(nudge, 'reelStop')).toEqual([750, 950, 1150, 1450])
+    expect(nudge.filter((c: any) => c.sfx === 'reelStop').map((c: any) => [c.args[0].col, c.args[0].pitch])).toEqual([[0, 1], [1, 1], [2, 1], [2, 1]])
+    expect(ms(run([0, 1, 2, 0, 4, 5, 0, 1, 2]), 'reelStop')).toEqual([750, 950, 1150]) // a column line: no nudge
     const crystals = run([3, 0, 3, 1, 3, 4, 2, 4, 1])
     expect(ms(crystals, 'countTick')).toEqual([1270, 1390, 1510])
     expect(crystals.filter((c: any) => c.sfx === 'countTick').map((c: any) => c.args[0].k)).toEqual([0, 1, 2])
@@ -139,13 +144,16 @@ describe('beat cues', () => {
     expect(['summonLand', 'levelThree'].every((n) => a.concat(sum(3, [0, 1, 2])).filter((c: any) => c.sfx === n).every((c: any) => c.args[0].pitch === 1))).toBe(true)
     expect(ms(a, 'orbWhoosh')).toEqual([940])
     expect(ms(a, 'orbFly')).toEqual([1240])
-    expect(ms(a, 'summonLand')).toEqual([1690])
+    // at the landing (the drop's end: the scene's shake, flash, ring and banner), not the drop's start
+    expect(ms(a, 'summonLand')).toEqual([1910])
+    expect(ms(a, 'summonLand')).toEqual([summonMoments({ e: 'summon', from: [0, 1, 2], soldier: { level: 1 } }).land])
     expect(a.find((c: any) => c.sfx === 'summonLand').args[0].level).toBe(1)
     const l3 = sum(3, [0, 1, 2, 3, 4, 5, 6, 7, 8])
     expect(ms(l3, 'orbWhoosh')).toEqual([960 + 700])
     expect(ms(l3, 'orbFly')).toEqual([960 + 700 + 300 + 320])
-    expect(ms(l3, 'summonLand')).toEqual([960 + 700 + 300 + 320 + 1000])
-    expect(ms(l3, 'levelThree')).toEqual([960 + 700 + 300 + 320 + 1000])
+    expect(ms(l3, 'summonLand')).toEqual([960 + 700 + 300 + 320 + 1000 + 220])
+    expect(ms(l3, 'levelThree')).toEqual([960 + 700 + 300 + 320 + 1000 + 220])
+    expect(ms(l3, 'levelThree')).toEqual([summonMoments({ e: 'summon', from: [0, 1, 2, 3, 4, 5, 6, 7, 8], soldier: { level: 3 } }).land])
     expect(names(a)).not.toContain('summon')
     expect(names(a)).not.toContain('levelThree')
   })

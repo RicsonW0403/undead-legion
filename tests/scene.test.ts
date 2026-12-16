@@ -922,6 +922,36 @@ describe('the cabinet and the battle window', () => {
     for (const [img, , , w, h] of spin) expect(Math.max(w, h), String(img.src)).toBe(16 * r)
   })
 
+  it('a reels beat shows the board that was on screen until its columns start (150 ms), then the spinning strip', () => {
+    const r = L390.rs
+    /** The symbols drawn (sprite pictures, and the 16·r palette canvases), each [source, x, y, w, h] at its translate. */
+    const symbols = (calls: Call[]) => calls.flatMap(([k, a], i) => {
+      if (k !== 'drawImage' || a.length !== 5) return []
+      const src = String((a[0] as any)?.src)
+      if (!/\/sym-[a-zA-Z]+\.png$/.test(src) && !((a[0] as any)?.src === undefined && Number(a[3]) === 16 * r && Number(a[4]) === 16 * r)) return []
+      let j = i - 1
+      while (j >= 0 && calls[j][0] !== 'translate') j--
+      return [[a[0], Number(calls[j][1][0]) + Number(a[1]), Number(calls[j][1][1]) + Number(a[2]), Number(a[3]), Number(a[4])]]
+    })
+    const prev = [4, 5, 0, 1, 4, 2, 5, 0, 1] // the last round's board (no win, so nothing lit)
+    const beat = { e: 'reels', world: 'normal', cells: [0, 0, 0, 1, 2, 4, 5, 1, 2] }
+    const calls: Call[] = []
+    const sc = createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
+    sc.render({ ...initialState(), reels: prev })
+    const still = symbols(calls.splice(0))
+    expect(still).toHaveLength(9)
+    for (const ms of [0, 100, 149]) {
+      sc.render({ ...initialState(), reels: prev }, beat, ms / beatMs(beat))
+      expect(symbols(calls.splice(0)), `${ms} ms`).toEqual(still)
+    }
+    // from 150 ms the columns run: the strip, stretched (not the old board)
+    sc.render({ ...initialState(), reels: prev }, beat, 200 / beatMs(beat))
+    expect(symbols(calls.splice(0))).not.toEqual(still)
+    // no board before (the first spin, no welcome picture): the empty drum until the columns start
+    sc.render(initialState(), beat, 100 / beatMs(beat))
+    expect(symbols(calls.splice(0))).toHaveLength(0)
+  })
+
   it("setLever says when the lever's look changed (the page draws again then), and every beat renders with it on or off", () => {
     const sc = scene()
     expect(sc.setLever(false)).toBe(false)

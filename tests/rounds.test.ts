@@ -527,6 +527,17 @@ describe('waiting lines', () => {
   })
 })
 
+describe('a played round', () => {
+  it('hands the player the reels on screen, which stay until the columns start', async () => {
+    const b = fakeBackend({ balance: 100_000 })
+    const g = fakeGame(b)
+    await g.game.load()
+    await g.game.spin()
+    expect(g.player.plays).toBe(1)
+    expect(g.player.board).toEqual(g.view.reels)
+  })
+})
+
 describe('a refunded round', () => {
   it('shows a clean frame with the current reels, not the last round\'s end banner', async () => {
     const b = fakeBackend({ balance: 10_000 })

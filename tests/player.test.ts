@@ -52,6 +52,23 @@ function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: (
 }
 
 describe('createPlayer', () => {
+  it('a round starts from the board on screen before it (play\'s third argument): its reels beat draws it until the columns start', () => {
+    const ev = fight(1)
+    const before = [1, 4, 1, 1, 0, 1, 5, 1, 1]
+    const r = rig()
+    r.player.play(ev, 1, before)
+    expect(r.renders[0].beat.e).toBe('reels')
+    expect(r.renders[0].state).toEqual({ ...initialState(), reels: before })
+    r.runOut(16)
+    expect(r.done[0]).toEqual(stateAt(annotate(ev), ev.length - 1)) // the round's own reels replace it
+    // with no board (or not a list), the round starts from the initial state as before
+    for (const bad of [undefined, null, 'x', [1, 2]]) {
+      const q = rig()
+      q.player.play(ev, 1, bad)
+      expect(q.renders[0].state).toEqual(initialState())
+    }
+  })
+
   it('onEvent gets how many ms late its beat started: 0 on time, the overshoot after a late frame', () => {
     const ev = fight(1)
     const a = annotate(ev)

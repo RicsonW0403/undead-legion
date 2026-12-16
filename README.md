@@ -62,16 +62,17 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   Landscape puts the cabinet left of the window, portrait above it. Tapping the lever is Spin, with the same cost and
   rules; its knob is ruby when a spin could start (stone when not), and every round's reels beat swings it (not under reduced motion).
   The lever's tap target is at least 44×44 px (in landscape, with wall between it and the window). On a small phone
-  (320×568) the crest stands one scale smaller to leave a band for the result line, and the Auto / Manual Battle dialog covers the
-  battle window, not the reels. Banners sit in the window's sky above the fighters' labels.
+  (320×568) the crest stands one scale smaller to leave a band for the result line, and the Auto / Manual Battle dialog
+  covers the battle window, not the reels. Banners sit in the window's sky above the fighters' labels.
 - **The spin and the summon.** The reels beat is a lever pull, then the columns stopping one by one (750, 950 and 1150 ms,
   each with a small overshoot). A soldier win always shows a **line** of its symbol; sometimes reel 3 stops a cell off and
   slides into it (the **nudge**). Two crystals with a third column still to stop make a near miss: column 3 runs slow in a
   purple frame and ends on "NO FEATURE"; three or more crystals frame in purple and show the Feature Spin tier. A soldier
   win then plays the summon: the winning cells frame in gold one by one, the banner names the soldier and its level, the
-  cells turn to light that merges and arcs to the battle window, and the soldier lands (level 2 and up with a pillar; level 3
-  with letterbox bars, slow motion and "ALL NINE!"). While a round plays the Spin button is **STOP** (it skips the round;
-  a 400 ms guard keeps a tap from changing meaning under the finger); in a Manual boss fight it stays Strike.
+  cells turn to light that merges and arcs to the battle window, and the soldier lands (level 2 and up with a pillar;
+  level 3 with letterbox bars, slow motion and "ALL NINE!"). While a round plays the Spin button is **STOP** (it skips
+  the round, as the S and Esc keys do; a 400 ms guard keeps a tap from changing meaning under the finger); in a Manual
+  boss fight it stays Strike. Until the columns start the reels keep the board that was on screen.
 - **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
 - **The soldier fights alone.** It attacks first; a monster whose HP is at most the attack dies at once. Otherwise
@@ -124,12 +125,12 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   request and every minute, with the same transaction ids, so nothing is charged or paid twice.
 - **Playback.** The page shows the stored events one beat at a time at 1×, 2× or 4× (the speed button sits in the battle
   window's top-right corner, or in the top bar on a phone up to 340 px wide or wherever it would cover the monster's
-  HP); **STOP** (the Spin button while a round plays) jumps to the end and shows the total. **Auto** plays 10, 25, 50 or 100 spins and stops early when
-  a round entered Feature Spin (the stop comes after that round has played, Feature Spin included), when the balance
-  is below the bet, when a round wins
-  100× the bet or more, on an error (a spin that failed, or a round that couldn't be saved as shown), on a refunded
-  round, and when Stop is pressed. The balance and the win are held back until the round has been shown, and the
-  next spin waits until it has been saved as shown. After a reload an unseen round replays from the start, with no new spin.
+  HP); **STOP** (the Spin button while a round plays; the S and Esc keys) jumps to the end and shows the total. **Auto**
+  plays 10, 25, 50 or 100 spins and stops early when a round entered Feature Spin (the stop comes after that round has
+  played, Feature Spin included), when the balance is below the bet, when a round wins 100× the bet or more, on an error
+  (a spin that failed, or a round that couldn't be saved as shown), on a refunded round, and when Stop is pressed. The
+  balance and the win are held back until the round has been shown, and the next spin waits until it has been saved as
+  shown. After a reload an unseen round replays from the start, with no new spin.
 - **Game feel.** A kill's popup shows its streak (for example "3 kills ×1.25") when the multiplier is above ×1, and the HUD shows
   "Streak N" from the 2nd kill. A ×10 or ×12 boost pops up purple-gold with a stronger chime. Entering Feature Spin
   lasts longer at higher tiers (2.0, 2.6, 3.2 s at 1×), and each soldier rises from a burst of hellfire. A round that
@@ -176,7 +177,7 @@ unit-tested. Pictures and roles:
 ### Playback
 
 Each event of the script is a beat (`src/playback.js` gives its length at 1×, `src/scene.js` draws it from the state
-before it, the event and its progress t, seeded, never `Math.random`), so a replay at any speed, Skip, `?beat=N` and
+before it, the event and its progress t, seeded, never `Math.random`), so a replay at any speed, STOP, `?beat=N` and
 `__legion.show(n, t)` draw the same beat: everything it moves is in the same place. Only the ambient embers and the
 fighters' idle frames follow the clock instead. FX Part 1 (`docs/superpowers/specs/2026-12-14-undead-legion-fx-design.md`):
 
@@ -202,7 +203,8 @@ fighters' idle frames follow the clock instead. FX Part 1 (`docs/superpowers/spe
   at the head of its own beat, one at a time, then opens. The flying chest passes in front of the reward.
 - **Sounds.** `src/cues.js` lists each beat's sounds (pure, tested) from the spec's L-xx, layered at contact; each
   plays at a pitch of ±10 % seeded by the beat and layer, so a replay sounds the same. `src/sfx.js` synthesises them
-  (Web Audio) and honours mute.
+  (Web Audio) and honours mute. A tab in the background lets sounds already scheduled play out (the reel drone, at
+  most 2.4 s); STOP (or S / Esc) and mute cut them.
 - **Pace.** Waits are short and effects overlap where they don't compete: over seeds 1–2000 the 90th percentile of a
   round at 1× (the sum of `beatMs` over `annotate(events)`) is about 16.7 s; a test pins it at 20 s or less.
 - **`annotate(events)`** gives the beats their look-ahead without changing the script: a kill learns the chests after
@@ -210,8 +212,8 @@ fighters' idle frames follow the clock instead. FX Part 1 (`docs/superpowers/spe
   its length and what it draws; the first chest is marked `dropped` (its kill already dropped it), and chests between a
   stage kill and its monster carry `stageAhead`. It is applied wherever beats are drawn or timed (`player.play`, the
   `?beat` pause, `__legion.show(n, t)`), so they all draw and time the same beats; `spin.events` stays raw.
-- prefers-reduced-motion turns off the screen shake, the flashes, the hit-stop and the slow motion; contact still
-  falls at the same moment, so the impact sound matches.
+- prefers-reduced-motion turns off the screen shake, the flashes, the hit-stop, the slow motion, the SPIN button's
+  breathing and the WIN roll; contact still falls at the same moment, so the impact sound matches.
 
 ### Tables
 
@@ -338,7 +340,7 @@ building a `PUT`.
 | `server/db.ts`, `server/index.ts` | Postgres and the tables; the production entry point |
 | `src/main.js` | picks the mode, builds the page and wires the game |
 | `src/rounds.js`, `src/game.js` | the state behind the page (Spin, Auto, bet, speed, top-up, load) and its rules without the DOM |
-| `src/playback.js`, `src/player.js` | the event script as scene states and beats (timelines, `annotate`); plays them with speeds and Skip |
+| `src/playback.js`, `src/player.js` | the event script as scene states and beats (timelines, `annotate`); plays them with speeds and STOP (skip) |
 | `src/scene.js`, `src/sprites.js`, `src/assets.js` | the canvas renderer, the pixel art and the image sprites, the art manifest |
 | `src/art/` | the owner's pictures as imported (`<name>.png`, `manifest.json`), their sprite sheets (`motion/`) and the kingdom background |
 | `src/fx.js` | the effects' seeded maths: shake levels, time warps, particle bursts, sparks, bar trails, knock-back |
@@ -362,7 +364,7 @@ tools other than `e2e-test.mjs` need the dev server up (`npm run dev`).
 | `node tools/simulate.mjs [rounds] [seed] [--caps=…] [--rules=file.json] [--payouts=file.u32]` | measured vs target return per cap, with standard errors |
 | `node tools/force-round.mjs [shape] [maxSeed]` | finds a seeded round of that shape and prints a `?force=` string and the beats worth a screenshot. Shapes: `long`, `takeover`, `chest`, `feature`, `boss`, `bossFail`, `revive`, `horn`, and for the hit feel `crit` (a normal-world crit), `counter` (a monster's counter), `stage` (a kill with a stage rise), `woundedHeal` (a heal on a wounded soldier whose pale-green gain covers at least 25% of the bar) |
 | `node tools/legion-test.mjs` | the local game in a browser: forced wins, reloads during and after playback, Auto stops, layout, the Boss fight, the hit feel (frames held at a ms into a beat; `shots/fx-*.png`), and the art at a phone's pixel ratio (DPR 3, at 390×844, 844×390 and 320×568: each monster tier at Lv4 and Lv8, the three giants with their heights, the three chests; `shots/art-*.png`) |
-| `node tools/perf-check.mjs` | a long round plays smoothly at 4×, and Skip in Feature Spin lands on the end banner |
+| `node tools/perf-check.mjs` | a long round plays smoothly at 4×, and STOP in Feature Spin lands on the end banner |
 | `node tools/admin-test.mjs` | the stand-in admin page changes the open game's rules; bad tables are refused |
 | `node tools/e2e-test.mjs` | platform mode inside a stand-in hub (after `npm run build`): the wallet moves by −bet and +win |
 | `node tools/import-art.mjs [--only name,…] [--sheet path]` | imports the owner's art from `.orca/drops/` into `src/art/` (pictures and manifest) and writes a contact sheet; its pure steps are `tools/art-pipeline.mjs` |

@@ -51,7 +51,7 @@
 import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
-import { BIG_BOOST, TL, TRAIL, beatClock, beatMs, readBoard } from './playback.js';
+import { BIG_BOOST, TL, TRAIL, beatClock, beatMs, featureBannerMs, readBoard, summonMoments } from './playback.js';
 import { SPRITES, drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
@@ -700,25 +700,11 @@ const LETTERBOX = 44; // level 3: the letterbox bars, spec px
 const PILLAR = { ms: 400, colors: ['#dfe6f0', '#ffd04a'] }; // level 2 silver, level 3 gold
 const RING_MS = 360; // the landing's ring grows to its radius over this
 const SUMMON_GOLD = { fill: '#ffd04a', edge: '#07040a', text: '#07040a' }; // the SUMMONED banner (demo: gold, dark text)
-/** playback's test for an annotated opening summon (beatMs and beatWarps use the same). */
-const hasFrom = b => Array.isArray(b?.from) && b.from.length > 0;
 /**
- * An opening summon's moments, real ms into its beat (null for any other beat): `head` (the cells turn to orbs),
- * `merge` (they meet at the reels' centre), `flight` (the merged orb leaves; level 3 holds TL.summon.l3Hold first),
- * `drop` (it reaches the stand and the soldier drops), `land` (the drop's end: the landing), `end` (beatMs). Taken back
- * from beatMs, so they agree with playback's length; `level` is 1..3 (3 only when playback's warp has it).
+ * An opening summon's moments, real ms into its beat (null for any other beat): playback's summonMoments, the one
+ * timeline the beat's length, its slow motion and its sounds use too.
  */
-export function summonTimes(b) {
-  if (!isObj(b) || b.e !== 'summon' || !hasFrom(b)) return null;
-  const T = TL.summon;
-  const level = b.soldier?.level === 3 ? 3 : b.soldier?.level === 2 ? 2 : 1;
-  const head = (b.from.length - 1) * T.frame + 2 * T.bump;
-  const merge = head + T.toCentre;
-  const flight = merge + (level === 3 ? T.l3Hold : 0);
-  const end = beatMs(b);
-  const land = end - (level === 3 ? T.l3Tail : T.tail);
-  return { level, head, merge, flight, drop: land - T.drop, land, end };
-}
+export const summonTimes = summonMoments;
 /**
  * The merged orb's way from `from` to `to` ({ x, y }, device px) at u (0..1): a quadratic arc whose middle stands `lift`
  * above the straight line's, lowered as needed so the arc never rises above `top`.
@@ -863,10 +849,10 @@ function spinRead(cells, world) {
 }
 /** Where a reels beat's columns stop (ms): the third 1.2 s late in a near miss. */
 const stopsOf = read => [TL.spin.stops[0], TL.spin.stops[1], read.nearMiss ? TL.spin.nearMiss.stop3 : TL.spin.stops[2]];
+/** The reels the welcome screen shows before the first round (display artwork only). */
+const WELCOME_REELS = [0, 2, 1, 1, 3, 0, 4, 2, 5];
 /** The verdict (ms): the last stop + 120 (a crystal win's frames start here). */
 const VERDICT = TL.spin.stops[2] + TL.spin.verdict;
-/** A crystal win's banner (ms): its last crystal framed and bumped twice. */
-const featureBannerAt = read => VERDICT + (read.order.length - 1) * TL.spin.frame + 2 * TL.spin.bump;
 /** easeOutBack: past 1 by ~10 % (at k ≈ 0.6), then back to 1. */
 const easeOutBack = (k, c = 1.70158) => 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
 
@@ -886,7 +872,7 @@ export function spinFx(beat, t, reduced) {
   const read = spinRead(beat.cells, beat.world);
   const hits = [[SHAKE.S1, T.lever[1], 1], ...stopsOf(read).map(at => [SHAKE.S1, at, 0.5])];
   if (read.win === 3) {
-    const banner = featureBannerAt(read);
+    const banner = featureBannerMs(read);
     hits.push([SHAKE.S2, banner, 1]);
     if (ms >= banner) fx.pulse = 1 + PULSE * Math.sin((2 * Math.PI * (ms - banner)) / PULSE_MS);
   }
@@ -1446,16 +1432,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   // ----- the cabinet: reels and lever -----
   /**
-   * The reels in the cabinet's three column windows, showing `cells`. Still (no `spin`), a winning board's cells are lit
-   * (readBoard's order, so a stored board with no line lights every copy): gold, purple for crystals; and so is the
-   * marker under their columns. `spin` { ms, fx, world } is a reels beat `ms` in (TL.spin) with its spinFx: a strip of symbols
-   * at rest until the columns start; each column spins (its symbols stretched and faint) and stops on `cells`, landing
-   * low by the overshoot and settling; a nudge's column 3 stops one cell off and slides into place; a near miss's two
-   * crystals pulse and glow while column 3 runs slow in its purple frame, then go grey; an empty spin's board dims; a
-   * crystal win's cells are framed in purple one by one from the verdict, each bumping twice, the others dimmed. A
-   * soldier win shows its plain board (its frames are the summon's). `summon` { ms, order, head, land } is an opening
-   * summon `ms` into its beat (summonTimes): its winning cells (`order`) framed in gold one by one from 0 ms, each bumping
-   * twice, the others dimmed until the landing; from `head` the winning cells are empty (they have left as orbs).
+   * The reels in the cabinet's three column windows, showing `cells`. Still (no `spin`), a winning board's cells are
+   * lit (readBoard's order, so a stored board with no line lights every copy): gold, purple for crystals; and so is the
+   * marker under their columns. `spin` { ms, fx, world } is a reels beat `ms` in (TL.spin) with its spinFx, from the
+   * columns' start (render draws the board on screen before the spin, still, until then): each column spins (its
+   * symbols stretched and faint) and stops on `cells`, landing low by the overshoot and settling; a nudge's column 3
+   * stops one cell off and slides into place; a near miss's two crystals pulse and glow while column 3 runs slow in its
+   * purple frame, then go grey; an empty spin's board dims; a crystal win's cells are framed in purple one by one from
+   * the verdict, each bumping twice, the others dimmed. A soldier win shows its plain board (its frames are the
+   * summon's). `summon` { ms, order, head, land } is an opening summon `ms` into its beat (summonTimes): its winning
+   * cells (`order`) framed in gold one by one from 0 ms, each bumping twice, the others dimmed until the landing; from
+   * `head` the winning cells are empty (they have left as orbs).
    */
   function drawReels(cells, hell, spin = null, summon = null) {
     const r = L.rs;
@@ -1519,11 +1506,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       P(x, y, CELL, 3 * CELL, drum);
       let lit = false;
       if (spin && ms < stops[col]) {
-        // A strip of symbols running down the column (at rest until TL.spin.spin): stretched and faint while it spins.
+        // A strip of symbols running down the column: stretched and faint while it spins.
         const pos = travel(col, ms);
         const base = Math.floor(pos);
         const off = Math.round((pos - base) * CELL * r);
-        const blur = ms >= T.spin ? { stretch: BLUR.stretch, alpha: BLUR.alpha } : {};
+        const blur = { stretch: BLUR.stretch, alpha: BLUR.alpha };
         for (let k = -1; k < 3; k++) {
           const sym = Math.floor(hash((base - k) * 7 + col * 101) * ASSETS.symbols.length);
           symbolAt(sym, x, top + k * CELL * r + off, blur);
@@ -3336,7 +3323,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
     const total = drawLane(st, b, k, fx);
     // Display artwork only. These units and reel faces never enter a round or replay.
-    const welcome = kingdom?.naturalWidth && !b && !st.reels && !st.monster && !st.soldier && !hell && !st.total;
+    // Nothing played yet (the welcome screen, or a first round's reels beat).
+    const idle = kingdom?.naturalWidth && !st.reels && !st.monster && !st.soldier && !hell && !st.total;
+    const welcome = idle && !b;
     if (welcome) {
       drawSoldier({type:0, level:2}, standAt(0), {labels:0});
       drawSoldier({type:1, level:2}, standAt(1), {labels:0});
@@ -3375,8 +3364,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // The cabinet: the reels in their windows, and the lever (pulled by a reels beat). A spin shakes the cabinet only:
     // the chrome is drawn again at the shake's offset (a new one every 16 ms) inside the cabinet's rectangle, the reels
     // and lever with it.
-    const cells = e === 'reels' ? b.cells : hell && !back ? st.featureReels ?? st.reels : st.reels;
+    // The board on screen outside a spin; a reels beat keeps it, still, until its columns start (TL.spin.spin).
+    const still = welcome || (e === 'reels' && idle) ? WELCOME_REELS
+      : hell && !back ? st.featureReels ?? st.reels : st.reels;
     const spin = e === 'reels' ? { ms: spinMs(b, raw, reduced()), fx: sfx, world: b.world } : null;
+    const turning = spin && spin.ms >= TL.spin.spin;
     ctx.save();
     if (sfx.shake > 0) {
       const r = L.rs;
@@ -3390,7 +3382,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.drawImage(chrome(hell ? 'feature' : 'normal'), 0, 0); // all of it, so no unshifted edge shows inside the clip
     }
     const order = r6 ? b.from.filter(i => Number.isInteger(i) && i >= 0 && i < 9) : [];
-    drawReels(welcome ? [0,2,1, 1,3,0, 4,2,5] : cells, hell, spin, r6 ? { ms: r6ms, order, head: r6.head, land: r6.land } : null);
+    const r6Reels = r6 ? { ms: r6ms, order, head: r6.head, land: r6.land } : null;
+    drawReels(turning ? b.cells : still, hell, turning ? spin : null, r6Reels);
     const pull = leverFx(b, raw, reduced());
     drawLever(leverOn || pull.swing !== 0, pull.swing, pull.flash); // in hand while it swings
     ctx.restore();
@@ -3470,7 +3463,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const read = spinRead(b.cells, b.world);
         const ms = spinMs(b, t, reduced());
         if (read.nearMiss) popBanner(ms - TL.spin.nearMiss.stop3, S.noFeature, { color: '#efe6d2', edge: 'rgba(150, 130, 180, .5)' });
-        if (read.win === 3) popBanner(ms - featureBannerAt(read), S.featureTier(read.tier), PURPLE);
+        if (read.win === 3) popBanner(ms - featureBannerMs(read), S.featureTier(read.tier), PURPLE);
         break;
       }
       case 'kill': {

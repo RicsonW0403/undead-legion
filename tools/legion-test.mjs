@@ -62,7 +62,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { annotate, beatMs, stateAt, TL } from '../src/playback.js';
+import { annotate, beatMs, featureBannerMs, readBoard, stateAt, summonMoments, TL } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
@@ -1463,7 +1463,7 @@ for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
       JSON.stringify({ texts: late.texts, frame: late.px[0], corner: late.corner, crystal: cellDiff(late.cells[0], before.cells[0]) }));
     // A crystal win at its banner (+200 ms, the S2 shake over): the purple tier banner, the crystals framed in purple.
     const crystals = reelsBeat(SPIN.crystals);
-    const banner = TL.spin.stops[2] + TL.spin.verdict + 2 * TL.spin.frame + 2 * TL.spin.bump;
+    const banner = featureBannerMs(readBoard(SPIN.crystals));
     const r7 = await drawSpin(page, spinState(), crystals, banner + 200, [{ x: 4, y: 21 }, { x: 4, y: 39 }]);
     await page.screenshot({ path: `shots/spin-crystals-${sz}.png` });
     check(`spin ${sz}: a crystal win at its banner: "${S.featureTier(1)}", its crystal cells framed in purple, the others not`,
@@ -1483,14 +1483,6 @@ for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
 // ---------- The summon (FX Part 2, R6): the normal world's opening summon (annotate's `from`), drawn with __legion.draw ----------
 const summonBeat = (type, level, from) => ({ e: 'summon', world: 'normal', queued: false, from,
   soldier: { type, level, hp: RULES.soldiers[type].hp, atk: RULES.soldiers[type].atk[level - 1], maxHp: RULES.soldiers[type].hp, initialHp: RULES.soldiers[type].hp } });
-/** An opening summon's moments (real ms, as src/scene.js summonTimes has them): the orbs leave, merge, fly, land. */
-const summonMoments = (b) => {
-  const T = TL.summon;
-  const head = (b.from.length - 1) * T.frame + 2 * T.bump;
-  const end = beatMs(b);
-  const land = end - (b.soldier.level === 3 ? T.l3Tail : T.tail);
-  return { head, merge: head + T.toCentre, flight: head + T.toCentre + (b.soldier.level === 3 ? T.l3Hold : 0), drop: land - T.drop, land, end };
-};
 const SUMMON = {
   l2: { reels: [1, 1, 1, 1, 4, 1, 0, 1, 2], beat: summonBeat(1, 2, [0, 1, 2, 3, 5, 7]) }, // a row of Heavy Armour, six in all
   l3: { reels: [2, 2, 2, 2, 2, 2, 2, 2, 2], beat: summonBeat(2, 3, [0, 1, 2, 3, 4, 5, 6, 7, 8]) },
@@ -1671,32 +1663,41 @@ const SHOT_L1 = { reels: [0, 0, 0, 1, 4, 2, 5, 1, 2], beat: summonBeat(0, 1, [0,
 for (const size of [PORTRAIT, LANDSCAPE]) {
   const sz = `${size.width}x${size.height}`;
   const shot = async (page, name, state, beat, ms) => {
-    await drawSpin(page, state, beat, ms);
+    const drawn = await drawSpin(page, state, beat, ms);
     await page.screenshot({ path: `shots/part2-${name}-${sz}.png` });
+    return drawn;
   };
   await group(`part 2 shots ${sz}`, 'mode=local', async ({ page }) => {
     const nudge = reelsBeat(SPIN.nudge);
-    await shot(page, 'nudge-before', spinState(), nudge, TL.spin.nudge[0] - 1);
-    await shot(page, 'nudge-after', spinState(), nudge, beatMs(nudge));
+    const held = await shot(page, 'nudge-before', spinState(), nudge, TL.spin.nudge[0] - 1);
+    const slid = await shot(page, 'nudge-after', spinState(), nudge, beatMs(nudge));
     const near = reelsBeat(SPIN.near);
     await shot(page, 'nearmiss-framed', spinState(), near, 1500);
-    await shot(page, 'nearmiss-grey', spinState(), near, 3000);
-    const banner = TL.spin.stops[2] + TL.spin.verdict + 2 * TL.spin.frame + 2 * TL.spin.bump;
-    await shot(page, 'r7-banner', spinState(), reelsBeat(SPIN.crystals), banner + 200);
+    const grey = await shot(page, 'nearmiss-grey', spinState(), near, 3000);
+    const r7 = await shot(page, 'r7-banner', spinState(), reelsBeat(SPIN.crystals), featureBannerMs(readBoard(SPIN.crystals)) + 200);
+    const landings = {};
     for (const [name, o] of [['l1', SHOT_L1], ['l2', SUMMON.l2], ['l3', SUMMON.l3]]) {
       const m = summonMoments(o.beat);
       await shot(page, `${name}-framed`, spinState(o.reels), o.beat, m.head - 10);
       await shot(page, `${name}-flight`, spinState(o.reels), o.beat, Math.round((m.flight + m.drop) / 2));
-      await shot(page, `${name}-landing`, spinState(o.reels), o.beat, m.land + 40);
+      // level 3: 300 ms in, its banner has popped in (not still fading in over the new soldier's labels)
+      landings[name] = await shot(page, `${name}-landing`, spinState(o.reels), o.beat, m.land + (name === 'l3' ? 300 : 40));
     }
-    check(`part 2 shots ${sz}: the shots are written`, true);
+    check(`part 2 shots ${sz}: the nudge's column moved between its shots; the near miss, R7 and level 3 shots show their banners`,
+      cellDiff(held.cells[2], slid.cells[2]) > 8 && grey.texts.includes(S.noFeature) && r7.texts.includes(S.featureTier(1))
+      && landings.l3.texts.includes(S.levelThreeBanner(2)) && !landings.l1.texts.includes(S.levelThreeBanner(0)),
+      JSON.stringify({ nudge: cellDiff(held.cells[2], slid.cells[2]), grey: grey.texts, r7: r7.texts, l3: landings.l3.texts }));
   }, size, { scale: 3 });
   await group(`part 2 spin button ${sz}`, `force=${WIN},${WIN}&speed=1`, async ({ page }) => {
+    const idle = await spinLook(page);
+    check(`part 2 shots ${sz}: before the idle shot the Spin button is SPIN, enabled`, idle.name === S.spin && !idle.stop && !idle.disabled, JSON.stringify(idle));
     await page.screenshot({ path: `shots/part2-spin-btn-idle-${sz}.png` });
     await pressSpin(page);
     await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 1);
+    const b = await spinLook(page);
+    check(`part 2 shots ${sz}: before the STOP shot the Spin button is STOP ("${S.stopMark}" over "${S.stop}", labelled ${S.stop})`,
+      b.stop && b.name === S.stopMark && b.price === S.stop && b.label === S.stop && !b.disabled, JSON.stringify(b));
     await page.screenshot({ path: `shots/part2-spin-btn-stop-${sz}.png` });
-    check(`part 2 shots ${sz}: the Spin button shown idle and as STOP`, true);
   }, size, { scale: 3 });
 }
 

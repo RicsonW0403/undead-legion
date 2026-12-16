@@ -3,9 +3,10 @@
 // either backend (local or server, the same interface), and its parts are injected so it can be tested in Node:
 //
 //   backend   the backend (src/local-backend.js or src/server-backend.js)
-//   player    { play(events, speed), skip(), setSpeed(s), release(), playing }   (src/player.js; its onDone calls onDone below)
+//   player    { play(events, speed, board), skip(), setSpeed(s), release(), playing }   (src/player.js; its onDone calls onDone below)
 //   view      { draw(), line(main, note), show(state, beat, t), reels(), blurSpin(), jingle(), hush(), resize() }
-//             reels(): the reels on screen (null if none), kept on the clean frame a refunded round shows
+//             reels(): the reels on screen (null if none), kept on the clean frame a refunded round shows and until a
+//             new spin's columns start
 //   store     { get(k), set(k, v) }   the saved bet and speed
 //   hub       { balanceChanged() }   server mode in the hub's iframe (src/hub.js); null in local mode
 //   battle    the Boss fight's pacing (src/battle.js createBattle), shared with the player's holdBefore/whileHeld
@@ -208,7 +209,7 @@ export function createRounds({
       draw();
       return;
     }
-    player.play(events, st.speed);
+    player.play(events, st.speed, view.reels()); // the reels on screen stay until the new spin's columns start
     draw();
   }
 

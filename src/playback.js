@@ -69,18 +69,37 @@ export function readBoard(cells) {
 function reelsMs(ev) {
   const r = readBoard(ev.cells);
   const T = TL.spin;
-  if (r.win === 3) return T.stops[2] + T.verdict + (r.order.length - 1) * T.frame + 700 + T.featureHold;
+  if (r.win === 3) return featureBannerMs(r) + T.featureHold;
   if (r.win != null) return r.nudge ? T.nudge[1] + T.verdict : T.stops[2] + T.verdict;
   return r.nearMiss ? T.nearMiss.end : T.empty;
 }
-/** A normal-world opening summon's head: its frames, then the orbs leave. */
-const summonHead = (ev) => (ev.from.length - 1) * TL.summon.frame + 700;
-function summonMs(ev) {
+/**
+ * A crystal win's banner (R7), ms into its reels beat (`read` from readBoard): from the verdict its crystals are framed
+ * TL.spin.frame apart, and the banner pops as the last one has bumped twice. The beat, the scene and the sound use it.
+ */
+export const featureBannerMs = (read) =>
+  TL.spin.stops[2] + TL.spin.verdict + (read.order.length - 1) * TL.spin.frame + 2 * TL.spin.bump;
+/** The normal world's opening summon (R6): annotate gave it its winning cells, `from`. */
+export const hasFrom = (ev) => Array.isArray(ev?.from) && ev.from.length > 0;
+/**
+ * An opening summon's moments, real ms into its beat (null for any other beat), from TL.summon: `head` (its cells,
+ * framed and bumped, turn to orbs), `merge` (they meet at the reels' centre), `flight` (the merged orb leaves; level 3
+ * holds l3Hold first), `drop` (it reaches the stand and the soldier drops), `land` (the drop's end: the landing's
+ * shake, flash, ring and sound), `end` (the beat's length). `level` is 1..3. The beat's length, its slow motion, the
+ * scene and the sounds all read these.
+ */
+export function summonMoments(ev) {
+  if (ev?.e !== 'summon' || !hasFrom(ev)) return null;
   const T = TL.summon;
-  const head = summonHead(ev);
-  return ev.soldier?.level === 3 ? head + T.toCentre + T.l3Hold + 1000 + T.drop + T.l3Tail : head + T.toCentre + T.flight + T.drop + T.tail;
+  const level = ev.soldier?.level === 3 ? 3 : ev.soldier?.level === 2 ? 2 : 1;
+  const head = (ev.from.length - 1) * T.frame + 2 * T.bump;
+  const merge = head + T.toCentre;
+  const flight = merge + (level === 3 ? T.l3Hold : 0);
+  // Level 3 flies l3Flight animation ms, the first l3Slow real ms of it at l3Rate: l3Slow + the rest at 1×.
+  const drop = flight + (level === 3 ? T.l3Slow + (T.l3Flight - T.l3Slow * T.l3Rate) : T.flight);
+  const land = drop + T.drop;
+  return { level, head, merge, flight, drop, land, end: land + (level === 3 ? T.l3Tail : T.tail) };
 }
-const hasFrom = (ev) => Array.isArray(ev.from) && ev.from.length > 0;
 
 /** Health-bar trails: the old value held for `hold` ms after contact, then drained over `drain` ms. */
 export const TRAIL = { fighter: { hold: 120, drain: 240 }, boss: { hold: 200, drain: 800 }, gain: { hold: 120, drain: 240 } };
@@ -114,7 +133,7 @@ export function beatMs(ev) {
   if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
   if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.critStop - TL.hit.stop;
   if (e === 'reels' && Array.isArray(ev.cells)) return reelsMs(ev);
-  if (e === 'summon' && hasFrom(ev)) return summonMs(ev);
+  if (e === 'summon' && hasFrom(ev)) return summonMoments(ev).end;
   if (e === 'kill') return ev.ahead?.stage != null || ev.ahead?.boss === true ? KILL_MS.stage : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
   // A chest its kill already dropped opens at once; any other (a further chest, or one not annotated) drops itself first.
   if (Object.hasOwn(CHESTS, e)) return BEAT_MS[e] + (ev.dropped === true ? 0 : TL.drop.end);
@@ -129,9 +148,10 @@ export function beatWarps(ev) {
     case 'counter':
     case 'bossCounter':
       return [{ at: TL.counter.contact, len: TL.counter.stop, rate: 0 }];
-    case 'summon':
-      return ev.soldier?.level === 3 && hasFrom(ev)
-        ? [{ at: summonHead(ev) + TL.summon.toCentre + TL.summon.l3Hold, len: TL.summon.l3Slow, rate: TL.summon.l3Rate }] : [];
+    case 'summon': {
+      const m = summonMoments(ev);
+      return m?.level === 3 ? [{ at: m.flight, len: TL.summon.l3Slow, rate: TL.summon.l3Rate }] : [];
+    }
     case 'fall':
       return [{ at: 0, len: TL.fall.slow, rate: TL.fall.rate }];
     default:

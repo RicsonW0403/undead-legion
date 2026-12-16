@@ -1,8 +1,8 @@
-// Synthesized sound (no audio files), as in scratch-card: a reel tick while the reels spin and a clunk as each column
-// stops, a rising chime for a summon, hits (a crit rings), a thud for a counter, a coin for a kill, a chest opening,
-// a low rumble as Feature Spin opens, a fall, and a jingle when a round wins. V7.2: a coffin creaking open, the Undead
-// Lord appearing, Revival, the War Horn and the Lord falling. FX: the L-xx sounds below (rise, swing, impact ...), each
-// (o = { at, pitch }) starting `at` s from now with every frequency x `pitch`; src/cues.js says which plays when.
+// Synthesized sound (no audio files), as in scratch-card: a rising chime for a summon, hits (a crit rings), a thud for
+// a counter, a coin for a kill, a chest opening, a low rumble as Feature Spin opens, a fall, and a jingle when a round
+// wins. V7.2: a coffin creaking open, the Undead Lord appearing, Revival, the War Horn and the Lord falling. FX: the
+// L-xx sounds below (the spin's lever, drone and stops, rise, swing, impact ...), each (o = { at, pitch }) starting
+// `at` s from now with every frequency x `pitch`; src/cues.js says which plays when.
 // Mute is saved in localStorage.
 const MUTE_KEY = 'undead-legion-mute-v1';
 let ctx, master, noiseBuf;
@@ -93,16 +93,6 @@ export function hush() {
 }
 
 export const click = () => tone(520, 0.06, { type: 'square', vol: 0.06, slide: 200 });
-
-/** The reels spin for `sec` seconds: ticks, then a clunk as each column stops (at 0.5, 0.67 and 0.84 of the beat). */
-export function reels(sec) {
-  const stops = [0.5, 0.67, 0.84].map((f) => f * sec);
-  for (let t = 0; t < stops[2]; t += 0.07) tone(900 + (t * 37) % 200, 0.025, { type: 'square', vol: 0.035, delay: t });
-  stops.forEach((at, i) => {
-    tone(180 - i * 15, 0.09, { type: 'triangle', vol: 0.2, delay: at });
-    noise(0.06, { freq: 700, vol: 0.12, delay: at });
-  });
-}
 
 export const summon = () => {
   [392, 523.25, 659.25].forEach((f, i) => tone(f, 0.18, { type: 'triangle', vol: 0.09, delay: i * 0.06 }));
