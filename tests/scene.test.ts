@@ -944,6 +944,48 @@ describe('health bars and labels', () => {
     }
   })
 
+  it('320x568 and 390x844: the queued soldiers\' "?" sits over its own soldier, never on the front soldier\'s HP or bar', () => {
+    const sol = (id: number, type: number, level: number, hp: number, atk: number) => ({ id, type, level, hp, maxHp: hp, initialHp: hp, atk })
+    const legion = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 3, strength: 100 }, coffins: 0,
+      soldier: sol(1, 2, 3, 4_081, 1_411), queue: [sol(2, 1, 2, 1_781, 600), sol(3, 0, 1, 900, 300)] }
+    const states = [
+      { ...legion, boss: { hp: 24_829, maxHp: 26_090, counter: 600 } },
+      { ...legion, monster: { tier: 5, config: 24, hp: 615, maxHp: 615, pay: 67_800 } },
+    ]
+    for (const [w, h] of [[320, 397], [390, 673]]) {
+      for (const st of states) {
+        const calls: Call[] = []
+        createScene(fakeCanvas(w, h, calls), { reducedMotion: false, lineRoom: 40 }).render(st)
+        // each "?" as the box its glyph covers (centred, middle baseline), and the font it was drawn in
+        const marks: number[][] = []
+        let font: unknown
+        for (const [k, a] of calls) {
+          if (k === '=font') font = a[0]
+          else if (k === 'fillText' && a[0] === S.boostHidden) {
+            const px = fontPx(font), x = Number(a[1]), y = Number(a[2])
+            marks.push([x - 0.4 * px, y - 0.6 * px, x + 0.4 * px, y + 0.6 * px])
+          }
+        }
+        const at = `${w}x${h} ${st.boss ? 'boss' : 'monster'}`
+        expect(marks, at).toHaveLength(2)
+        // the front soldier's HP number (whole or closed up) and its bar
+        const hp = calls.find(([k, a]) => k === 'fillText' && /^4,?081 ?\/ ?4,?081$/.test(String(a[0])))
+        expect(hp, at).toBeTruthy()
+        const [x0, x1] = lineExtent(calls, String(hp![1][0]))
+        let numPx = 0
+        for (const [k, a] of calls) { if (k === '=font') font = a[0]; if (k === 'fillText' && a === hp![1]) numPx = fontPx(font) }
+        const hpY = Number(hp![1][2])
+        const boxes = [[x0, hpY - 0.6 * numPx, x1, hpY + 0.6 * numPx], ...rectsIn(calls, '#4CFF7A').map(([x, y, rw, rh]) => [x, y, x + rw, y + rh])]
+        for (const m of marks) {
+          for (const b of boxes) expect(m[0] < b[2] && b[0] < m[2] && m[1] < b[3] && b[1] < m[3], `${at}: "?" ${m.map(Math.round)} on ${b.map(Math.round)}`).toBe(false)
+        }
+        // over its own queued soldier: inside the lane's left half
+        const lay = computeLayout(w, h, 1, 40)
+        for (const m of marks) expect(m[0], at).toBeGreaterThanOrEqual(lay.laneX)
+      }
+    }
+  })
+
   describe('the Undead Lord', () => {
     const lordState = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
       soldier: sol({ type: 1, level: 2, hp: 700, atk: 1_000, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }

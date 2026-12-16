@@ -1362,6 +1362,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /** The type lines' size and the gap between the label rows this frame (drawLane fits them to the fighters it draws). */
   let typeSize = null;
   let labelGap = null;
+  /** The front soldier's label block this frame (device px: the lane's left half, from its labels' top to its head), or null. */
+  let frontLabels = null;
+  /** The queue's "?" marks held back this frame until the front soldier is drawn (drawQueue), or null to draw at once. */
+  let queueMarks = null;
   /** How far a label block reaches over its fighter's head (device px): its rows, the gaps between them and under it. */
   const labelsOver = (gap = labelGap ?? labelBlock(L).gap, size = typeSize ?? labelBlock(L).typeSize) => {
     const B = labelBlock(L);
@@ -1789,15 +1793,30 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       const a = 0.7 * clamp01(QUEUE_SHOWN - slot) * (alphas ? alphas[k] : 1);
       const at = queueAt(slot);
       drawSoldier(queue[k], at, { alpha: a, labels: 0 });
-      if (hidden && !queue[k].revived) hiddenMark(queue[k], at, a / 0.7);
+      if (hidden && !queue[k].revived) {
+        // Drawn once the front soldier is (queueMarks), so its picture never covers a mark; at the alpha it has now.
+        const sol = queue[k], ga = ctx.globalAlpha;
+        const mark = () => hiddenMark(sol, at, a / 0.7);
+        if (queueMarks) queueMarks.push(() => faded(ga, mark)); else mark();
+      }
     }
   }
-  /** "?" over the head of a queued soldier (standing at `at`): its boosts are revealed when it enters the fight. */
+  /**
+   * "?" over the head of a queued soldier (standing at `at`): its boosts are revealed when it enters the fight. The
+   * queue stands close behind the front soldier, so a head can reach the front soldier's labels (frontLabels): a "?"
+   * that would touch them goes just under them instead, on its own soldier's body.
+   */
   function hiddenMark(sol, at, alpha = 1) {
     const box = soldierArt(sol, at);
     if (!box) return;
-    faded(alpha, () => text(S.boostHidden, mid(box), box.top - Math.round(L.font * 0.7),
-      { size: L.font, color: '#e0c8ff', align: 'center', weight: 900 }));
+    const x = mid(box);
+    const halfW = Math.ceil(L.font * 0.4), halfH = Math.ceil(L.font * 0.6);
+    let y = box.top - Math.round(L.font * 0.7);
+    const f = frontLabels;
+    if (f && x - halfW < f.right && f.left < x + halfW && y - halfH < f.bottom && f.top < y + halfH) {
+      y = Math.min(f.bottom + midGap() + halfH, box.feet - halfH);
+    }
+    faded(alpha, () => text(S.boostHidden, x, y, { size: L.font, color: '#e0c8ff', align: 'center', weight: 900 }));
   }
   function drawQueueCount(n) {
     if (n > QUEUE_SHOWN) {
@@ -2058,6 +2077,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const mon = st.monster;
     const solBox = soldierArt(sol, first) ?? boxAt(first);
     const monBox = monsterArt(mon, last) ?? boxAt(last);
+    // Its labels stay by its platform (whatever its pose): the queue's "?" keeps clear of them (hiddenMark).
+    frontLabels = soldierName(sol) ? { left: L.laneX, right: soldierRightEdge(), top: solBox.top - labelsOver() - L.font, bottom: solBox.top } : null;
     const reachTo = (target, apart) => Math.max(0, Math.min(mid(target) - mid(solBox) - apart * L.sp, target.left - solBox.right + 2 * s));
     // The fourth attack cell lands at contact and holds through hit-stop.
     function attackFrame(contact) {
@@ -2090,6 +2111,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
 
     // ----- the queue -----
+    queueMarks = [];
     if (e === 'takeover') {
       const k = st.queue.findIndex(q => q.id === b.soldier);
       const m = easeInOut(span(t, 0, 0.8));
@@ -2203,6 +2225,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         drawSoldier(back.soldier, first, { rise: easeOut(k), alpha: k > 0 ? 1 : 0, labels: span(t, 0.7, 0.85) });
       }
     }
+
+    // The queue's "?" marks, over the front soldier's picture where they overlap it.
+    for (const mark of queueMarks) mark();
+    queueMarks = null;
 
     // ----- the monster -----
     if (e === 'monster') {
