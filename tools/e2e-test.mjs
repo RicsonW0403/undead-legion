@@ -187,9 +187,12 @@ try {
   const text = async (frame, sel) => (await frame.textContent(sel)).trim();
   const balanceText = (frame) => text(frame, '#balance b');
   const lineText = (frame) => frame.$eval('#line', (el) => (el.hidden ? '' : el.querySelector('.line-text').textContent));
-  const playingNow = (frame) => frame.$eval('#skip-btn', (el) => !el.classList.contains('off') && !el.disabled);
-  const waitPlaying = (frame) => frame.waitForFunction(() => { const s = document.querySelector('#skip-btn'); return !s.classList.contains('off') && !s.disabled; });
-  const waitEnded = (frame) => frame.waitForFunction(() => document.querySelector('#skip-btn').classList.contains('off'), null, { timeout: 40_000 });
+  // A round plays while the Spin button reads STOP (enabled: its press skips); it has ended once it no longer does.
+  const playingNow = (frame) => frame.$eval('#spin-btn', (el) => el.classList.contains('stop') && !el.disabled);
+  const waitPlaying = (frame) => frame.waitForFunction(() => { const s = document.querySelector('#spin-btn'); return s.classList.contains('stop') && !s.disabled; });
+  const waitEnded = (frame) => frame.waitForFunction(() => !document.querySelector('#spin-btn').classList.contains('stop'), null, { timeout: 40_000 });
+  /** WIN, once it has rolled up to the round's win. */
+  const winText = async (frame) => { await frame.waitForSelector('#win:not(.rolling)', { state: 'attached' }); return text(frame, '#win b'); };
   const spinsRows = () => sql`select id, status, payout, refunded, seen_at from legion_spins_v2 order by id`;
   const movesOf = () => platform.moves.map((m) => [m.kind, m.amount]);
 
@@ -221,8 +224,8 @@ try {
     await sleep(500);
     const after = start - BET + PAY;
     check('1. after the end the page shows start − bet + win, matching the platform',
-      (await balanceText(frame)) === coins(after) && platform.balance(player) === after && (await text(frame, '#win b')) === coins(PAY),
-      `${await balanceText(frame)} / ${platform.balance(player)} / ${await text(frame, '#win b')}`);
+      (await balanceText(frame)) === coins(after) && platform.balance(player) === after && (await winText(frame)) === coins(PAY),
+      `${await balanceText(frame)} / ${platform.balance(player)} / ${await winText(frame)}`);
     check('1. the result line', (await lineText(frame)) === (PAY >= BET ? S.won : S.wonBack)(coins(PAY)), await lineText(frame));
     check('1. exactly one hub:balance', JSON.stringify(await msgs()) === JSON.stringify(['hub:balance']), JSON.stringify(await msgs()));
     const rows = await spinsRows();

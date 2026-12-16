@@ -16,7 +16,8 @@ export const S = {
   win: 'Win',
   spin: 'Spin',
   auto: 'Auto',
-  skip: 'Skip',
+  stop: 'STOP', // the Spin button while a round plays: its press skips to the round's end
+  stopMark: '■',
   speeds: ['1×', '2×', '4×'],
   soldiers: ['Infantry', 'Heavy Armour', 'Knight'],
   feature: 'Feature Spin',

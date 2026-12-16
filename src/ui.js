@@ -15,7 +15,7 @@ const stat = (id, name) => { $(`#${id} .stat-label`).textContent = name; };
 
 /**
  * Fills in the words and wires the controls. `on`: betDown(), betUp(), spin(), auto() (Auto or Stop pressed),
- * autoPick(n), speed(), skip(), topUp(), paytable(), history(), buy(), mute(), home(event), tap() (any press: unlocks sound),
+ * autoPick(n), speed(), skip() (the Spin button pressed while it reads STOP), topUp(), paytable(), history(), buy(), mute(), home(event), tap() (any press: unlocks sound),
  * battle(mode) (the Auto / Manual Battle dialog: 'auto' or 'manual'), sceneTap(event) (a tap on the canvas: the lever, or a Strike),
  * and in local mode only featureTest(kind): the Auto menu then also offers the test triggers (FEATURE_TESTS).
  */
@@ -29,7 +29,6 @@ export function createUI(on) {
   label($('#bet-down'), S.betDown);
   label($('#bet-up'), S.betUp);
   $('#spin-btn .act-name').textContent = S.spin;
-  $('#skip-btn').textContent = S.skip;
   $('#topup-btn').textContent = S.topUp;
   label($('#speed-btn'), S.speed);
   label($('#home-btn'), S.allGames);
@@ -55,10 +54,20 @@ export function createUI(on) {
   const wire = (sel, fn) => $(sel).addEventListener('click', (e) => { on.tap?.(); fn(e); });
   wire('#bet-down', () => on.betDown());
   wire('#bet-up', () => on.betUp());
-  wire('#spin-btn', () => on.spin());
+  // Spin, STOP while a round plays (render's spinFace), or Strike. Spin and STOP sink as they are pressed (80 ms).
+  const spin = $('#spin-btn');
+  wire('#spin-btn', () => {
+    if (!spin.classList.contains('strike')) {
+      spin.classList.remove('pressed');
+      void spin.offsetWidth; // a press during the last one's sink starts it again
+      spin.classList.add('pressed');
+    }
+    if (spin.dataset.press === 'skip') on.skip();
+    else on.spin();
+  });
+  spin.addEventListener('animationend', (e) => { if (e.animationName === 'sink') spin.classList.remove('pressed'); });
   wire('#auto-btn', () => on.auto());
   wire('#speed-btn', () => on.speed());
-  wire('#skip-btn', () => on.skip());
   wire('#topup-btn', () => on.topUp());
   const drawer = $('#game-drawer');
   wire('#drawer-btn', () => drawer.showModal());
@@ -97,27 +106,118 @@ export function createUI(on) {
 }
 
 /**
+ * The Spin button from a view (render's): `state` 'strike' for the whole Manual fight (enabled with its seconds while a
+ * Strike is pending, else disabled and bare), else 'stop' while a round plays (enabled: its press skips), else 'spin'
+ * (enabled when a spin can start). `press`: what a click does, 'skip' or 'spin' (on.spin: a spin, or the Strike).
+ */
+export function spinFace(v) {
+  if (v.battle?.mode === 'manual') {
+    const pending = v.battle.phase === 'strike';
+    return { state: 'strike', name: S.strike, price: pending ? S.strikeLeft(seconds(v.battle.leftMs)) : '', disabled: !v.canSpin, press: 'spin' };
+  }
+  if (v.playing) return { state: 'stop', name: S.stopMark, price: S.stop, disabled: false, press: 'skip' };
+  return { state: 'spin', name: S.spin, price: S.spinCost(coins(v.bet)), disabled: !v.canSpin, press: 'spin' };
+}
+
+/** How long the WIN box rolls from 0 up to a round's win (ms). */
+export const ROLL_MS = 700;
+/** An amount as WIN shows it (coins(): "1,234.56", or "1,234" when whole) in cents, or null if it isn't one. */
+const centsOf = (text) => {
+  const s = String(text);
+  if (!/^\d{1,3}(,\d{3})*(\.\d{2})?$/.test(s)) return null;
+  const [whole, frac = '00'] = s.replaceAll(',', '').split('.');
+  return Number(whole) * 100 + Number(frac);
+};
+/**
+ * WIN `ms` into its roll to `text` (an amount): rising evenly from 0, floored, with the win's own decimals (two all the
+ * way when it has cents, none when it is whole), and the win itself from ROLL_MS on. `reduced` (prefers-reduced-motion):
+ * the win at once. Anything that isn't an amount is shown as it is.
+ */
+export function rollWin(text, ms, reduced = false) {
+  const cents = centsOf(text);
+  if (cents == null || reduced || ms >= ROLL_MS) return text;
+  const whole = cents % 100 === 0;
+  const now = Math.floor((cents * Math.max(0, ms)) / ROLL_MS);
+  const digits = whole ? 0 : 2;
+  return (whole ? Math.floor(now / 100) : now / 100).toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+/**
+ * Whether WIN rolls as it changes `from` → `to`: a round's win above 0 shown where the placeholder stood, after a round
+ * played (`played`: not the last round's win shown on load).
+ */
+export const rollsWin = ({ from, to, played }) => played && from === S.placeholder && to !== from && (centsOf(to) ?? 0) > 0;
+
+/** WIN's roll: the text it rolls to, its start (a frame's time, set on its first frame) and that frame's request. */
+const roll = { to: null, start: null, frame: 0 };
+/** What WIN shows (the view's text, as render last had it), and whether a round has played since it last changed. */
+const winShown = { text: null, played: false };
+const reducedMotion = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+function stopRoll() {
+  cancelAnimationFrame(roll.frame);
+  roll.to = null;
+  const box = $('#win');
+  box.classList.remove('rolling');
+  box.querySelector('b').style.minWidth = '';
+}
+/** WIN shows `text`: a played round's win above 0 rolls up to it (ROLL_MS, the box glowing gold), unless motion is reduced. */
+function showWin(text, played) {
+  const box = $('#win');
+  const from = winShown.text;
+  winShown.text = text;
+  stopRoll();
+  box.classList.toggle('won', played && (centsOf(text) ?? 0) > 0);
+  const b = box.querySelector('b');
+  if (!rollsWin({ from, to: text, played }) || reducedMotion()) {
+    b.textContent = text;
+    return;
+  }
+  roll.to = text;
+  roll.start = null;
+  box.classList.add('rolling');
+  // As wide as the win from the start, so the bar doesn't shift as the number grows.
+  b.textContent = text;
+  b.style.minWidth = `${b.offsetWidth}px`;
+  b.textContent = rollWin(text, 0);
+  const step = (now) => {
+    if (roll.to !== text) return;
+    roll.start ??= now;
+    const ms = now - roll.start;
+    b.textContent = rollWin(text, ms);
+    if (ms >= ROLL_MS) return stopRoll();
+    roll.frame = requestAnimationFrame(step);
+  };
+  roll.frame = requestAnimationFrame(step);
+}
+
+/**
  * Draws the controls from a view: { balance (cents or null), local, bet, win (text), canSpin, betDown, betUp (each
- * enabled), auto (left, or null while Auto is off), canAuto, playing (Skip shown), speedText, showTopUp, topUpBusy,
+ * enabled), auto (left, or null while Auto is off), canAuto, playing (Spin reads STOP), speedText, showTopUp, topUpBusy,
  * muted, home (show ⌂), homeHref, buy: { shown, enabled, from (the cheapest tier's cost, cents) } (Buy Feature, beside Spin),
  * battle: { phase, mode, leftMs } (src/battle.js view: the dialog while 'choosing'; Spin is Strike through a Manual fight, with its seconds while 'strike') }.
+ * WIN rolls up to a round's win as it is shown (showWin).
  */
 export function render(v) {
   const bal = $('#balance');
   bal.querySelector('b').textContent = v.balance == null ? S.placeholder : coins(v.balance);
   bal.title = v.local ? S.demoCoins : S.coins;
   $('#bet b').textContent = coins(v.bet);
-  $('#win b').textContent = v.win;
+  if (v.playing) winShown.played = true;
+  if (v.win !== winShown.text) {
+    showWin(v.win, winShown.played);
+    winShown.played = !!v.playing;
+  }
   $('#bet-down').disabled = !v.betDown;
   $('#bet-up').disabled = !v.betUp;
   const spin = $('#spin-btn');
-  // Spin is Strike for the whole Manual fight: enabled with its seconds while a Strike is pending, else disabled and bare
-  const strike = v.battle?.mode === 'manual';
-  const pending = v.battle?.phase === 'strike';
-  spin.disabled = !v.canSpin;
-  spin.classList.toggle('strike', strike);
-  spin.querySelector('.act-name').textContent = strike ? S.strike : S.spin;
-  spin.querySelector('.act-price').textContent = strike ? (pending ? S.strikeLeft(seconds(v.battle.leftMs)) : '') : S.spinCost(coins(v.bet));
+  const face = spinFace(v);
+  spin.disabled = face.disabled;
+  spin.dataset.press = face.press;
+  spin.classList.toggle('strike', face.state === 'strike');
+  spin.classList.toggle('stop', face.state === 'stop');
+  spin.querySelector('.act-name').textContent = face.name;
+  spin.querySelector('.act-price').textContent = face.price;
+  if (face.state === 'stop') label(spin, S.stop);
+  else { spin.removeAttribute('title'); spin.removeAttribute('aria-label'); }
   const dialog = $('#battle-dialog');
   dialog.hidden = v.battle?.phase !== 'choosing';
   if (!dialog.hidden) {
@@ -142,11 +242,6 @@ export function render(v) {
   auto.disabled = v.auto ? false : !v.canAuto;
   auto.classList.toggle('on', !!v.auto);
   if (v.auto || !v.canAuto) closeAutoMenu();
-  // Skip floats over the scene (placeSkip), shown only while a round plays.
-  const skip = $('#skip-btn');
-  skip.disabled = !v.playing;
-  skip.classList.toggle('off', !v.playing);
-  skip.setAttribute('aria-hidden', String(!v.playing));
   $('#speed-btn').textContent = v.speedText;
   // In place of Auto: never while a round plays, so the buttons don't move under the player's finger.
   $('#topup-btn').hidden = !v.showTopUp;
@@ -170,37 +265,17 @@ export function render(v) {
 /** Whole seconds left, rounded up (a countdown shows 15 … 1). */
 const seconds = (ms) => Math.max(0, Math.ceil(ms / 1000));
 
-/** A box in CSS px over the scene: { x, y, w, h }. */
-const overlaps = (a, b) => !!a && !!b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-/** Skip's box over the scene (CSS px), where placeSkip put it (laid out even while it is hidden). */
-const skipBox = () => {
-  const el = $('#skip-btn');
-  return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
-};
-
-/** Anchor Skip inside the frame, moving it left of the giant on short screens. */
-export function placeSkip(layout) {
-  if (!layout?.lane) return;
-  const el = $('#skip-btn');
-  const { lane, lord } = layout;
-  const w = el.offsetWidth, h = el.offsetHeight;
-  let x = lane.x + lane.w - w - 5;
-  const y = lane.bottom - h - 5;
-  if (overlaps({ x, y, w, h }, lord)) x = Math.max(lane.x + 5, lord.x - w - 5);
-  el.style.left = Math.round(x) + 'px';
-  el.style.top = Math.round(y) + 'px';
-}
-
-/** Fit the warning above Skip, or beside it in short landscape windows. */
+/**
+ * Fits the warning over the lane: above the window's bottom edge (in short landscape windows, the scene's), under the
+ * reels in portrait when the full warning fits there.
+ */
 export function placeBattle(layout) {
   const el = $('#battle-dialog');
   if (!layout || el.hidden) return;
   const { width, height, lane, landscape, reels } = layout;
-  const skip = skipBox();
-  const beside = landscape && height < 440 && skip.x - lane.x > 240;
-  const bottom = (beside ? height : skip.y) - 6;
+  const bottom = (landscape && height < 440 ? height : lane.bottom ?? height) - 6;
   const cx = landscape ? lane.x + lane.w / 2 : width / 2;
-  const room = beside ? 2 * (skip.x - cx) : landscape ? lane.w : width;
+  const room = landscape ? lane.w : width;
   const top = !landscape && bottom - reels.y - reels.h >= 244 ? reels.y + reels.h + 4 : 6;
   let w = Math.min(500, room - 12);
   el.style.width = Math.floor(w) + 'px';
@@ -258,7 +333,7 @@ export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) =
 
 /**
  * Puts the line over free sky or ground, from the scene's layout (CSS px): landscape, on the ground under the lane inside
- * the battle window (clear of Skip); portrait, between the cabinet and the battle window (above the cabinet when only
+ * the battle window; portrait, between the cabinet and the battle window (above the cabinet when only
  * that gap fits it; else inside the window in the end banner's place, under its stats bar), so it never covers a
  * symbol or the stats.
  */
@@ -269,10 +344,7 @@ export function placeLine(layout) {
   const win = layout.window ?? { y: lane.top };
   const bar = layout.bar ?? { y: lane.top, h: 0 };
   // The width first: it decides how many rows the text wraps to, and so the height.
-  // In landscape the line shares the ground strip with Skip (the scene's bottom-right corner): it keeps clear of it.
-  const skip = skipBox();
-  const skipRoom = landscape ? 2 * (lane.x + lane.w - skip.x + 4) : 0;
-  el.style.maxWidth = `${Math.max(120, Math.round(landscape ? lane.w - 8 - skipRoom : width - 16))}px`;
+  el.style.maxWidth = `${Math.max(120, Math.round(landscape ? lane.w - 8 : width - 16))}px`;
   const h = el.offsetHeight || 30;
   let cx = width / 2;
   let cy;

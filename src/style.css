@@ -51,12 +51,6 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 
 .spin-btn.strike { background: linear-gradient(180deg, #ff8a5a, #c8321a); }
 
-/* Skip: inside the battlefield while a round plays (it keeps no slot in the bars) */
-.skip-btn { position: absolute; width: max-content; z-index: 3; height: 40px; min-width: 76px; padding: 0 14px; border-radius: 999px;
-  border: 2px solid var(--bone); background: rgba(12, 9, 20, .8); color: var(--bone); font-weight: 900; font-size: 14px;
-  letter-spacing: .06em; text-transform: uppercase; }
-.skip-btn.off { visibility: hidden; }
-
 .buy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .buy-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 8px;
   background: var(--chip); border-left: 3px solid var(--gold); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -235,7 +229,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
   vertical-align: -.23em;
   margin-right: .24em;
 }
-.icon-btn,.bet-step,#controls .ctl-acts > .act,#controls .auto-btn,.skip-btn,.buy-go,.more,#controls .auto-menu button {
+.icon-btn,.bet-step,#controls .ctl-acts > .act,#controls .auto-btn,.buy-go,.more,#controls .auto-menu button {
   border-radius: 3px;
   background: #513948;
   color: #fbe9ce;
@@ -246,7 +240,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .icon-btn:hover, .bet-step:hover, .act:hover, .auto-btn:hover, .buy-go:hover { filter: brightness(1.14); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outline-offset: 2px; }
-.speed-btn,.bet-step,.stat b,.act-name,.auto-btn,.skip-btn,.buy-go,.modal-head h3 {
+.speed-btn,.bet-step,.stat b,.act-name,.auto-btn,.buy-go,.modal-head h3 {
   font-family: var(--pixel);
   font-weight: 400;
 }
@@ -269,6 +263,45 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
   box-shadow: inset 0 3px #fff1ae,inset 3px 0 #ffdc77,inset -3px -4px #bb6226,0 2px #170d17;
 }
 #controls .ctl-acts > .spin-btn.strike { background:#ff9453; }
+/* The SPIN button (the owner's demo, spinBtn and btnCanvas): a round pixel button with a dark outline, in bands of its
+   palette (--c0 on top, --c1, --c2 at the bottom, --c3 the light on its upper rim). Idle it is gold with a glow that
+   breathes (1.6 s); pressed it sinks 4 px for 80 ms in its darker bands; while a round plays it is STOP, grey ("■" over
+   STOP). Strike keeps its own look. */
+#controls .ctl-acts > .spin-btn:not(.strike) {
+  --c0: #ffd04a; --c1: #ff9a2a; --c2: #d8601a; --c3: #fff3b0;
+  border: 2px solid #07040a;
+  border-radius: 999px;
+  background: linear-gradient(var(--c0) 0 45%, var(--c1) 45% 80%, var(--c2) 80%);
+  box-shadow: inset 0 3px var(--c3), inset 0 -3px rgb(7 4 10 / .25), 0 2px #170d17;
+  color: #07040a;
+  text-shadow: 0 1px var(--c3);
+}
+#controls .ctl-acts > .spin-btn:not(.strike):not(.stop):not(:disabled) {
+  box-shadow: inset 0 3px var(--c3), inset 0 -3px rgb(7 4 10 / .25), 0 0 0 1px rgb(255 208 74 / .7), 0 0 0 2px rgb(255 208 74 / .35);
+}
+#controls .ctl-acts > .spin-btn.stop {
+  --c0: #a89fb8; --c1: #6a5a80; --c2: #3a2e52; --c3: #d8d0e8;
+  color: #efe6d2;
+  text-shadow: 0 1px #07040a;
+}
+#controls .ctl-acts > .spin-btn.stop .act-name { font-size: 18px; line-height: 1; }
+#controls .ctl-acts > .spin-btn.stop .act-price { color: #efe6d2; font-size: 12px; font-weight: 900; letter-spacing: .08em; }
+#controls .ctl-acts > .spin-btn.pressed:not(.strike) {
+  background: linear-gradient(var(--c1) 0 50%, var(--c2) 50%);
+  animation: sink 80ms;
+}
+@keyframes sink { from, to { transform: translateY(4px); } }
+@keyframes breathe { 0%, 100% { filter: drop-shadow(0 0 2px rgb(255 208 74 / .4)); } 50% { filter: drop-shadow(0 0 12px rgb(255 208 74)); } }
+@media (prefers-reduced-motion: no-preference) {
+  #controls .ctl-acts > .spin-btn:not(.strike):not(.stop):not(.pressed):not(:disabled) { animation: breathe 1.6s infinite; }
+}
+/* Landscape phones (44 px bars): SPIN a size smaller, so its cost stays inside the round's outline. */
+@media (orientation: landscape) and (max-height: 560px) {
+  #controls .ctl-acts > .spin-btn:not(.strike):not(.stop) .act-name { font-size: 25px; }
+}
+/* WIN glows gold once a round's win shows, as it rolls up to it (ui.js showWin: .rolling) and after. */
+#win.won { border-color: #ffd04a; box-shadow: inset 2px 2px #130f19, 0 0 12px rgb(255 208 74 / .7); }
+#win.won b { color: #ffd04a; text-align: center; }
 #controls .ctl-acts > .buy-btn {
   background: linear-gradient(#794788 0 48%,#693977 48%);
   box-shadow: inset 0 3px #ba80c4,inset 3px 0 #9961a8,inset -3px -4px #442451,0 2px #170d17;

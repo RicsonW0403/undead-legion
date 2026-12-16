@@ -3,11 +3,11 @@
 // - reload during playback: the unseen round replays, no new spin, the balance right throughout (Review Focus 2);
 // - reload after the end: no replay, the idle board with the last result line;
 // - Auto 10 with a Feature Spin forced on spin 2: it stops after spin 2 with "Stopped: Feature Spin" (Review Focus 3);
-// - Spin disabled during playback (button and keys);
+// - while a round plays the Spin button is STOP (its press skips; never a spin) and the keys start nothing;
 // - also: Auto waits while the tab is hidden; a failed spin shows an error line, re-enables Spin and stops Auto,
 //   with no unhandled rejection; a refunded spin plays nothing and nets zero; History replays watch-only, and an
 //   older row says "Replay not kept"; the keys; the Paytable; the top-up (and its failure); a failed load;
-// - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running "Stop · 100", Skip over the scene), and
+// - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running "Stop · 100", Spin as STOP), and
 //   with a long line and a stop note; screenshots saved as shots/game-*.png. (game-line-*.png show the refund line and
 //   the error note on purpose: the check writes the longest line there is into #line. Every round that enters Feature
 //   Spin is checked for the real thing first: not refunded, and no error line.)
@@ -18,15 +18,18 @@
 //   that clicks Auto Battle whenever the dialog shows and records where it asked (window.__battleAsked), so no round
 //   that reaches the Lord unskipped waits on the dialog; the played V7.2 rounds check it asked on each boss beat.
 // - Auto / Manual Battle (the boss round at 4×): the dialog before the Lord rises, Manual Battle's Strike (Space, Enter,
-//   a tap), Skip while held, Auto Battle, an Auto run (no dialog), a reload mid-fight (asked again), the tab hidden
+//   a tap), Skip (the S key) while held, Auto Battle, an Auto run (no dialog), a reload mid-fight (asked again), the tab hidden
 //   during the choice, the 10 s default (the battle clock moved ahead: __legion.advanceBattle); the dialog placed over
 //   the lane at three sizes. Shots: shots/game-battle-dialog-390x844.png, shots/game-strike-844x390.png.
 // - the cabinet's lever at three sizes: a tap on it is a paid spin (start − bet, then + payout), nothing mid-round,
 //   between Auto rounds or while a Strike is pending; the reels beat swings it (not under reduced motion). Shots:
-//   shots/game-cabinet-{320x568,390x844,844x390}.png, shots/game-cabinet-boss-320x568.png mid-Boss fight (Skip beside
-//   the cabinet, clear of the Lord), and shots/game-{hp,total}-labels-390x844.png (the HP labels, and with the Total banner).
-// - the layout checks also keep the line off the stats bar and the reels, Skip off the symbols, the lever and the
-//   Lord's place, the lever's target 44×44 and out of the battle window, and the full warning clear of Skip.
+//   shots/game-cabinet-{320x568,390x844,844x390}.png, shots/game-cabinet-boss-320x568.png mid-Boss fight, and
+//   shots/game-{hp,total}-labels-390x844.png (the HP labels, and with the Total banner).
+// - the layout checks also keep the line off the stats bar and the reels, and the lever's target 44×44 and out of the
+//   battle window.
+// - the SPIN button (FX Part 2): idle SPIN gold and breathing; while a round plays "■" over "STOP", grey and enabled, its
+//   press skipping the round; in a Manual fight Strike, never STOP; the WIN box rolling up to the win over 700 ms (class
+//   rolling); reduced motion: no breathing, the win at once. Shots: shots/spin-btn-{idle,stop}-{390x844,844x390}.png.
 // - the hit feel (FX Part 1), at 390×844 and 844×390: forced rounds (tools/force-round.mjs counter, crit, chest,
 //   stage, feature, woundedHeal) held on one beat with ?beat=, then drawn at a ms into it with
 //   __legion.show(n, ms / beatMs(annotate(events)[n])) and checked on that frame's canvas texts: a hit's −n, the crit's
@@ -39,7 +42,7 @@
 //   banner), the same frame drawn twice identical, an empty spin's end with no dim left. Shots: shots/spin-*-<size>.png.
 // - the summon (FX Part 2, R6) at 390×844, 320×568 and 844×390, drawn with __legion.draw: a Heavy Armour level 2 summon's
 //   winning cells framed in gold and its "HEAVY ARMOUR LV2 SUMMONED!" in a gold box inside the window, off the symbols,
-//   the lever, Skip and Spin; mid-flight the light both inside and outside the window's rectangle in one frame (pixels
+//   the lever and the Spin button; mid-flight the light both inside and outside the window's rectangle in one frame (pixels
 //   near white or its blue, changed from the frame before the merge); the same frame twice identical; a stored no-line
 //   board (four Infantry) framed, then four orbs; a level 3 landing's letterbox (dark rows at the inside's top and
 //   bottom) and its "LV3 KNIGHT · ALL NINE!" banner. Shots: shots/summon-*-<size>.png.
@@ -122,7 +125,8 @@ async function open(params = '', size = PORTRAIT, { autoBattle = true, scale = 1
 const ready = (page) => page.waitForFunction(() => window.__legion && window.__legion.balanceShown != null && !window.__legion.busy);
 const text = (page, sel) => page.$eval(sel, (el) => el.textContent.trim());
 const balanceText = (page) => text(page, '#balance b');
-const winText = (page) => text(page, '#win b');
+/** WIN, once it has rolled up to the round's win (ui.js showWin). */
+const winText = async (page) => { await page.waitForSelector('#win:not(.rolling)', { state: 'attached' }); return text(page, '#win b'); };
 const save = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)) ?? { spins: [] }, SAVE_KEY);
 const hook = (page) => page.evaluate(() => {
   const L = window.__legion;
@@ -130,6 +134,31 @@ const hook = (page) => page.evaluate(() => {
     line: L.line, busy: L.busy, sounds: L.sounds.slice(), balanceShown: L.balanceShown };
 });
 const disabled = (page, sel) => page.$eval(sel, (el) => el.disabled);
+/** The Spin button: its words, state and look (the breathing animation, its palette's top colour). */
+const spinLook = (page) => page.$eval('#spin-btn', (b) => {
+  const cs = getComputedStyle(b);
+  return { name: b.querySelector('.act-name').textContent, price: b.querySelector('.act-price').textContent, disabled: b.disabled,
+    stop: b.classList.contains('stop'), label: b.getAttribute('aria-label'), animation: cs.animationName, top: cs.getPropertyValue('--c0').trim() };
+});
+/**
+ * Every frame of #win from now until `ms` after the round stopped playing: { t (ms, page clock), text, rolling }, and
+ * `end`, the first frame on which the round no longer played.
+ */
+const winFrames = (page, ms = 1300) => page.evaluate((ms) => new Promise((resolve) => {
+  const out = [];
+  let end = null;
+  const step = (now) => {
+    const w = document.getElementById('win');
+    out.push({ t: now, text: w.querySelector('b').textContent, rolling: w.classList.contains('rolling') });
+    if (!window.__legion.playing && end == null) end = now;
+    if (end != null && now - end > ms) return resolve({ end, out });
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}), ms);
+const amount = (text) => Number(text.replaceAll(',', ''));
+/** Presses the Spin button while it reads STOP (a round playing): the round skips to its end. */
+const pressStop = (page) => page.click('#spin-btn.stop');
 /** The "round couldn't be played" banner and the other error lines: none may show after a round that played. */
 const ERROR_LINES = [S.refunded, S.spinFailed, S.seenFailed, S.loadFailed, S.stopped.error];
 const errorBanner = (h) => (h.spin?.refunded ? 'refunded' : ERROR_LINES.find((x) => h.line.includes(x)) ?? null);
@@ -180,19 +209,20 @@ async function group(name, params, fn, size, { autoBattle = true, scale = 1 } = 
   await o.ctx.close();
 }
 
-// ---------- 1. A forced win: the payout held back until the end (Review Focus 1); Spin disabled during playback ----------
+// ---------- 1. A forced win: the payout held back until the end (Review Focus 1); Spin is STOP during playback ----------
 await group('forced win', `force=${WIN}&speed=2`, async ({ page }) => {
   check('starts at 1,000,000 demo coins, WIN placeholder', await balanceText(page) === coins(START) && await winText(page) === S.placeholder,
     `${await balanceText(page)} / ${await winText(page)}`);
   await page.click('#spin-btn');
   await page.waitForFunction(() => window.__legion.playing);
-  // Every frame while it plays: the balance, WIN and the Spin button; Space and Enter pressed mid-round too.
+  // Every frame while it plays: the balance, WIN and the Spin button; Space and Enter pressed mid-round too (the round's
+  // start took the focus off the button, so they reach the page: they neither spin nor skip).
   const samplesP = page.evaluate(() => new Promise((resolve) => {
     const out = [];
     const step = () => {
       if (window.__legion.playing) {
         out.push({ bal: document.querySelector('#balance b').textContent, win: document.querySelector('#win b').textContent,
-          spin: document.getElementById('spin-btn').disabled, skip: !document.getElementById('skip-btn').classList.contains('off') });
+          stop: document.getElementById('spin-btn').classList.contains('stop') && !document.getElementById('spin-btn').disabled });
         requestAnimationFrame(step);
       } else resolve(out);
     };
@@ -209,7 +239,7 @@ await group('forced win', `force=${WIN}&speed=2`, async ({ page }) => {
   check(`while playing (${samples.length} frames) the balance shows start − bet and WIN the placeholder`,
     samples.length > 20 && samples.every((x) => x.bal === coins(START - BET) && x.win === S.placeholder),
     JSON.stringify(samples.find((x) => x.bal !== coins(START - BET) || x.win !== S.placeholder)));
-  check('Spin is disabled and Skip shown on every frame of the playback', samples.every((x) => x.spin && x.skip));
+  check('Spin is STOP (enabled, to skip) on every frame of the playback', samples.every((x) => x.stop));
   check('after the end: balance start − bet + win, WIN the payout', await balanceText(page) === coins(START - BET + payout) && await winText(page) === coins(payout),
     `${await balanceText(page)} / ${await winText(page)}, payout ${payout}`);
   // A payout under the bet is "Won back" (no jingle): the result line is judged against the cost.
@@ -217,7 +247,7 @@ await group('forced win', `force=${WIN}&speed=2`, async ({ page }) => {
   check('the result line and the jingle', h.line === (wins ? S.won(coins(payout)) : S.wonBack(coins(payout))) && h.sounds.includes('jingle') === wins && h.sounds.includes('hit'), `${h.line} ${h.sounds}`);
   const sv = await save(page);
   check('Space and Enter during playback started no spin; seen after the end', sv.spins.length === 1 && sv.spins[0].seenAt != null, `${sv.spins.length} spins`);
-  check('Spin enabled again, Skip hidden', !(await disabled(page, '#spin-btn')) && await page.$eval('#skip-btn', (el) => el.classList.contains('off')));
+  check('Spin enabled again, no longer STOP', !(await disabled(page, '#spin-btn')) && !(await spinLook(page)).stop && (await spinLook(page)).name === S.spin);
   await page.screenshot({ path: 'shots/game-win-390x844.png' });
 });
 
@@ -238,10 +268,10 @@ await group('reload', `force=${WIN}&speed=1`, async ({ page }) => {
   check('no new spin and no new charge; not seen during the replay', mid.spins.length === 1 && mid.nextId === 2 && mid.balance === before.balance && mid.spins[0].seenAt == null,
     JSON.stringify({ n: mid.spins.length, bal: mid.balance }));
   await page.screenshot({ path: 'shots/game-replay-844x390.png' });
-  await page.click('#skip-btn');
+  await pressStop(page);
   await settled(page);
   const payout = first.spin.payout;
-  check('after Skip: start − bet + win, and seen', await balanceText(page) === coins(START - BET + payout) && (await save(page)).spins[0].seenAt != null,
+  check('after STOP: start − bet + win, and seen', await balanceText(page) === coins(START - BET + payout) && (await save(page)).spins[0].seenAt != null,
     await balanceText(page));
 
   // Reload after the end: no replay.
@@ -264,7 +294,7 @@ await group('Feature Spin test triggers', 'speed=4', async ({ page }) => {
   await page.screenshot({ path: 'shots/game-feature-test-menu-390x844.png' });
   await page.click('#auto-menu button[data-test="3"]');
   await page.waitForFunction(() => window.__legion.playing);
-  await page.click('#skip-btn');
+  await pressStop(page);
   await settled(page, 1);
   let h = await hook(page);
   check('Tier 3: the round opens on Feature Spin tier 3', h.spin.opening?.kind === 'feature' && h.spin.opening.tier === 3
@@ -274,7 +304,7 @@ await group('Feature Spin test triggers', 'speed=4', async ({ page }) => {
   await page.click('#auto-btn');
   await page.click('#auto-menu button[data-test="chest"]');
   await page.waitForFunction(() => window.__legion.playing);
-  await page.click('#skip-btn');
+  await pressStop(page);
   await settled(page, 2);
   h = await hook(page);
   const ev = h.spin.events.map((e) => e.e);
@@ -289,13 +319,13 @@ await group('auto stops on Feature Spin', `force=${BLANK},${FEATURE}&speed=4`, a
   await page.click('#auto-btn');
   await page.click('#auto-menu button[data-n="10"]');
   await page.waitForFunction(() => window.__legion.playing);
-  check('Auto shows Stop · 10 and Spin is disabled', await text(page, '#auto-btn') === S.autoStop(10) && await disabled(page, '#spin-btn'),
+  check('Auto shows Stop · 10 and Spin is STOP', await text(page, '#auto-btn') === S.autoStop(10) && (await spinLook(page)).stop,
     await text(page, '#auto-btn'));
   // Spin 2 is the Feature Spin; skip into its end once it is under way.
   await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing);
   check('spin 2 started by itself, Stop · 9', await text(page, '#auto-btn') === S.autoStop(9), await text(page, '#auto-btn'));
   await page.waitForFunction(() => window.__legion.index > 3);
-  await page.click('#skip-btn');
+  await pressStop(page);
   await settled(page, 2);
   await page.waitForTimeout(800);
   const h = await hook(page);
@@ -356,7 +386,7 @@ await group('a failed spin', `speed=4`, async ({ page }) => {
   });
   await page.click('#spin-btn');
   await page.waitForFunction(() => window.__legion.playing);
-  await page.click('#skip-btn');
+  await pressStop(page);
   await settled(page, 1);
   h = await hook(page);
   check('a failed seen shows its error line; Spin enabled', h.line === S.seenFailed && !(await disabled(page, '#spin-btn')), h.line);
@@ -392,7 +422,7 @@ await group('history', `force=${WIN}&speed=4`, async ({ page }) => {
   check('History mid-round hides the round\'s result', midRow.includes(S.inPlay) && !midRow.includes('×'), midRow);
   await page.keyboard.press('Escape');
   check('Esc closes the panel and does not skip', await page.$eval('#modal', (m) => m.hidden) && (await hook(page)).playing);
-  await page.click('#skip-btn');
+  await pressStop(page);
   await settled(page, 1);
   // An old spin whose events are no longer kept, added to the save.
   await page.evaluate((k) => {
@@ -419,8 +449,8 @@ await group('history', `force=${WIN}&speed=4`, async ({ page }) => {
   await page.waitForFunction(() => window.__legion.playing);
   let h = await hook(page);
   check('a recent row replays watch-only', h.spin.id === sp.id && h.line === S.watching && await page.$eval('#modal', (m) => m.hidden), h.line);
-  check('watching: balance and WIN unchanged, Spin disabled', await balanceText(page) === bal && await winText(page) === win && await disabled(page, '#spin-btn'));
-  await page.click('#skip-btn');
+  check('watching: balance and WIN unchanged, Spin is STOP', await balanceText(page) === bal && await winText(page) === win && (await spinLook(page)).stop);
+  await pressStop(page);
   await page.waitForFunction(() => !window.__legion.playing);
   await page.waitForTimeout(300);
   h = await hook(page);
@@ -483,14 +513,14 @@ const layoutProblems = (page) => page.evaluate(() => {
   if (doc.scrollWidth > vw || doc.scrollHeight > vh || document.body.scrollHeight > vh) bad.push(`document scrolls ${doc.scrollWidth}x${doc.scrollHeight}`);
   const shown = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]');
   const name = (el) => el.id || el.className || el.tagName;
-  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span, #skip-btn')].filter(shown);
+  const els = [...document.querySelectorAll('#topbar *, #controls *, #line, #line span')].filter(shown);
   for (const el of els) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
     if (r.left < -0.5 || r.top < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5) bad.push(`${name(el)} outside the viewport`);
     if (el.children.length === 0 && el.textContent.trim() && el.scrollWidth > el.clientWidth + 1) bad.push(`${name(el)} clipped (${el.scrollWidth} > ${el.clientWidth})`);
   }
-  const controls = [...document.querySelectorAll('#topbar button, #topbar a, #controls .stat, #controls button, #controls .auto-wrap, #logo, #skip-btn, #line')]
+  const controls = [...document.querySelectorAll('#topbar button, #topbar a, #controls .stat, #controls button, #controls .auto-wrap, #logo, #line')]
     .filter((el) => shown(el) && !el.closest('.auto-menu'));
   const boxes = controls.filter((el) => !el.closest('.stat.bet') || el.classList.contains('stat')).map((el) => [el, el.getBoundingClientRect()]);
   for (let i = 0; i < boxes.length; i++) {
@@ -514,14 +544,6 @@ const layoutProblems = (page) => page.evaluate(() => {
     if (hit(r, page(L.reels))) bad.push('the line covers the reels');
     if (hit(r, page(L.bar))) bad.push("the line covers the battle window's stats bar");
   }
-  // Skip (while a round plays): clear of the symbols, the lever and wherever the Undead Lord stands.
-  const skip = document.getElementById('skip-btn');
-  if (shown(skip)) {
-    const r = skip.getBoundingClientRect();
-    if (r.top < main.top - 0.5 || r.bottom > main.bottom + 0.5 || r.left < -0.5 || r.right > vw + 0.5) bad.push('Skip leaves the scene');
-    for (const k of ['symbols', 'lever', 'lord']) if (hit(r, page(L[k]))) bad.push(`Skip covers the ${k === 'lord' ? "Undead Lord's place" : k}`);
-    if (r.width < 44 - 0.5 || r.height < 40 - 0.5) bad.push(`Skip only ${r.width}x${r.height}`);
-  }
   // The lever: a 44×44 target, clear of the battle window.
   if (L.lever.w < 44 - 0.5 || L.lever.h < 44 - 0.5) bad.push(`the lever's target only ${L.lever.w}x${L.lever.h}`);
   if (hit(page(L.lever), page(L.window))) bad.push("the lever's target reaches into the battle window");
@@ -541,13 +563,13 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     await page.click('#auto-menu button[data-n="100"]');
     await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 2);
     bad = await layoutProblems(page);
-    check(`${tag}: no overflow while Auto plays (Stop · 100, Skip shown)`, bad.length === 0 && await text(page, '#auto-btn') === S.autoStop(100), bad.join('; '));
+    check(`${tag}: no overflow while Auto plays (Stop · 100, Spin as STOP)`, bad.length === 0 && await text(page, '#auto-btn') === S.autoStop(100) && (await spinLook(page)).stop, bad.join('; '));
     await page.screenshot({ path: `shots/game-auto-${tag}.png` });
     // A long line with a note: spin 2 is the Feature Spin, so Auto stops with a note under the result line.
-    await page.click('#skip-btn');
+    await pressStop(page);
     await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing);
     await page.waitForFunction(() => window.__legion.index >= 2);
-    await page.click('#skip-btn');
+    await pressStop(page);
     await settled(page, 2);
     await page.waitForFunction(() => window.__legion.auto === null);
     const fh = await hook(page);
@@ -568,6 +590,70 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     bad = await layoutProblems(page);
     check(`${tag}: no overflow with the longest line and a stop note`, bad.length === 0, bad.join('; '));
     await page.screenshot({ path: `shots/game-line-${tag}.png` });
+  }, size);
+}
+
+// ---------- The SPIN button turns into STOP while a round plays (Skip's job); the WIN box rolls (FX Part 2) ----------
+await group('the SPIN button and the WIN box', `force=${WIN},${WIN}&speed=1`, async ({ page }) => {
+  let b = await spinLook(page);
+  check('idle: SPIN with its cost, gold, breathing', b.name === S.spin && b.price === S.spinCost(coins(BET)) && !b.disabled && !b.stop
+    && b.top === '#ffd04a' && b.animation === 'breathe', JSON.stringify(b));
+  await page.screenshot({ path: 'shots/spin-btn-idle-390x844.png' });
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 1);
+  b = await spinLook(page);
+  check('while a round plays the spin button is STOP and skips: "■" over "STOP", grey, enabled, not breathing',
+    b.stop && b.name === S.stopMark && b.price === S.stop && b.label === S.stop && !b.disabled && b.top === '#a89fb8' && b.animation !== 'breathe', JSON.stringify(b));
+  await page.screenshot({ path: 'shots/spin-btn-stop-390x844.png' });
+  const framesP = winFrames(page);
+  await page.click('#spin-btn.stop');
+  const { end, out } = await framesP;
+  let h = await hook(page);
+  check('while a round plays the spin button is STOP and skips: its press ends the round at once, no new spin, the win paid',
+    !h.playing && h.done && (await save(page)).spins.length === 1 && await balanceText(page) === coins(START - BET + h.spin.payout), JSON.stringify({ playing: h.playing, done: h.done }));
+  b = await spinLook(page);
+  check('after the round: SPIN again', b.name === S.spin && !b.stop && b.label === null, JSON.stringify(b));
+  // The roll: from the first frame showing an amount, rolling from about 0 up to the win, for 700 ms, then the win.
+  const payout = h.spin.payout;
+  const shown = out.filter((f) => f.t >= end && f.text !== S.placeholder);
+  const rolled = shown.filter((f) => f.rolling);
+  const last = rolled.at(-1);
+  const after = shown.find((f) => last && f.t > last.t);
+  const ms = after ? after.t - shown[0].t : NaN;
+  const nums = rolled.map((f) => amount(f.text));
+  check('the WIN box rolls from 0 to the win over 700 ms (rolling class, rising, then the win)', payout > 0 && rolled.length > 20 && shown[0].rolling
+    && nums[0] <= payout / 100 / 4 && nums.every((n, i) => i === 0 || n >= nums[i - 1]) && nums.every((n) => n <= payout / 100)
+    && ms >= 690 && ms <= 820 && !after.rolling && after.text === coins(payout) && shown.slice(shown.indexOf(after)).every((f) => !f.rolling && f.text === coins(payout)),
+    JSON.stringify({ payout, ms, first: shown[0], last, after, n: rolled.length }));
+  await page.screenshot({ path: 'shots/spin-btn-idle-after-390x844.png' });
+  // Reduced motion: no breathing, and the win at once.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForTimeout(100);
+  b = await spinLook(page);
+  check('reduced motion: the idle SPIN does not breathe', b.name === S.spin && b.animation === 'none', JSON.stringify(b));
+  await page.click('#spin-btn');
+  await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 1);
+  const rmP = winFrames(page, 900);
+  await page.click('#spin-btn.stop');
+  const rm = await rmP;
+  h = await hook(page);
+  const rmShown = rm.out.filter((f) => f.t >= rm.end && f.text !== S.placeholder);
+  check('the WIN box shows the win at once under reduced motion (no roll)', h.spin.payout > 0 && rmShown.length > 10
+    && rmShown.every((f) => !f.rolling && f.text === coins(h.spin.payout)), JSON.stringify({ payout: h.spin.payout, first: rmShown[0] }));
+});
+for (const size of [LANDSCAPE]) {
+  await group('the SPIN button 844x390', `force=${WIN}&speed=1`, async ({ page }) => {
+    await page.screenshot({ path: 'shots/spin-btn-idle-844x390.png' });
+    await page.click('#spin-btn');
+    await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 1);
+    const b = await spinLook(page);
+    const bad = await layoutProblems(page);
+    check('844x390: STOP fits on the Spin button, nothing overflows', b.stop && bad.length === 0, `${JSON.stringify(b)} ${bad.join('; ')}`);
+    await page.screenshot({ path: 'shots/spin-btn-stop-844x390.png' });
+    await page.click('#spin-btn.stop');
+    await settled(page);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: 'shots/spin-btn-roll-844x390.png' });
   }, size);
 }
 
@@ -617,7 +703,7 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     await page.mouse.click(at.rest.x, at.rest.y);
     await page.waitForFunction(() => window.__legion.playing);
     check(`${tag}: the lever pulled again starts the next spin`, (await save(page)).spins.length === 2);
-    await page.click('#skip-btn');
+    await pressStop(page);
     await settled(page, 2);
   }, size);
 }
@@ -668,7 +754,7 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   check('Buy closes the dialog', !(await visible(page, '#modal')));
   await page.waitForFunction(() => window.__legion.playing);
   check('BUY stays in place but is disabled while the round plays', await visible(page, '#buy-btn') && await disabled(page, '#buy-btn'));
-  await page.click('#skip-btn');
+  await pressStop(page);
   await settled(page, 1);
   const h = await hook(page);
   const soldiers = h.spin.events.filter((e) => e.e === 'summon').length;
@@ -684,7 +770,7 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   await page.click('.history tr.tap');
   await page.waitForFunction(() => window.__legion.playing);
   check('BUY is disabled while a history round is watched', await visible(page, '#buy-btn') && await disabled(page, '#buy-btn'));
-  await page.click('#skip-btn');
+  await pressStop(page);
   await page.waitForFunction(() => !window.__legion.playing);
   await page.waitForTimeout(200);
   check('BUY is enabled again after watching', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));
@@ -749,7 +835,7 @@ await group('Buy Feature: a buy that got no answer', 'speed=4', async ({ page })
   await page.evaluate(() => { const b = window.__legion.backend; b.spin = b.realSpin; });
   await page.click('#spin-btn');
   await page.waitForFunction(() => window.__legion.playing);
-  await page.click('#skip-btn');
+  await pressStop(page);
   await settled(page, 1);
   const sp = (await save(page)).spins;
   check('Spin resends the buy: one tier-2 buy at its price, BUY enabled again', sp.length === 1 && sp[0].buy === 2 && sp[0].cost === BET * BUY.price[1] && !(await disabled(page, '#buy-btn')), JSON.stringify(sp.map((x) => [x.buy, x.cost])));
@@ -955,16 +1041,15 @@ const BOSS_AT = BOSS_ROUND.events.findIndex((e) => e.e === 'boss');
 const bossHitAt = (k) => BOSS_ROUND.events.flatMap((e, i) => (e.e === 'bossHit' ? [i] : []))[k];
 const battleOf = (page) => page.evaluate(() => ({ ...window.__legion.battle, held: window.__legion.held, index: window.__legion.index,
   playing: window.__legion.playing, seenCount: window.__legion.seenCount }));
-const spinBtn = (page) => page.$eval('#spin-btn', (b) => ({ name: b.querySelector('.act-name').textContent, price: b.querySelector('.act-price').textContent, disabled: b.disabled }));
-/** Problems with the dialog's place: inside the scene, clear of Skip, nothing clipped, its buttons 44px tall. */
+const spinBtn = (page) => page.$eval('#spin-btn', (b) => ({ name: b.querySelector('.act-name').textContent, price: b.querySelector('.act-price').textContent, disabled: b.disabled,
+  stop: b.classList.contains('stop') }));
+/** Problems with the dialog's place: inside the scene, nothing clipped, its buttons 44px tall. */
 const dialogProblems = (page) => page.evaluate(() => {
   const bad = [];
   const box = (sel) => document.querySelector(sel).getBoundingClientRect();
   const d = box('#battle-dialog');
   const main = box('#main');
-  const skip = box('#skip-btn');
   if (d.left < main.left - 0.5 || d.top < main.top - 0.5 || d.right > main.right + 0.5 || d.bottom > main.bottom + 0.5) bad.push('the dialog leaves the scene');
-  if (d.left < skip.right && skip.left < d.right && d.top < skip.bottom && skip.top < d.bottom) bad.push('the dialog covers Skip');
   for (const el of document.querySelectorAll('#battle-dialog button, #battle-dialog .battle-left, #battle-reward, #battle-mults span')) {
     // Its text against its box (a Range holds the text only: the reward's side lines, drawn outside it by ::before and
     // ::after, are no clipping).
@@ -977,7 +1062,7 @@ const dialogProblems = (page) => page.evaluate(() => {
   // over the lane: its centre between the lane's top and the ground; keep reels visible when the full warning fits below them
   const L = window.__legion.layout;
   const reels = { left: main.left + L.reels.x, top: main.top + L.reels.y, right: main.left + L.reels.x + L.reels.w, bottom: main.top + L.reels.y + L.reels.h };
-  if ((L.landscape || skip.top - reels.bottom >= 254) && d.left < reels.right - 0.5 && reels.left < d.right - 0.5 && d.top < reels.bottom - 0.5 && reels.top < d.bottom - 0.5) bad.push('the dialog covers the cabinet');
+  if ((L.landscape || main.top + L.lane.bottom - reels.bottom >= 254) && d.left < reels.right - 0.5 && reels.left < d.right - 0.5 && d.top < reels.bottom - 0.5 && reels.top < d.bottom - 0.5) bad.push('the dialog covers the cabinet');
   const cy = (d.top + d.bottom) / 2 - main.top;
   if (cy < L.lane.top - d.height / 2 || cy > L.lane.ground + d.height / 2) bad.push(`not over the lane (${Math.round(cy)} vs ${Math.round(L.lane.top)}..${Math.round(L.lane.ground)})`);
   return bad;
@@ -1012,9 +1097,9 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   check('1. the dialog reads "Auto Battle", "Manual Battle", the note and a 10 s countdown',
     JSON.stringify(words) === JSON.stringify([S.autoBattle, S.manualBattle, S.battleNote, S.battleCountdown(10)]), JSON.stringify(words));
   const placed = await dialogProblems(page);
-  check('1. the dialog sits over the lane, inside the scene, clear of Skip (390x844)', placed.length === 0, placed.join('; '));
-  check('1. while the choice is open Spin, Auto and Buy are off and Skip is shown', (await spinBtn(page)).disabled && await disabled(page, '#auto-btn')
-    && await disabled(page, '#buy-btn') && !(await disabled(page, '#skip-btn')));
+  check('1. the dialog sits over the lane, inside the scene (390x844)', placed.length === 0, placed.join('; '));
+  check('1. while the choice is open Auto and Buy are off and Spin is STOP (enabled, to skip)', (await spinBtn(page)).stop && !(await spinBtn(page)).disabled
+    && await disabled(page, '#auto-btn') && await disabled(page, '#buy-btn'));
   await page.screenshot({ path: 'shots/game-battle-dialog-390x844.png' });
   await page.waitForTimeout(800);
   b = await battleOf(page);
@@ -1029,7 +1114,7 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   let h = await hook(page);
   let sb = await spinBtn(page);
   check('2. Manual Battle: Spin reads "Strike ⚔" with its seconds and is enabled, Auto and Buy are disabled, the dialog closed',
-    sb.name === S.strike && sb.price === S.strikeLeft(8) && !sb.disabled && await disabled(page, '#auto-btn') && await disabled(page, '#buy-btn') && !(await dialogShown(page)),
+    sb.name === S.strike && sb.price === S.strikeLeft(8) && !sb.disabled && !sb.stop && await disabled(page, '#auto-btn') && await disabled(page, '#buy-btn') && !(await dialogShown(page)),
     JSON.stringify(sb));
   check('2. Manual Battle lets the Lord appear at once, then holds the round before the first bossHit (a Strike pending)',
     b.held && b.index === bossHitAt(0) && b.phase === 'strike' && b.mode === 'manual' && h.sounds.includes('boss') && !h.sounds.includes('bossHit')
@@ -1050,7 +1135,7 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
     const seen = (window.__between = []);
     const sample = () => {
       const btn = document.querySelector('#spin-btn');
-      if (!L.held) seen.push({ name: btn.querySelector('.act-name').textContent, disabled: btn.disabled, playing: L.playing });
+      if (!L.held) seen.push({ name: btn.querySelector('.act-name').textContent, disabled: btn.disabled, playing: L.playing, stop: btn.classList.contains('stop') });
       if (!L.held || seen.length === 0) requestAnimationFrame(sample);
     };
     requestAnimationFrame(sample);
@@ -1060,13 +1145,16 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   const between = await page.evaluate(() => window.__between);
   check('3. between two Strikes the button reads "Strike ⚔" and is disabled (never Spin)',
     between.length > 0 && between.every((x) => x.name === S.strike && x.disabled), JSON.stringify(between.slice(0, 4)));
+  check('in a Manual fight the button is Strike, not STOP (a Strike pending, and every frame between two Strikes)',
+    !sb.stop && between.length > 0 && between.every((x) => x.playing && !x.stop && x.name !== S.stopMark), JSON.stringify(between.slice(0, 4)));
   b = await battleOf(page);
   h = await hook(page);
   check('3. Space releases one Strike: one bossHit lands, then the round holds before the next', b.held && b.phase === 'strike'
     && h.sounds.filter((x) => x === 'bossHit').length === 1, JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
 
-  // 4. Skip while a Strike is pending: the round ends at once, everything closes, Spin is Spin again
-  await page.click('#skip-btn');
+  // 4. Skip (the S key: the button is Strike, never STOP, in a Manual fight) while a Strike is pending: the round ends
+  // at once, everything closes, Spin is Spin again
+  await page.keyboard.press('s');
   await settled(page, 1);
   // a Spin click or Space within 600 ms of the end of a round that used Manual Battle does nothing
   const lock = await page.evaluate(async () => {
@@ -1086,7 +1174,7 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   b = await battleOf(page);
   sb = await spinBtn(page);
   h = await hook(page);
-  check('4. Skip while held ends the round: the dialog closed, nothing pending, Spin reads Spin and is enabled',
+  check('4. Skip (S) while held ends the round: the dialog closed, nothing pending, Spin reads Spin and is enabled',
     !b.playing && !b.held && b.phase === 'none' && !(await dialogShown(page)) && sb.name === S.spin && sb.price === S.spinCost(coins(BET)) && !sb.disabled
     && !(await disabled(page, '#auto-btn')) && h.seenCount === 1, JSON.stringify({ b, sb }));
   check('4. the skipped round paid what it was decided to', await balanceText(page) === coins(START - BET + h.spin.payout)
@@ -1164,7 +1252,7 @@ for (const size of [{ width: 320, height: 568 }, LANDSCAPE]) {
     await page.click('#spin-btn');
     await askedAtBoss(page);
     const placed = await dialogProblems(page);
-    check(`${sz}: the dialog sits over the lane, inside the scene, clear of Skip`, placed.length === 0, placed.join('; '));
+    check(`${sz}: the dialog sits over the lane, inside the scene`, placed.length === 0, placed.join('; '));
     if (sz === '320x568') await page.screenshot({ path: `shots/game-battle-dialog-${sz}.png` });
     await page.click('#battle-manual');
     await page.waitForFunction((i) => window.__legion.held && window.__legion.index === i, bossHitAt(0));
@@ -1180,7 +1268,7 @@ for (const size of [{ width: 320, height: 568 }, LANDSCAPE]) {
     }
     const sb = await spinBtn(page);
     const layout = await layoutProblems(page);
-    check(`${sz}: Strike ⚔ fits on the Spin button, nothing overflows`, sb.name === S.strike && !sb.disabled && layout.length === 0, `${JSON.stringify(sb)} ${layout.join('; ')}`);
+    check(`${sz}: Strike ⚔ fits on the Spin button (not STOP), nothing overflows`, sb.name === S.strike && !sb.disabled && !sb.stop && layout.length === 0, `${JSON.stringify(sb)} ${layout.join('; ')}`);
     if (sz === '844x390') await page.screenshot({ path: `shots/game-strike-${sz}.png` });
     // a tap on the canvas (320x568) or Enter (844x390) strikes too: one bossHit, then held before the next
     if (sz === '320x568') await page.click('#scene', { position: { x: 40, y: 40 } });
@@ -1428,7 +1516,7 @@ for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
   const sz = `${size.width}x${size.height}`;
   await group(`summon ${sz}`, 'mode=local', async ({ page }) => {
     // The frames and the banner: just before the orbs leave, every winning cell is framed in gold and
-    // the banner "HEAVY ARMOUR LV2 SUMMONED!" stands in the window, off the symbols, the lever, Skip and Spin.
+    // the banner "HEAVY ARMOUR LV2 SUMMONED!" stands in the window, off the symbols, the lever and the Spin button (STOP).
     const l2 = SUMMON.l2;
     const m2 = summonMoments(l2.beat);
     const str = S.summoned(1, 2);
@@ -1441,13 +1529,13 @@ for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
     const controls = await page.evaluate(() => {
       const main = document.getElementById('main').getBoundingClientRect();
       const rel = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left - main.left, y: r.top - main.top, w: r.width, h: r.height }; };
-      return { skip: rel('#skip-btn'), spin: rel('#spin-btn') };
+      return { spin: rel('#spin-btn') };
     });
     const L = await page.evaluate(() => window.__legion.layout);
     const ban = framed.banner;
     const within = ban && ban.x >= L.window.x - 0.5 && ban.y >= L.window.y - 0.5 && ban.x + ban.w <= L.window.x + L.window.w + 0.5 && ban.y + ban.h <= L.window.y + L.window.h + 0.5;
-    const hits = ban ? [['symbols', L.symbols], ['lever', L.lever], ['Skip', controls.skip], ['Spin', controls.spin]].filter(([, b]) => boxesHit(ban, b)).map(([n]) => n) : [];
-    check(`summon ${sz}: "${str}" in a gold box inside the window, off the symbols, the lever, Skip and Spin`,
+    const hits = ban ? [['symbols', L.symbols], ['lever', L.lever], ['Spin', controls.spin]].filter(([, b]) => boxesHit(ban, b)).map(([n]) => n) : [];
+    check(`summon ${sz}: "${str}" in a gold box inside the window, off the symbols, the lever and the Spin button`,
       framed.texts.includes(str) && ban && ban.w > 20 && ban.h > 8 && within && hits.length === 0,
       JSON.stringify({ texts: framed.texts, banner: ban, window: L.window, hits }));
     // Mid-flight: the light (the orb and its trail) both inside and outside the window's rectangle, in one frame.

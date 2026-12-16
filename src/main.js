@@ -28,9 +28,10 @@
 // Nothing spends coins on load: a round starts only from Spin or Auto (or replays the unseen one).
 //
 // One spin: Spin (or Space/Enter, or a tap on the cabinet's lever) → backend.spin({ key, bet }) → the balance shows shownBalance(balance, spin, false)
-// (the bet taken off, the win held back) and WIN the placeholder while the events play → on the end (or Skip) the
-// real balance, WIN and the result line, the jingle on a win, then seen(id). A spin the backend has not marked seen
-// (a reload mid-round) is replayed on load with the banner "Replaying your last round" and marked seen after.
+// (the bet taken off, the win held back), WIN the placeholder and Spin "■ STOP" while the events play → on the end (or
+// Skip: STOP, or the keys S and Esc) the real balance, WIN rolling up to the win and the result line, the jingle on a
+// win, then seen(id). A spin the backend has not marked seen (a reload mid-round) is replayed on load with the banner
+// "Replaying your last round" and marked seen after.
 // History replays a recent round watch-only: no balance change, no seen, no money.
 //
 // Auto / Manual Battle (src/battle.js): the player holds before each `boss` beat while the dialog over the lane is
@@ -58,15 +59,15 @@ import * as sfx from './sfx.js';
 import { loadArt, withTimeout } from './sprites.js';
 import { beatCues, lagCues } from './cues.js';
 import { S } from './strings.js';
-import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, placeSkip, render, showLine, toggleAutoMenu } from './ui.js';
+import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
 
 /** After a round in which Manual Battle was used, Spin ignores clicks and Space/Enter this long (ms). */
 const SPIN_LOCK_MS = 600;
 const LINE_ROOM = 40; // CSS px kept free between the reels and the lane in portrait, for the line (two rows)
 const q = new URLSearchParams(location.search);
 const newKey = () => crypto.randomUUID().replaceAll('-', '');
-/** Places what floats over the scene, from its layout: Skip first (the line and the dialog keep clear of it). */
-const placeOver = (layout) => { placeSkip(layout); placeLine(layout); placeBattle(layout); };
+/** Places what floats over the scene, from its layout: the line and the Auto / Manual Battle dialog. */
+const placeOver = (layout) => { placeLine(layout); placeBattle(layout); };
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage full or blocked: not saved */ } },
@@ -394,7 +395,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       void game.spin();
     } : undefined,
     speed: () => game.setSpeed(SPEEDS[(SPEEDS.indexOf(st.speed) + 1) % SPEEDS.length]),
-    skip: () => game.skip(),
+    skip: () => game.skip(), // the Spin button pressed while it reads STOP (a round playing)
     topUp: () => void game.topUp(),
     paytable: () => { if (st.rules) openPaytable(st.rules); },
     history,
