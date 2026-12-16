@@ -34,8 +34,13 @@ await admin.goto(`${base}/admin.html`, { waitUntil: 'networkidle' });
 await admin.waitForSelector('#sections input');
 
 const text = (page, sel) => page.textContent(sel).then((t) => t.trim());
-const paytable = async () => {
+/** Opens the game's Paytable (from its drawer, where the drawer holds it). */
+const openPaytable = async () => {
+  if (!(await game.isVisible('#pay-btn'))) await game.click('#drawer-btn');
   await game.click('#pay-btn');
+};
+const paytable = async () => {
+  await openPaytable();
   await game.waitForSelector('#modal:not([hidden]) .rules-list');
   const t = await text(game, '#modal .rules-list');
   await game.keyboard.press('Escape');
@@ -100,7 +105,7 @@ await setField('Tier 1 Armored Giant HP', lordHp);
 await save();
 check('the Lord HP saved in the test rules', (await admin.evaluate(() => JSON.parse(localStorage.getItem('undead-legion-test-rules-v2')).boss.hp[0])) === Number(lordHp));
 await game.waitForTimeout(500);
-await game.click('#pay-btn');
+await openPaytable();
 await game.waitForSelector('#modal:not([hidden]) .rules-list');
 const modal = await text(game, '#modal');
 await game.keyboard.press('Escape');

@@ -62,8 +62,8 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   Landscape puts the cabinet left of the window, portrait above it. Tapping the lever is Spin, with the same cost and
   rules; its knob is ruby when a spin could start (stone when not), and every round's reels beat swings it (not under reduced motion).
   The lever's tap target is at least 44×44 px (in landscape, with wall between it and the window). On a small phone
-  (320×568) the crest stands one scale smaller to leave a band for the result line, Skip sits beside the cabinet
-  under the lever (the Armored Giant stands where its corner would be), and the Auto / Manual Battle dialog covers the
+  (320×568) the crest stands one scale smaller to leave a band for the result line, Skip sits in the battle window's
+  bottom corner, moved left of the Armored Giant where it would stand under it, and the Auto / Manual Battle dialog covers the
   battle window, not the reels. Banners sit in the window's sky above the fighters' labels.
 - **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
@@ -93,7 +93,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
     **Giant's Treasure** (×1 to ×5, drawn), and Feature Spin ends. If every soldier falls first it ends with only what was won.
   - **Revival.** A fallen soldier that has not come back before returns once (15%, `revival`) at the back of the
     queue with 50% of its summoned HP and 50% of its attack, and keeps its streak.
-  - **Auto Battle / Manual Battle.** Before the Giant appears the page asks (15 s, then Auto Battle); in Manual Battle
+  - **Auto Battle / Manual Battle.** Before the Giant appears the page asks (10 s, then Auto Battle); in Manual Battle
     each hit waits for **Strike**. The result is the same either way: it only sets the pace.
   - When Feature Spin ends the normal world resumes with a fresh monster if it came from a purple chest; a round that
     opened on Feature Spin ends there.
@@ -145,9 +145,9 @@ unit-tested. Pictures and roles:
   Lv4 to Lv8 by `config % 5` (`monster-<tier>-<lv>`), 1.00 to 1.32 fighter heights, facing left; their lines read
   "Zombie Lv6 · 1.01×". A monster wider than half the lane is scaled down to that width; a monster or giant is moved
   left so its right edge stays in the lane.
-- **The Armored Giant** of each boss tier (`boss-1` to `boss-3`; it was the Undead Lord) stands 2.6 fighter heights
-  where the stats bar, the lane's right half and its labels beside it allow, never under 2.0 (about 2.0 to 2.1 on
-  the phones tested), facing left.
+- **The Armored Giant** of each boss tier (`boss-1` to `boss-3`; it was the Undead Lord) stands up to 2.6 fighter heights,
+  at least 2.0 (or its width in the lane's right half, if more) unless the stats bar and the boss meter under it leave
+  less: the window's height wins (about 2.1 at 390×844, 1.9 at 320×568 and 844×390 at DPR 3), facing left.
 - **Chests** (`chest-heal`, `-gold`, `-feature`), 16 art px wide, and the three soldiers' **reel symbols**
   (`sym-*`), each filling its 16×16 reel cell. Both blank symbols (Skull and Tombstone, which pay and summon nothing)
   draw as one grey X; the Feature Spin symbol is the owner's crystal.

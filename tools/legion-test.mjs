@@ -38,7 +38,7 @@
 //   [0, 1, 2, 0, 1, 2, 3, 4, 5]: per monster tier T, its Lv4 (soldier type (T − 1) % 3 at level 1, config (T − 1)·5)
 //   and Lv8 (level 3, config (T − 1)·5 + 4) with their pictures and the monster's line; the three Armored Giants
 //   (feature world, featureTier T, a Knight L3, the giant at half its HP) with S.undeadLord and its "hp / max", their
-//   heights printed in fighter heights (2.0–2.6); each chest's beat after its kill (dropped) at t = 0.15. Shots:
+//   heights printed in fighter heights (at most 2.6, under the stats bar); each chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
 //   shots/art-<name>-<size>.png (tier<T>-lv4, tier<T>-lv8, giant<T>, chest-heal, chest-gold, chest-feature).
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
@@ -899,7 +899,7 @@ const FX_SHOTS = [
 ];
 /** At 320×568: the type lines over both fighters' heads (the soldier's with its ATK, outside a Boss fight). */
 const FX_BARS_320 = { name: 'bars', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }),
-  texts: (ev, before) => [S.soldierLine(before.soldier.type, String(before.soldier.atk)), S.monsterLine(before.monster.tier, before.monster.config, before.monster.pay)] };
+  texts: (ev, before) => [S.soldierLine(before.soldier.type, [1, 2, 3].includes(before.soldier.level) ? before.soldier.level : 1, String(before.soldier.atk)), S.monsterLine(before.monster.tier, before.monster.config, before.monster.pay)] };
 
 /**
  * One shot of the hit feel: the forced round held on its beat with ?beat=, then drawn at `ms` with __legion.show(n, t),
@@ -953,7 +953,12 @@ const dialogProblems = (page) => page.evaluate(() => {
   if (d.left < main.left - 0.5 || d.top < main.top - 0.5 || d.right > main.right + 0.5 || d.bottom > main.bottom + 0.5) bad.push('the dialog leaves the scene');
   if (d.left < skip.right && skip.left < d.right && d.top < skip.bottom && skip.top < d.bottom) bad.push('the dialog covers Skip');
   for (const el of document.querySelectorAll('#battle-dialog button, #battle-dialog .battle-left, #battle-reward, #battle-mults span')) {
-    if (el.scrollWidth > el.clientWidth + 1) bad.push(`${el.className} clipped`);
+    // Its text against its box (a Range holds the text only: the reward's side lines, drawn outside it by ::before and
+    // ::after, are no clipping).
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const t = r.getBoundingClientRect(), e = el.getBoundingClientRect();
+    if (t.width && (t.left < e.left - 1 || t.right > e.right + 1)) bad.push(`${el.id || el.className} clipped`);
   }
   for (const b of document.querySelectorAll('#battle-dialog button')) if (b.getBoundingClientRect().height < 44) bad.push(`${b.id} under 44px`);
   // over the lane: its centre between the lane's top and the ground; keep reels visible when the full warning fits below them
@@ -1240,9 +1245,10 @@ const ART_SHOTS = [
       state: artState({ world: 'feature', featureTier: T, soldier: artSoldier(2, 3), boss: { hp, maxHp: max, counter: RULES.boss.counter[T - 1] } }),
       pictures: [ASSETS.soldiers[2][2], ASSETS.boss[T - 1]], texts: [S.undeadLord, S.lordHp(hp, max)] };
   }),
-  // After a kill: the kind's chest beat, the chest its kill dropped (dropped: true), at t = 0.15 of its opening.
+  // After a kill: the kind's chest beat, the chest its kill dropped (dropped: true), at t = 0.42: mid-way through the owner's
+  // opening sheet (frame 6 of 12, src/scene.js drawChest), its popups rising.
   ...[['heal', { e: 'heal', amount: 100, soldierHp: 180 }], ['gold', { e: 'gold', mult: 300, extra: 5_700, total: 15_800 }],
-    ['feature', { e: 'featureChest' }]].map(([kind, ev]) => ({ name: `chest-${kind}`, beat: { ...ev, dropped: true }, t: 0.15,
+    ['feature', { e: 'featureChest' }]].map(([kind, ev]) => ({ name: `chest-${kind}`, beat: { ...ev, dropped: true }, t: 0.42,
     state: artState({ soldier: artSoldier(0, 1, 80), kills: 1, streak: 1, total: 10_100 }), pictures: [ASSETS.chests[kind]], texts: [] })),
 ];
 /**
@@ -1267,7 +1273,8 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
       const drawImage = CanvasRenderingContext2D.prototype.drawImage;
       CanvasRenderingContext2D.prototype.drawImage = function (src, ...a) {
         const m = /\/art\/(motion\/)?([\w-]+)\.png/.exec(src?.src ?? '');
-        if (m && window.__pictures) window.__pictures.push({ name: m[2], sheet: !!m[1], dh: a.length === 8 ? a[7] : a[3], fh: a.length === 8 ? a[3] : null });
+        // top: the picture's own top in device px (drawSprite translates to it; a sheet's frame margin lies above it)
+        if (m && window.__pictures) window.__pictures.push({ name: m[2], sheet: !!m[1], dh: a.length === 8 ? a[7] : a[3], fh: a.length === 8 ? a[3] : null, top: this.getTransform().f });
         return drawImage.call(this, src, ...a);
       };
     });
@@ -1294,7 +1301,11 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
         const s = knight && Math.round(pictureH(knight) / (1.2 * FIGHTER));
         const f = knight && giant ? pictureH(giant) / (FIGHTER * s) : NaN;
         giantHeights.push({ size: sz, name: shot.giant, h: giant && pictureH(giant), f });
-        check(`${label}: the giant stands 2.0–2.6 fighter heights tall (${f.toFixed(3)})`, f >= 2 - 1e-9 && f <= 2.6 + 1e-9, `${f}`);
+        // At most 2.6 fighter heights; 2.0 where the window's height allows, else as tall as fits under the stats bar
+        // (src/scene.js giantBoxOf: the stats bar wins over the 2.0 floor).
+        const bar = await page.evaluate(() => { const b = window.__legion.layout.bar; return (b.y + b.h) * devicePixelRatio; });
+        check(`${label}: the giant stands at most 2.6 fighter heights tall (${f.toFixed(3)}), under the stats bar`,
+          f > 0 && f <= 2.6 + 1e-9 && giant.top >= bar - 0.5, `${f}; top ${giant?.top} vs the bar's bottom ${bar}`);
       }
       await page.screenshot({ path: `shots/art-${shot.name}-${sz}.png` });
     }
