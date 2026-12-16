@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { seededDraw } from '../server/legion-rules.ts'
-import { layoutReels, readReels, type ReelResult } from '../server/reels.ts'
+import { layoutReels, linesOf, readReels, type ReelResult } from '../server/reels.ts'
 
 const results: ReelResult[] = []
 for (const type of [0, 1, 2] as const) for (const level of [1, 2, 3] as const) results.push({ kind: 'soldier', type, level })
@@ -20,6 +20,7 @@ describe('reels', () => {
         const cells = layoutReels(r, seededDraw(s))
         expect(cells).toHaveLength(9)
         expect(readReels(cells)).toEqual(r)
+        if (r.kind === 'soldier') expect(linesOf(cells, r.type).length).toBeGreaterThan(0)
         const c = counts(cells)
         const main = r.kind === 'soldier' ? r.type : r.kind === 'feature' ? 3 : -1
         c.forEach((n, i) => { if (i !== main) expect(n).toBeLessThanOrEqual(2) })
@@ -46,6 +47,30 @@ describe('reels', () => {
     expect(() => readReels([3, 3, 3, 3, 3, 3, 0, 1, 2])).toThrow('invalid reels')
     expect(() => readReels([4, 4, 4, 0, 0, 1, 1, 2, 2])).toThrow('invalid reels')
     expect(() => readReels([0, 0, 0, 1, 1, 1, 2, 2, 6])).toThrow('invalid reels')
+  })
+
+  it('puts the line on each of the 8 lines over seeds 1-3000 for an L1 soldier', () => {
+    const seen = [0, 0, 0, 0, 0, 0, 0, 0]
+    for (let s = 1; s <= 3000; s++) for (const i of linesOf(layoutReels({ kind: 'soldier', type: 1, level: 1 }, seededDraw(s)), 1)) seen[i]++
+    seen.forEach((n) => expect(n).toBeGreaterThanOrEqual(200))
+  })
+
+  it('rejects a soldier board with no line', () => {
+    expect(() => readReels([0, 0, 1, 1, 0, 0, 2, 2, 4])).toThrow('invalid reels')
+    expect(readReels([0, 1, 0, 1, 0, 2, 0, 4, 5])).toEqual({ kind: 'soldier', type: 0, level: 1 })
+  })
+
+  it('a plain shuffle can break level 2: six copies around a full diagonal of others is invalid', () => {
+    expect(() => readReels([4, 0, 0, 0, 5, 0, 0, 0, 1])).toThrow()
+  })
+
+  it('crystals count without a line', () => {
+    expect(readReels([3, 0, 3, 1, 4, 3, 2, 5, 0])).toEqual({ kind: 'feature', tier: 1 })
+  })
+
+  it('linesOf', () => {
+    expect(linesOf([2, 2, 2, 2, 1, 0, 2, 0, 1], 2)).toEqual([0, 3])
+    expect(linesOf([0, 1, 2, 3, 4, 5, 0, 1, 2], 0)).toEqual([])
   })
 
   it('is deterministic per seed', () => {
