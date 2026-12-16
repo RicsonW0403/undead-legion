@@ -633,7 +633,7 @@ const treasureDraw = (rules: Rules, value: number) => bandOf(rules.boss.treasure
 /** BOSSY Feature Spin soldiers: an Infantry L1 drawn with HP x4 and attack x4 (HP 400, attack 200), Legion Strength 100. */
 const X4 = bandOf(BOSSY.featureSoldiers.multWeights[0], 1)
 const INFANTRY_X4 = { soldierType: [0], soldierLevel: [0], hpMult: [X4], atkMult: [X4] }
-/** Each BOSSY Conquest kill: the protected 195-HP Skeleton Soldier (the last legal config within attack 200), pay 167. */
+/** Each BOSSY Conquest kill: the protected 195-HP Slime Lv7 (the last legal config within attack 200), pay 167. */
 const CONQUEST_KILL = 16_700
 
 describe('V7.2: Conquest, the Boss fight, Revival and the War Horn', () => {

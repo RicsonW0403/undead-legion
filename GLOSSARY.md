@@ -73,8 +73,8 @@ _Avoid_: Death Knight (that is a monster), cavalry, rider
 ## Monsters
 
 **Monster**:
-An undead enemy of tier 1–5, with five numbered variants per tier that differ only in HP and pay. The same roster appears in both modes.
-_Avoid_: beast, demon, enemy, mob
+An undead enemy of tier 1–5, with five level variants (Lv4–Lv8) per tier that differ only in HP and pay. The same roster appears in both modes.
+_Avoid_: beast, enemy, mob
 
 **Slime** (史莱姆, tier 1), **Skeleton** (骷髅士兵, tier 2), **Zombie** (丧尸, tier 3), **Demon** (恶魔, tier 4), **Death Knight** (亡灵骑士, tier 5):
 The five monster families, in tier order, from the collection sheet. Each shows as Lv4–Lv8 by config (config % 5), e.g. "Zombie Lv6".

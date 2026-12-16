@@ -60,7 +60,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   top, the reels in three light column windows with a win marker under each, a lever on its right side) and the battle
   window (a stone frame with a purple edge, its top a stats bar: Stage, Streak, Feature Spin, the round's total).
   Landscape puts the cabinet left of the window, portrait above it. Tapping the lever is Spin, with the same cost and
-  rules; its knob is green when a spin could start, and every round's reels beat swings it (not under reduced motion).
+  rules; its knob is ruby when a spin could start (stone when not), and every round's reels beat swings it (not under reduced motion).
   The lever's tap target is at least 44×44 px (in landscape, with wall between it and the window). On a small phone
   (320×568) the crest stands one scale smaller to leave a band for the result line, Skip sits beside the cabinet
   under the lever (the Armored Giant stands where its corner would be), and the Auto / Manual Battle dialog covers the
@@ -125,8 +125,42 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   "Streak N" from the 2nd kill. A ×10 or ×12 boost pops up purple-gold with a stronger chime. Entering Feature Spin
   lasts longer at higher tiers (2.0, 2.6, 3.2 s at 1×), and each soldier rises from a burst of hellfire. A round that
   wins less than it cost has no celebration, jingle or win line (just "Won back X").
-- **Scenes.** The normal world is a forest and Feature Spin is hell, both with the same undead monsters. All art is original pixel
-  art drawn in code (`src/sprites.js`) behind an asset manifest (`src/assets.js`).
+- **Scenes.** The normal world is a forest and Feature Spin is hell, both with the same undead monsters. The fighters,
+  the Armored Giants, the chests and the soldiers' reel symbols are the owner's pictures (see Art below); the rest of
+  the art is pixel art drawn in code (`src/sprites.js`), all behind an asset manifest (`src/assets.js`).
+
+### Art
+
+The owner's art is imported, not drawn in code. `tools/import-art.mjs` reads the owner's drops in `.orca/drops/`
+(git-ignored: only the output is committed), cuts each picture from its backdrop, finds its pixel grid, scales it down
+to its own pixels and writes `src/art/<name>.png` and `src/art/manifest.json` (size, the drawn columns, top and feet
+rows, facing, grid). Every pixel's alpha is 0 or 255. The output is never edited by hand: rerun
+`source tools/env.sh && node tools/import-art.mjs` (`--only name,…` for some) and look at its contact sheet. The tool's
+table holds one entry per picture: its source, the facing it was drawn with, and the overrides where the general cut
+needs help (an inset or a crop, the pixel rows where no grid shows); its pure steps are `tools/art-pipeline.mjs`,
+unit-tested. Pictures and roles:
+
+- **Soldiers** by type and level (`soldier-<type>-<level>`), drawn 1.0 / 1.1 / 1.2 fighter heights at L1 / L2 / L3,
+  facing right. **Monsters** by tier and config: Slime, Skeleton, Zombie, Demon and Death Knight (tier 1 to 5), each at
+  Lv4 to Lv8 by `config % 5` (`monster-<tier>-<lv>`), 1.00 to 1.32 fighter heights, facing left; their lines read
+  "Zombie Lv6 · 1.01×". A monster wider than half the lane is scaled down to that width; a monster or giant is moved
+  left so its right edge stays in the lane.
+- **The Armored Giant** of each boss tier (`boss-1` to `boss-3`; it was the Undead Lord) stands 2.6 fighter heights
+  where the stats bar, the lane's right half and its labels beside it allow, never under 2.0 (about 2.0 to 2.1 on
+  the phones tested), facing left.
+- **Chests** (`chest-heal`, `-gold`, `-feature`), 16 art px wide, and the three soldiers' **reel symbols**
+  (`sym-*`), each filling its 16×16 reel cell. Both blank symbols (Skull and Tombstone, which pay and summon nothing)
+  draw as one grey X; the Feature Spin symbol is the owner's crystal.
+- **Facing.** A picture is mirrored only when its manifest `facing` is the wrong way for its role (soldiers right,
+  monsters and giants left); a `front` picture, a chest and a symbol never are.
+- **Sizes.** A picture is drawn `round(f × 24 × scale)` device px tall in fighter heights `f`, its width in proportion,
+  whole device px, smoothing off, at any scale (`drawSprite`'s `size`). Its hit, crit and heal flashes follow its alpha.
+- **Animation.** The owner's sprite sheets in `src/art/motion/` (6 idle and 6 attack frames for every soldier, monster
+  and giant, made by `tools/animate-art.mjs`; each chest's opening, by `tools/animate-chests.mjs`): the idle frames
+  loop on the clock (still under reduced motion), the attack frames follow the beat, and a landed chest plays its
+  opening as its beat goes on, then fades.
+- **Preload.** The page loads every picture before it starts (`loadArt`); one that fails, or has no answer after 8 s,
+  is logged and draws nothing, and the game goes on.
 
 ### Playback
 
@@ -293,7 +327,8 @@ building a `PUT`.
 | `src/main.js` | picks the mode, builds the page and wires the game |
 | `src/rounds.js`, `src/game.js` | the state behind the page (Spin, Auto, bet, speed, top-up, load) and its rules without the DOM |
 | `src/playback.js`, `src/player.js` | the event script as scene states and beats (timelines, `annotate`); plays them with speeds and Skip |
-| `src/scene.js`, `src/sprites.js`, `src/assets.js` | the canvas renderer, the pixel art, the art manifest |
+| `src/scene.js`, `src/sprites.js`, `src/assets.js` | the canvas renderer, the pixel art and the image sprites, the art manifest |
+| `src/art/` | the owner's pictures as imported (`<name>.png`, `manifest.json`), their sprite sheets (`motion/`) and the kingdom background |
 | `src/fx.js` | the effects' seeded maths: shake levels, time warps, particle bursts, sparks, bar trails, knock-back |
 | `src/cues.js` | each beat's sounds (which `src/sfx.js` sound, when, at what pitch), pure so it is tested |
 | `src/ui.js`, `src/paytable.js`, `src/history.js`, `src/strings.js`, `src/format.js`, `src/style.css` | controls, Paytable, History, every string, coin and multiplier formats, styles |
@@ -314,8 +349,9 @@ tools other than `e2e-test.mjs` need the dev server up (`npm run dev`).
 | `tools/env.sh` | sets the Chromium path and libraries for Playwright |
 | `node tools/simulate.mjs [rounds] [seed] [--caps=…] [--rules=file.json] [--payouts=file.u32]` | measured vs target return per cap, with standard errors |
 | `node tools/force-round.mjs [shape] [maxSeed]` | finds a seeded round of that shape and prints a `?force=` string and the beats worth a screenshot. Shapes: `long`, `takeover`, `chest`, `feature`, `boss`, `bossFail`, `revive`, `horn`, and for the hit feel `crit` (a normal-world crit), `counter` (a monster's counter), `stage` (a kill with a stage rise), `woundedHeal` (a heal on a wounded soldier whose pale-green gain covers at least 25% of the bar) |
-| `node tools/legion-test.mjs` | the local game in a browser: forced wins, reloads during and after playback, Auto stops, layout, the Boss fight, and the hit feel (frames held at a ms into a beat; `shots/fx-*.png`) |
+| `node tools/legion-test.mjs` | the local game in a browser: forced wins, reloads during and after playback, Auto stops, layout, the Boss fight, the hit feel (frames held at a ms into a beat; `shots/fx-*.png`), and the art at a phone's pixel ratio (DPR 3, at 390×844, 844×390 and 320×568: each monster tier at Lv4 and Lv8, the three giants with their heights, the three chests; `shots/art-*.png`) |
 | `node tools/perf-check.mjs` | a long round plays smoothly at 4×, and Skip in Feature Spin lands on the end banner |
 | `node tools/admin-test.mjs` | the stand-in admin page changes the open game's rules; bad tables are refused |
 | `node tools/e2e-test.mjs` | platform mode inside a stand-in hub (after `npm run build`): the wallet moves by −bet and +win |
+| `node tools/import-art.mjs [--only name,…] [--sheet path]` | imports the owner's art from `.orca/drops/` into `src/art/` (pictures and manifest) and writes a contact sheet; its pure steps are `tools/art-pipeline.mjs` |
 | `node tools/shot.mjs <url> <out.png> [WxH]` | a screenshot (no arguments: the scene set in `shots/`) |
