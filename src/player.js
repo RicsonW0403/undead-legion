@@ -89,14 +89,15 @@ export function createPlayer({
   return {
     /**
      * Starts `list` at its first beat. An empty list (a refunded spin) is done at once, with the initial state.
-     * `board`: the reels on screen before the round (nine symbols), which its state starts with, so its reels beat
-     * shows them until the columns start; the round's own reels replace them.
+     * `board`: the reels on screen before the round (nine symbols), which its state starts with when it opens on its
+     * reels beat, so that beat shows them until the columns start; the round's own reels replace them.
      */
     play(list, s = speed, board = null) {
       round++;
       events = Array.isArray(list) ? annotate(list) : []; // the beats with their look-ahead (src/playback.js)
       speed = okSpeed(s);
-      state = Array.isArray(board) && board.length === 9 ? { ...initialState(), reels: board.slice() } : initialState();
+      const seed = events[0]?.e === 'reels' && Array.isArray(board) && board.length === 9;
+      state = seed ? { ...initialState(), reels: board.slice() } : initialState();
       i = 0;
       held = false;
       if (events.length === 0) {

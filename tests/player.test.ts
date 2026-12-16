@@ -61,6 +61,13 @@ describe('createPlayer', () => {
     expect(r.renders[0].state).toEqual({ ...initialState(), reels: before })
     r.runOut(16)
     expect(r.done[0]).toEqual(stateAt(annotate(ev), ev.length - 1)) // the round's own reels replace it
+    // a script that does not open on its reels beat starts from the initial state: no stale board for the whole round
+    const noReels = ev.slice(1)
+    const q = rig()
+    q.player.play(noReels, 1, before)
+    expect(q.renders[0].state).toEqual(initialState())
+    q.runOut(16)
+    expect(q.done[0]).toEqual(stateAt(annotate(noReels), noReels.length - 1))
     // with no board (or not a list), the round starts from the initial state as before
     for (const bad of [undefined, null, 'x', [1, 2]]) {
       const q = rig()
