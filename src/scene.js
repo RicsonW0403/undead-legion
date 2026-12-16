@@ -37,8 +37,11 @@
 // Feature Spin and the round's total). Landscape: the cabinet on the left, the window on the right. Portrait: the
 // cabinet above the window. The wall, the cabinet's body and the frame are painted once per size and world into an
 // offscreen canvas; the reels, the lever, the stats and everything inside the window are drawn each frame, the
-// window's contents clipped to its inside (only they shake). The lever is pulled by each reels beat (leverFx) and
-// looks ready (a ruby knob) while setLever(true) says a spin could start.
+// window's contents clipped to its inside (only they shake in a battle beat; a spin shakes the cabinet alone, spinFx).
+// The lever is pulled by each reels beat (leverFx) and looks ready (a ruby knob) while setLever(true) says a spin could
+// start. A reels beat (TL.spin) spins the columns and stops them in turn with an overshoot; then a nudge, an empty
+// spin's dim, a crystal near miss (column 3 slow in a purple frame, NO FEATURE) or a crystal win's purple frames and tier
+// banner.
 // The lane has 5 stone platforms: the soldier stands on the leftmost with the queue behind it, the monster on the
 // rightmost, and the middle ones are walking room. Each fighter's labels are a health bar (a hit leaves a white "just
 // lost" trail that drains; a heal shows its gain in pale green, then the bar fills to it), the HP number and a type
@@ -46,7 +49,7 @@
 import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
-import { BIG_BOOST, TL, TRAIL, beatClock, beatMs } from './playback.js';
+import { BIG_BOOST, TL, TRAIL, beatClock, beatMs, readBoard } from './playback.js';
 import { SPRITES, drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
@@ -571,14 +574,28 @@ const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 const pick = (list, i) => (Number.isInteger(i) && i >= 0 && i < list.length ? list[i] : null);
 const isObj = v => v != null && typeof v === 'object';
 
-// The reel drums: light inside, like a physical machine's; a spinning strip is blurred by the drum's colour; the
-// drum darkens towards its top and bottom edges (it curves away).
-const DRUM = { normal: '#e2d3b8', hell: '#dac2ac', blur: 'rgba(214, 202, 178, .4)',
+// The reel drums: light inside, like a physical machine's; the drum darkens towards its top and bottom edges (it
+// curves away).
+const DRUM = { normal: '#e2d3b8', hell: '#dac2ac',
   curve: ['rgba(40, 28, 20, .42)', 'rgba(40, 28, 20, .24)', 'rgba(40, 28, 20, .1)'] };
-const PULL = [0.12, 0.16, 0.34]; // a reels beat: the lever is down by PULL[0], held, and back up by PULL[2]
+// The spin (TL.spin, ms into a reels beat): the strip runs 2.6 demo px a ms on its 244 px cells; a near miss's purple
+// frame on column 3 pulses every 400 ms (demo pulseCol) and its crystals ±7 % every 500 ms; the vignette comes and goes,
+// and the crystals grey, over FADE_MS. Spinning symbols are stretched 1.6× tall at 50 % alpha.
+const SPIN_CELLS = 2.6 / 244; // cells a ms
+const COL_FRAME_MS = 400;
+const PULSE_MS = 500;
+const PULSE = 0.07;
+const FADE_MS = 150;
+const DIM = { in: 100, out: 150, alpha: 0.3 }; // the empty spin's dim: in over 100 ms, back over the last 150
+const BLUR = { stretch: 1.6, alpha: 0.5 };
+const BUMP = 0.14; // a framed cell's symbol bumps to 1.14 (demo bump: up by 35 % of its 350 ms, then back)
+const LOSER = 0.65; // losing cells dim to 35 % from the frames' start
+const NEAR_VIGNETTE = 0.5; // the near miss's dark vignette over the whole scene's edges
+const PURPLE_GLOW = '#b46aff';
+/** A lit or framed cell: its 1 art px edge and its fill (gold for a soldier win, purple for crystals). */
+const CELL_LIGHT = { gold: ['#d0901e', '#ffe39a'], purple: ['#8a3ad8', '#ecd4ff'] };
 
 // Fractions of a beat (a hit's and a counter's timelines are TL's ms, src/playback.js).
-const REEL_STOP = [0.5, 0.67, 0.84]; // the reel columns stop, left to right
 const CHEST_POPUP = 0.38; // a chest's opening: its popups (the gold's multiplier, the feature chest's line) rise from here
 const BURN = [0.05, 0.8]; // the forest burns into hell, bottom to top (the fire line is mid-screen at 0.5)
 const GLOW = ['#f0dca0', '#86b8ff', '#5cf2ff']; // summon glow by soldier type
@@ -722,15 +739,66 @@ export function beatFx(beat, t, reduced) {
   return fx;
 }
 
+/** ms into a reels beat at progress t, to the µs (so 150 / beatMs · beatMs is 150, not 149.99…). */
+const spinMs = (beat, t, reduced) => Math.round(beatClock(beat, clamp01(num(t)), reduced).ms * 1000) / 1000;
+/** Where a reels beat's columns stop (ms): the third 1.2 s late in a near miss. */
+const stopsOf = read => [TL.spin.stops[0], TL.spin.stops[1], read.nearMiss ? TL.spin.nearMiss.stop3 : TL.spin.stops[2]];
+/** The verdict (ms): the last stop + 120 (a crystal win's frames start here). */
+const VERDICT = TL.spin.stops[2] + TL.spin.verdict;
+/** A crystal win's banner (ms): its last crystal framed and bumped twice. */
+const featureBannerAt = read => VERDICT + (read.order.length - 1) * TL.spin.frame + 2 * TL.spin.bump;
+/** easeOutBack: past 1 by ~10 % (at k ≈ 0.6), then back to 1. */
+const easeOutBack = (k, c = 1.70158) => 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
+
+/**
+ * The spin's cabinet effects at progress t of a reels beat (TL.spin, src/playback.js): `shake` (spec px of the cabinet's
+ * shake: S1 as the lever is down at 150 ms, S1 × 0.5 at each column's stop, S2 at a crystal win's banner), `dim` (0..1,
+ * an empty spin's 30 % darkening of the board, 1270–1520 ms), and a near miss's (from the second stop to the late
+ * third): `vignette` (0..1, the scene's edges darkened 50 %), `colFrame` (0..1, column 3's pulsing purple frame),
+ * `slowCol3` (column 3 at half speed), `pulse` (the two crystals' scale, 1 ± 0.07; a crystal win's after its banner)
+ * and, once column 3 has stopped, `gray` (0..1, the two crystals gone out). `reduced`: no shake; the rest plays.
+ */
+export function spinFx(beat, t, reduced) {
+  const fx = { shake: 0, dim: 0, vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 };
+  if (!isObj(beat) || beat.e !== 'reels') return fx;
+  const T = TL.spin;
+  const ms = spinMs(beat, t, reduced);
+  const read = readBoard(beat.cells);
+  const hits = [[SHAKE.S1, T.lever[1], 1], ...stopsOf(read).map(at => [SHAKE.S1, at, 0.5])];
+  if (read.win === 3) {
+    const banner = featureBannerAt(read);
+    hits.push([SHAKE.S2, banner, 1]);
+    if (ms >= banner) fx.pulse = 1 + PULSE * Math.sin((2 * Math.PI * (ms - banner)) / PULSE_MS);
+  }
+  for (const [level, at, k] of hits) fx.shake = Math.max(fx.shake, k * shakeAmp(level, ms - at).px);
+  if (read.nearMiss) {
+    const [a, z] = [T.stops[1], T.nearMiss.stop3];
+    if (ms >= a && ms < z) {
+      fx.slowCol3 = true;
+      fx.colFrame = 0.7 + 0.3 * Math.cos((2 * Math.PI * (ms - a)) / COL_FRAME_MS);
+      fx.pulse = 1 + PULSE * Math.sin((2 * Math.PI * (ms - a)) / PULSE_MS);
+    }
+    fx.vignette = ms < a ? 0 : ms < z ? span(ms, a, a + FADE_MS) : 1 - span(ms, z, z + FADE_MS);
+    if (ms >= z) fx.gray = span(ms, z, z + FADE_MS);
+  } else if (read.win == null) {
+    const [a, z] = T.dim;
+    fx.dim = ms > a && ms < z ? Math.min(span(ms, a, a + DIM.in), 1 - span(ms, z - DIM.out, z)) : 0;
+  }
+  if (reduced) fx.shake = 0;
+  return fx;
+}
+
 /**
  * The lever at progress t of a beat: a reels beat (every round starts with one, however it was started) pulls it down
- * and lets it back up. `swing` 0..1 (down at 1); `reduced` (prefers-reduced-motion): no swing, the knob lights instead.
+ * (TL.spin.lever, ease-in) and lets it back up (TL.spin.back, on a back curve: ~10 % past the top, so `swing` dips to
+ * about −0.1, then 0). `swing` −0.1..1 (down at 1); `reduced` (prefers-reduced-motion): no swing, the knob lights instead.
  */
 export function leverFx(beat, t, reduced) {
   if (!isObj(beat) || beat.e !== 'reels') return { swing: 0, flash: 0 };
-  const k = clamp01(num(t));
-  const p = k < PULL[0] ? easeIn(k / PULL[0]) : k < PULL[1] ? 1 : 1 - easeOut(span(k, PULL[1], PULL[2]));
-  return reduced ? { swing: 0, flash: 0.6 * p } : { swing: p, flash: 0 };
+  const T = TL.spin;
+  const ms = spinMs(beat, t, reduced);
+  const p = ms < T.lever[1] ? easeIn(span(ms, T.lever[0], T.lever[1])) : 1 - easeOutBack(span(ms, T.back[0], T.back[1]));
+  return reduced ? { swing: 0, flash: 0.6 * Math.max(0, p) } : { swing: p, flash: 0 };
 }
 
 /** Any value as a SceneState with every field present and of the right kind. */
@@ -1248,75 +1316,169 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   // ----- the cabinet: reels and lever -----
   /**
-   * The reels in the cabinet's three column windows, showing `cells`; with `spin` (0..1) the columns spin and stop
-   * left to right on `cells`. A winning cell (its symbol shows 3 or more times) is lit gold, and so is the marker
-   * under its column.
+   * The reels in the cabinet's three column windows, showing `cells`. Still (no `spin`), a winning board's cells are lit
+   * (readBoard's order, so a stored board with no line lights every copy): gold, purple for crystals; and so is the
+   * marker under their columns. `spin` { ms, fx, before } is a reels beat `ms` in (TL.spin) with its spinFx: the board
+   * `before` until the columns start; each column spins (its symbols stretched and faint) and stops on `cells`, landing
+   * low by the overshoot and settling; a nudge's column 3 stops one cell off and slides into place; a near miss's two
+   * crystals pulse and glow while column 3 runs slow in its purple frame, then go grey; an empty spin's board dims; a
+   * crystal win's cells are framed in purple one by one from the verdict, each bumping twice, the others dimmed. A
+   * soldier win shows its plain board (its frames are the summon's).
    */
   function drawReels(cells, hell, spin = null) {
     const r = L.rs;
     const ox = L.cabX;
     const oy = L.cabY;
     const P = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(ox + x * r, oy + y * r, w * r, h * r); };
-    const shown = Array.isArray(cells) && cells.length === 9 ? cells.map(c => pick(ASSETS.symbols, c) && c) : null;
-    const counts = [0, 0, 0, 0, 0, 0];
-    if (shown) for (const c of shown) if (c !== null) counts[c]++;
-    const settled = spin === null || spin >= REEL_STOP[2] + 0.04;
+    const valid = list => (Array.isArray(list) && list.length === 9 ? list.map(c => (pick(ASSETS.symbols, c) ? c : null)) : null);
+    const shown = valid(cells);
+    const read = readBoard(cells);
+    const T = TL.spin;
+    const ms = spin ? num(spin.ms) : 0;
+    const fx = spin?.fx ?? spinFx(null, 0, true);
     const drum = hell ? DRUM.hell : DRUM.normal;
+    const light = read.win === 3 ? CELL_LIGHT.purple : CELL_LIGHT.gold;
+    // The lit cells and when each was framed (still: long ago); a crystal win's from the verdict, k·TL.spin.frame apart.
+    const framed = !spin ? new Map(read.order.map(i => [i, -Infinity]))
+      : read.win === 3 && ms >= VERDICT ? new Map(read.order.map((i, k) => [i, VERDICT + k * T.frame])) : new Map();
+    const losers = spin && read.win === 3 && ms >= VERDICT ? LOSER : 0;
+    const stops = stopsOf(read);
+    const over = (T.overshoot * L.s) / r; // the overshoot, art px
+    const before = spin ? valid(spin.before) : null;
+    /** The bump of a cell framed `since` ms ago: 1 → 1.14 → 1 twice, TL.spin.bump each. */
+    const bump = since => {
+      if (!(since >= 0 && since < 2 * T.bump)) return 1;
+      const k = (since % T.bump) / T.bump;
+      return 1 + BUMP * (k < 0.35 ? easeOut(k / 0.35) : 1 - easeInOut((k - 0.35) / 0.65));
+    };
+    /** Symbol `sym` in the cell whose top is device px `top`, scaled about its centre (`stretch` more tall). */
+    const symbolAt = (sym, x, top, { scale = 1, stretch = 1, alpha = 1, gray = 0 } = {}) => {
+      const size = CHEST * r;
+      const left = ox + (x + 1) * r;
+      if (scale === 1 && stretch === 1 && !(gray > 0)) return drawInBox(ctx, ASSETS.symbols[sym], left, top + r, size, { alpha });
+      ctx.save();
+      if (gray > 0) ctx.filter = `grayscale(${gray})`;
+      ctx.translate(left + size / 2, top + r + size / 2);
+      ctx.scale(scale, scale * stretch);
+      drawInBox(ctx, ASSETS.symbols[sym], -size / 2, -size / 2, size, { alpha });
+      ctx.restore();
+    };
+    /** How far column `col` has run at `at` ms, in cells (a near miss's column 3 at half speed from the second stop). */
+    const travel = (col, at) => {
+      const run = Math.max(0, at - T.spin);
+      const slow = col === 2 && read.nearMiss ? Math.max(0, at - T.stops[1]) : 0;
+      return (run - slow / 2) * SPIN_CELLS + col * 0.37;
+    };
     for (let col = 0; col < 3; col++) {
       const x = COL_X[col] + 1; // the window's inside: CELL wide, 3 CELL tall
       const y = COL_Y + 1;
+      const top = oy + y * r;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(ox + x * r, oy + y * r, CELL * r, 3 * CELL * r);
+      ctx.rect(ox + x * r, top, CELL * r, 3 * CELL * r);
       ctx.clip();
       P(x, y, CELL, 3 * CELL, drum);
       let lit = false;
-      if (spin !== null && spin < REEL_STOP[col]) {
-        // A strip of symbols running down the column, blurred by the drum's colour.
-        const pos = spin * 18 + col * 0.37;
+      if (spin && ms < T.spin && before) {
+        for (let row = 0; row < 3; row++) {
+          const sym = before[row * 3 + col];
+          if (sym !== null) symbolAt(sym, x, top + row * CELL * r);
+        }
+      } else if (spin && ms < stops[col]) {
+        // A strip of symbols running down the column: stretched and faint while it spins.
+        const pos = travel(col, ms);
         const base = Math.floor(pos);
-        const off = Math.round((pos - base) * CELL);
+        const off = Math.round((pos - base) * CELL * r);
+        const blur = ms >= T.spin ? { stretch: BLUR.stretch, alpha: BLUR.alpha } : {};
         for (let k = -1; k < 3; k++) {
           const sym = Math.floor(hash((base - k) * 7 + col * 101) * ASSETS.symbols.length);
-          drawInBox(ctx, ASSETS.symbols[sym], ox + (x + 1) * r, oy + (y + k * CELL + off + 1) * r, CHEST * r, { alpha: 0.8 });
+          symbolAt(sym, x, top + k * CELL * r + off, blur);
         }
-        P(x, y, CELL, 3 * CELL, DRUM.blur);
       } else {
-        // Stopped: the symbols land a little low and settle.
-        const settle = spin === null ? 0 : Math.round((1 - span(spin, REEL_STOP[col], REEL_STOP[col] + 0.06)) * 3);
-        for (let row = 0; row < 3; row++) {
-          const sym = shown ? shown[row * 3 + col] : null;
-          if (settled && sym !== null && counts[sym] >= 3) {
-            lit = true;
-            P(x, y + row * CELL, CELL, CELL, '#d0901e');
-            P(x + 1, y + row * CELL + 1, CELL - 2, CELL - 2, '#ffe39a');
+        // Stopped: it lands low by the overshoot and settles (TL.spin.settle).
+        const since = spin ? ms - stops[col] : Infinity;
+        const drop = since < T.settle ? Math.round(over * Math.sin((Math.PI * since) / T.settle) * r) : 0;
+        // A nudge's column 3: one cell off until TL.spin.nudge[0], then it slides into place and lands past it, settling.
+        const nudge = spin && col === 2 && read.nudge && ms < T.nudge[1] ? read.nudge : null;
+        if (nudge) {
+          const k = span(ms, T.nudge[0], T.nudge[1]);
+          const p = k < 0.6 ? easeIn(k / 0.6) : 1 + (over / CELL) * Math.sin((Math.PI * (k - 0.6)) / 0.4);
+          const down = nudge.dir === 'down';
+          const strip = down ? [cells[2], ...nudge.col] : [...nudge.col, cells[8]];
+          strip.forEach((sym, k2) => {
+            const at = down ? k2 - 1 + p : k2 - p;
+            if (pick(ASSETS.symbols, sym)) symbolAt(sym, x, top + Math.round(at * CELL * r) + drop);
+          });
+        } else {
+          for (let row = 0; row < 3; row++) {
+            const i = row * 3 + col;
+            const sym = shown ? shown[i] : null;
+            const cy = y + row * CELL;
+            const at = framed.get(i);
+            const on = at !== undefined && ms >= at;
+            if (on) {
+              lit = true;
+              P(x, cy, CELL, CELL, light[0]);
+              P(x + 1, cy + 1, CELL - 2, CELL - 2, light[1]);
+            }
+            const crystal = spin && sym === 3 && (read.nearMiss || read.win === 3);
+            if (crystal && fx.slowCol3) {
+              // the near miss's crystals glow purple as they pulse
+              ctx.save();
+              ctx.globalAlpha = 0.25 + 2 * Math.abs(fx.pulse - 1);
+              P(x, cy, CELL, CELL, PURPLE_GLOW);
+              ctx.restore();
+            }
+            const scale = (on && spin ? bump(ms - at) : 1) * (crystal ? fx.pulse : 1);
+            const gray = crystal && read.nearMiss ? fx.gray : 0;
+            if (sym !== null) symbolAt(sym, x, top + row * CELL * r + drop, { scale, gray, alpha: 1 - 0.65 * gray });
+            if (losers && at === undefined) P(x, cy, CELL, CELL, `rgba(7, 4, 10, ${losers})`);
           }
-          if (sym !== null) drawInBox(ctx, ASSETS.symbols[sym], ox + (x + 1) * r, oy + (y + row * CELL + 1 + settle) * r, CHEST * r);
         }
       }
+      if (fx.dim > 0) P(x, y, CELL, 3 * CELL, `rgba(0, 0, 0, ${DIM.alpha * fx.dim})`);
       // The drum curves away at its top and bottom.
       DRUM.curve.forEach((c, k) => { P(x, y + k, CELL, 1, c); P(x, y + 3 * CELL - 1 - k, CELL, 1, c); });
       ctx.restore();
       if (lit) {
-        markerAt(P, COL_X[col], '#ffd04a');
+        const mark = read.win === 3 ? PURPLE_GLOW : '#ffd04a';
+        markerAt(P, COL_X[col], mark);
         ctx.save();
         ctx.globalAlpha = 0.3;
-        P(COL_X[col] + 6, LEDGE_Y - 1, 8, 4, '#ffd04a');
+        P(COL_X[col] + 6, LEDGE_Y - 1, 8, 4, mark);
         ctx.restore();
       }
+    }
+    if (fx.colFrame > 0) {
+      // A near miss: column 3's window in a purple frame, its glow pulsing (demo pulseCol).
+      const fx0 = COL_X[2];
+      const ring = (d, alpha, c) => {
+        ctx.globalAlpha = alpha;
+        P(fx0 - d, COL_Y - d, COL_W + 2 * d, 1, c);
+        P(fx0 - d, COL_Y + COL_H - 1 + d, COL_W + 2 * d, 1, c);
+        P(fx0 - d, COL_Y - d + 1, 1, COL_H + 2 * d - 2, c);
+        P(fx0 + COL_W - 1 + d, COL_Y - d + 1, 1, COL_H + 2 * d - 2, c);
+      };
+      ctx.save();
+      ring(0, 1, PURPLE_GLOW);
+      ring(-1, 0.6 * fx.colFrame, '#d8a0ff');
+      ring(1, 0.7 * fx.colFrame, '#d8a0ff');
+      ring(2, 0.35 * fx.colFrame, PURPLE_GLOW);
+      ctx.restore();
     }
   }
 
   /**
    * The lever: `enabled` (a spin could start now) shows a ruby knob, else a stone one. `swing` (0..1) pulls it down
-   * and back up: its knob passes the pivot (the arm foreshortened) to below it. `flash` lights the knob.
+   * and back up: its knob passes the pivot (the arm foreshortened) to below it; a little under 0 it has swung back past
+   * the top (the knob dips a little, foreshortened the other way). `flash` lights the knob.
    */
   function drawLever(enabled, swing, flash) {
     const r = L.rs;
     const ox = L.cabX;
     const oy = L.cabY;
     const P = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(ox + x * r, oy + y * r, w * r, h * r); };
-    const knobTop = Math.round(PIVOT_Y - ARM * Math.cos(Math.PI * clamp01(swing))) - 4;
+    const knobTop = Math.round(PIVOT_Y - ARM * Math.cos(Math.PI * clamp(num(swing), -0.15, 1))) - 4;
     const a = Math.min(knobTop + 4, PIVOT_Y);
     const b = Math.max(knobTop + 4, PIVOT_Y);
     const ax = LEVER_X + 3; // the arm's two columns
@@ -2683,12 +2845,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     text(shown, right, cy, { size: Math.round(size * 1.25), color: '#ffd04a', align: 'right', weight: 900 });
   }
 
-  /** A band across the lane with `str` in it, its letters made smaller if it would not fit. Returns { cy, h }. */
-  function drawBanner(str, { color = '#ffe7a0', edge = 'rgba(255, 208, 74, .5)', scale = 1.6 } = {}) {
+  /** A banner's band ({ cy, h }), the width its text has (`available`) and its letters' size, made smaller to fit. */
+  function bannerFit(str, scale) {
     const full = Math.round(L.font * scale);
     const { cy, h } = bannerBand(L, scale);
     const available = L.laneW - (cy - h / 2 < L.speedBottom ? L.speedWidth : 0);
     const size = Math.min(full, Math.floor((full * (available - 2 * L.pad)) / Math.max(1, textWidth(str, full, 900))));
+    return { cy, h, available, size };
+  }
+
+  /** A band across the lane with `str` in it, its letters made smaller if it would not fit. Returns { cy, h }. */
+  function drawBanner(str, { color = '#ffe7a0', edge = 'rgba(255, 208, 74, .5)', scale = 1.6 } = {}) {
+    const { cy, h, available, size } = bannerFit(str, scale);
     const line = Math.max(1, Math.round(L.dpr));
     ctx.fillStyle = 'rgba(6, 4, 10, .78)';
     ctx.fillRect(L.laneX, cy - h / 2, L.laneW, h);
@@ -2766,6 +2934,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const failed = e === 'exitFeature' && b.cleared === false;
     const k = failed ? span(raw, FAIL_HOLD, 1) : raw;
     const fx = beatFx(b, raw, reduced());
+    const sfx = spinFx(b, raw, reduced()); // the cabinet's: a reels beat's
     const back = e === 'exitFeature' && st.paused.length > 0; // returning to the paused forest
 
     // The world the reels and the cabinet's glow are in (it changes halfway through the way in or out of Feature Spin).
@@ -2833,11 +3002,26 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     vignette(fx.vignette); // on the window's edges, which do not shake
     ctx.restore();
 
-    // The cabinet: the reels in their windows, and the lever (pulled by a reels beat).
+    // The cabinet: the reels in their windows, and the lever (pulled by a reels beat). A spin shakes the cabinet only:
+    // its part of the chrome is drawn again at the shake's offset (a new one every 16 ms), the reels and lever with it.
     const cells = e === 'reels' ? b.cells : hell && !back ? st.featureReels ?? st.reels : st.reels;
-    drawReels(welcome ? [0,2,1, 1,3,0, 4,2,5] : cells, hell, e === 'reels' ? k : null);
+    const spin = e === 'reels' ? { ms: spinMs(b, raw, reduced()), fx: sfx, before: st.reels } : null;
+    ctx.save();
+    if (sfx.shake > 0) {
+      const r = L.rs;
+      const cab = { x: L.cabX, y: L.cabTop, w: CAB_W * r, h: L.cabY + CAB_H * r - L.cabTop };
+      const step = Math.floor(spin.ms / 16);
+      const amp = sfx.shake * 0.4 * L.s;
+      ctx.beginPath();
+      ctx.rect(cab.x, cab.y, cab.w, cab.h);
+      ctx.clip();
+      ctx.translate(Math.round((rand(step, 1) * 2 - 1) * amp), Math.round((rand(step, 3) * 2 - 1) * amp));
+      ctx.drawImage(chrome(hell ? 'feature' : 'normal'), cab.x, cab.y, cab.w, cab.h, cab.x, cab.y, cab.w, cab.h);
+    }
+    drawReels(welcome ? [0,2,1, 1,3,0, 4,2,5] : cells, hell, spin);
     const pull = leverFx(b, raw, reduced());
-    drawLever(leverOn || pull.swing > 0, pull.swing, pull.flash); // in hand while it swings
+    drawLever(leverOn || pull.swing !== 0, pull.swing, pull.flash); // in hand while it swings
+    ctx.restore();
 
     // A kill's pay flying in (FX-12) and the total rolling up to it, in the kill beat (from st.total to its total) and on
     // into the beats after it (st.payIn). While it rolls it is the total shown (a gold chest's own roll comes after it).
@@ -2859,7 +3043,44 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
     const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
     drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown);
+    darkEdges(sfx.vignette); // a near miss's, over the whole scene (the cabinet and the window), unshaken
     ctx.restore();
+  }
+
+  /** A near miss's vignette: the scene's edges darkened, up to 50 % at `k` = 1 (five nested frames). */
+  function darkEdges(k) {
+    if (!(k > 0)) return;
+    const band = Math.max(2, Math.round(Math.min(L.W, L.H) * 0.035));
+    ctx.save();
+    ctx.fillStyle = '#07040a';
+    ctx.globalAlpha = k * (1 - (1 - NEAR_VIGNETTE) ** (1 / 5)); // 1 − (1 − a)⁵ = 50 % where all five lie
+    for (let i = 1; i <= 5; i++) {
+      const d = band * i;
+      ctx.fillRect(0, 0, L.W, d);
+      ctx.fillRect(0, L.H - d, L.W, d);
+      ctx.fillRect(0, d, d, L.H - 2 * d);
+      ctx.fillRect(L.W - d, d, d, L.H - 2 * d);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * A banner popping in (demo pop: from 0.2× and clear to 1.18× at 60 % of TL.spin.bump's 350 ms, then 1×) `since` ms
+   * after it came, scaled about its band's centre; its peak no larger than keeps its text inside the window.
+   */
+  function popBanner(since, str, style) {
+    if (!(since >= 0)) return;
+    const k = clamp01(since / TL.spin.bump);
+    const { cy, available, size } = bannerFit(str, style.scale ?? 1.6);
+    const peak = clamp(available / (textWidth(str, size, 900) + 2 * L.pad), 1, 1.18);
+    const sc = k < 0.6 ? lerp(0.2, peak, easeOut(k / 0.6)) : lerp(peak, 1, easeInOut((k - 0.6) / 0.4));
+    const cx = L.laneX + available / 2; // the text's centre
+    faded(k < 0.6 ? k / 0.6 : 1, () => {
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+      drawBanner(str, style);
+    });
   }
 
   /** The banners of the V7.2 beats, over the lane (each fades in and out within its beat). */
@@ -2868,6 +3089,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const inOut = (a = 0, z = 1) => span(t, a, a + 0.08) * (1 - span(t, z - 0.1, z));
     const PURPLE = { color: '#f0c8ff', edge: 'rgba(200, 110, 255, .6)' };
     switch (e) {
+      case 'reels': {
+        // R4: a near miss's "no feature" as column 3 stops; R7: the crystals' tier as their banner comes
+        const read = readBoard(b.cells);
+        const ms = spinMs(b, t, reduced());
+        if (read.nearMiss) popBanner(ms - TL.spin.nearMiss.stop3, S.noFeature, { color: '#efe6d2', edge: 'rgba(150, 130, 180, .5)' });
+        if (read.win === 3) popBanner(ms - featureBannerAt(read), S.featureTier(read.tier), PURPLE);
+        break;
+      }
       case 'kill': {
         // B8: a stage rise ahead shows with the kill, over TL.kill.stage (in and out over 80 ms each)
         const stage = b.ahead?.stage;

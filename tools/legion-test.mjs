@@ -33,6 +33,10 @@
 //   "Critical! One hit!", the counter's −n, the kill's reward, the stage banner, each chest's flight (heal, gold,
 //   Feature) and landing, the white trail (the monster's new HP, as "hp / max") and a heal's pale-green gain on a wounded
 //   soldier (the healed HP over its summon HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
+// - the spin (FX Part 2) at 390×844, 320×568 and 844×390: reels beats drawn with __legion.draw and read back as pixels:
+//   a nudge one cell off just before 1300 ms and landed at its end, a near miss at 1500 ms (column 3's purple frame, the
+//   dark edges) and 3000 ms (NO FEATURE, the crystals grey), a crystal win at its banner (purple frames, the tier
+//   banner), the same frame drawn twice identical, an empty spin's end with no dim left. Shots: shots/spin-*-<size>.png.
 // - the owner's art (Art A), at a phone's pixel ratio (deviceScaleFactor 3) at 390×844, 844×390 and 320×568: each
 //   state drawn with __legion.draw(state, beat, t) on the ?mode=local page (window.__texts cleared first), the reels
 //   [0, 1, 2, 0, 1, 2, 3, 4, 5]: per monster tier T, its Lv4 (soldier type (T − 1) % 3 at level 1, config (T − 1)·5)
@@ -591,12 +595,14 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
       await page.evaluate((i) => window.__legion.show(i, 0.5), last);
       await page.screenshot({ path: `shots/game-total-labels-${tag}.png` });
     }
-    // The reels beat swings it: drawn at t = 0.14 the knob is down by the ledge, gone from the top; under reduced motion it stays up.
-    await page.evaluate(() => window.__legion.show(0, 0.14));
+    // The reels beat swings it: drawn at TL.spin.lever's end (150 ms) the knob is down by the ledge, gone from the top;
+    // under reduced motion it stays up.
+    const down = TL.spin.lever[1] / beatMs(h.spin.events[0]);
+    await page.evaluate((t) => window.__legion.show(0, t), down);
     const swung = [await pixelAt(page, at.down), await pixelAt(page, at.rest)];
-    check(`${tag}: the reels beat pulls the lever down (its knob by the ledge at t = 0.14)`, swung[0] === 'ruby' && !['ruby', 'stone'].includes(swung[1]), JSON.stringify(swung));
+    check(`${tag}: the reels beat pulls the lever down (its knob by the ledge at 150 ms)`, swung[0] === 'ruby' && !['ruby', 'stone'].includes(swung[1]), JSON.stringify(swung));
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.evaluate(() => window.__legion.show(0, 0.14));
+    await page.evaluate((t) => window.__legion.show(0, t), down);
     const still = [await pixelAt(page, at.down), await pixelAt(page, at.rest)];
     check(`${tag}: reduced motion: the lever doesn't swing (its knob stays at the top)`, !['ruby', 'stone'].includes(still[0]) && ['ruby', 'stone'].includes(still[1]), JSON.stringify(still));
     await page.emulateMedia({ reducedMotion: null });
@@ -1218,6 +1224,94 @@ await group('V6.1 replay', 'speed=4', async ({ page }) => {
   check('the V6.1 round: no "couldn\'t be played" banner or error line, no money moved', !errorBanner(h) && await balanceText(page) === coins(START), errorBanner(h));
   await page.screenshot({ path: 'shots/game-v61-replay-390x844.png' });
 });
+
+// ---------- The spin (FX Part 2, R1–R4, R7): reels beats drawn with __legion.draw and read back as pixels ----------
+const SPIN = {
+  nudge: [0, 0, 0, 1, 2, 4, 5, 1, 2], // a row of Infantry: column 3 stops one cell off (a blank on top) and slides down
+  near: [3, 4, 0, 1, 3, 2, 5, 0, 1], // a crystal in each of the first two columns
+  crystals: [3, 4, 3, 1, 3, 2, 5, 0, 1], // three crystals: Feature Spin tier 1
+  empty: [4, 5, 0, 1, 4, 2, 5, 0, 1],
+};
+const spinState = (reels = null) => ({ world: 'normal', reels, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
+  streak: 0, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0, bossTrail: null, payIn: null });
+const reelsBeat = (cells) => ({ e: 'reels', world: 'normal', cells });
+/**
+ * Draws (state, beat) at `ms` into the beat with __legion.draw and reads it back: `cells` the nine symbol boxes' pixels
+ * (art (COL_X + 2, 13 + 18·row), 16 px square, from layout().art), `px` the canvas pixels at art points `at`
+ * ({ x, y } art px), `corner` a pixel near the canvas's top-left corner, `hash` the whole canvas's, `texts` the strings drawn.
+ */
+const drawSpin = (page, state, beat, ms, at = []) => page.evaluate(({ state, beat, t, at }) => {
+  window.__texts.clear();
+  window.__legion.draw(state, beat, t);
+  const c = document.getElementById('scene');
+  const g = c.getContext('2d');
+  const k = c.width / c.getBoundingClientRect().width;
+  const { art } = window.__legion.layout;
+  const dev = (x, y) => [Math.round((art.x + x * art.r) * k), Math.round((art.y + y * art.r) * k)];
+  const size = Math.round(16 * art.r * k);
+  const cells = [];
+  for (let i = 0; i < 9; i++) {
+    const [x, y] = dev([3, 25, 47][i % 3] + 2, 13 + 18 * Math.floor(i / 3));
+    cells.push([...g.getImageData(x, y, size, size).data]);
+  }
+  const px = at.map(({ x, y }) => [...g.getImageData(...dev(x, y), 1, 1).data].slice(0, 3));
+  const all = g.getImageData(0, 0, c.width, c.height).data;
+  let hash = 2166136261;
+  for (let i = 0; i < all.length; i++) hash = Math.imul(hash ^ all[i], 16777619);
+  const corner = [...g.getImageData(4, 4, 1, 1).data].slice(0, 3);
+  return { cells, px, corner, hash, texts: [...window.__texts] };
+}, { state, beat, t: beat ? ms / beatMs(beat) : 0, at });
+/** The mean difference of two cells' pixels (0..255). */
+const cellDiff = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+const purplish = ([R, G, B]) => B > G + 60 && R > G;
+const brightness = ([R, G, B]) => R + G + B;
+for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
+  const sz = `${size.width}x${size.height}`;
+  await group(`spin ${sz}`, 'mode=local', async ({ page }) => {
+    // A nudge: column 3's top cell shows the blank above until 1300 ms, then slides down onto the final Infantry.
+    const nudge = reelsBeat(SPIN.nudge);
+    const held = await drawSpin(page, spinState(), nudge, TL.spin.nudge[0] - 1);
+    const landed = await drawSpin(page, spinState(), nudge, beatMs(nudge));
+    check(`spin ${sz}: a nudge's column 3 stops one cell off (its top cell not yet the final Infantry at 1299 ms)`,
+      cellDiff(held.cells[2], held.cells[0]) > 8, `diff ${cellDiff(held.cells[2], held.cells[0]).toFixed(1)}`);
+    check(`spin ${sz}: at the beat's end the nudge has landed on the final cells (column 3's top is column 1's Infantry)`,
+      cellDiff(landed.cells[2], landed.cells[0]) < 1 && cellDiff(landed.cells[8], landed.cells[7]) > 8,
+      `diff ${cellDiff(landed.cells[2], landed.cells[0]).toFixed(1)}`);
+    await page.screenshot({ path: `shots/spin-nudge-${sz}.png` });
+    // A near miss: at 1500 ms column 3 spins in its purple frame and the scene's edges are darkened; at 3000 ms the
+    // frame and vignette are gone, the two crystals grey, and NO FEATURE shows.
+    const near = reelsBeat(SPIN.near);
+    const frameAt = [{ x: 47, y: 31 }]; // column 3's window edge, half way down
+    const before = await drawSpin(page, spinState(), near, 940, frameAt);
+    const mid = await drawSpin(page, spinState(), near, 1500, frameAt);
+    await page.screenshot({ path: `shots/spin-nearmiss-1500-${sz}.png` });
+    const late = await drawSpin(page, spinState(), near, 3000, frameAt);
+    await page.screenshot({ path: `shots/spin-nearmiss-3000-${sz}.png` });
+    check(`spin ${sz}: a near miss at 1500 ms: column 3 framed in purple, the edges darker, no banner yet`,
+      purplish(mid.px[0]) && !purplish(before.px[0]) && brightness(mid.corner) < brightness(before.corner) && !mid.texts.includes(S.noFeature),
+      JSON.stringify({ frame: mid.px[0], was: before.px[0], corner: [before.corner, mid.corner] }));
+    check(`spin ${sz}: a near miss at 3000 ms: "${S.noFeature}", the frame and vignette gone, the crystals grey`,
+      late.texts.includes(S.noFeature) && !purplish(late.px[0]) && brightness(late.corner) === brightness(before.corner)
+      && cellDiff(late.cells[0], before.cells[0]) > 8,
+      JSON.stringify({ texts: late.texts, frame: late.px[0], corner: late.corner, crystal: cellDiff(late.cells[0], before.cells[0]) }));
+    // A crystal win at its banner (+200 ms, the S2 shake over): the purple tier banner, the crystals framed in purple.
+    const crystals = reelsBeat(SPIN.crystals);
+    const banner = TL.spin.stops[2] + TL.spin.verdict + 2 * TL.spin.frame + 2 * TL.spin.bump;
+    const r7 = await drawSpin(page, spinState(), crystals, banner + 200, [{ x: 4, y: 21 }, { x: 4, y: 39 }]);
+    await page.screenshot({ path: `shots/spin-crystals-${sz}.png` });
+    check(`spin ${sz}: a crystal win at its banner: "${S.featureTier(1)}", its crystal cells framed in purple, the others not`,
+      r7.texts.includes(S.featureTier(1)) && purplish(r7.px[0]) && !purplish(r7.px[1]), JSON.stringify({ texts: r7.texts, px: r7.px }));
+    // Pure: the same frame (mid-spin, a shake on, the strip running) drawn twice is the same, pixel for pixel.
+    const a = await drawSpin(page, spinState(SPIN.empty), near, 960);
+    const b = await drawSpin(page, spinState(SPIN.empty), near, 960);
+    check(`spin ${sz}: the same frame drawn twice is pixel-identical`, a.hash === b.hash, `${a.hash} ${b.hash}`);
+    // An empty spin at its end: no dim left (its board as the still board draws it).
+    const empty = await drawSpin(page, spinState(), reelsBeat(SPIN.empty), beatMs(reelsBeat(SPIN.empty)));
+    const still = await drawSpin(page, spinState(SPIN.empty), null, 0);
+    const worst = Math.max(...empty.cells.map((c, i) => cellDiff(c, still.cells[i])));
+    check(`spin ${sz}: an empty spin at its end has no dim left`, worst < 0.5, `worst cell diff ${worst.toFixed(2)}`);
+  }, size);
+}
 
 // ---------- Art A: the owner's pictures at a phone's pixel ratio (DPR 3), each state drawn with __legion.draw ----------
 const ART_REELS = [0, 1, 2, 0, 1, 2, 3, 4, 5];

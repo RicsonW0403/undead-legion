@@ -10,9 +10,9 @@ import { mult } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
-import { TRAIL, annotate, apply, beatMs, initialState } from '../src/playback.js'
+import { TRAIL, annotate, apply, beatMs, initialState, readBoard } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
-import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit } from '../src/scene.js'
+import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit, spinFx } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
 import { drawSprite, loadArt } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
@@ -291,6 +291,90 @@ describe('beatFx', () => {
     expect(Math.max(...Array.from({ length: 41 }, (_, i) => beatFx({ e: 'enterFeature', tier: 1 }, i / 40, false).shake))).toBe(2.5)
     expect(Math.max(...Array.from({ length: 41 }, (_, i) => beatFx({ e: 'boss', hp: 10 }, i / 40, false).shake))).toBe(2.5)
     expect(beatFx({ e: 'bossFall' }, 0.1, false).shake).toBe(5)
+  })
+})
+
+describe('spinFx', () => {
+  const EMPTY = [4, 5, 0, 1, 4, 2, 5, 0, 1] // two of each at most, no crystal
+  const NEAR = [3, 4, 0, 1, 3, 2, 5, 0, 1] // a crystal in each of the first two columns
+  const CRYSTALS = [3, 4, 3, 1, 3, 2, 5, 0, 1] // three crystals: tier 1, no line (cells 0, 2, 4)
+  const WIN = [0, 1, 2, 0, 4, 5, 0, 2, 1] // a column of Infantry: no nudge
+  const reels = (cells: number[]) => ({ e: 'reels', world: 'normal', cells })
+  const at = (cells: number[], ms: number, reduced = false) => { const b = reels(cells); return spinFx(b, ms / beatMs(b), reduced) }
+
+  it('the boards read as meant', () => {
+    expect(readBoard(EMPTY)).toMatchObject({ win: null, nearMiss: false })
+    expect(readBoard(NEAR)).toMatchObject({ win: null, nearMiss: true })
+    expect(readBoard(CRYSTALS)).toMatchObject({ win: 3, tier: 1, order: [0, 2, 4] })
+    expect(readBoard(WIN)).toMatchObject({ win: 0, level: 1, nudge: null })
+  })
+
+  it('spinFx: the lever and each stop shake the cabinet; reduced motion does not', () => {
+    for (const cells of [EMPTY, WIN, NEAR]) {
+      expect(at(cells, 150).shake, 'lever').toBeGreaterThan(1.5) // S1 at its peak
+      expect(at(cells, 100).shake).toBe(0)
+      expect(at(cells, 750).shake, 'stop 1').toBeGreaterThan(0.75) // S1 × 0.5
+      expect(at(cells, 950).shake, 'stop 2').toBeGreaterThan(0.75)
+      expect(at(cells, 900).shake).toBe(0)
+      for (const ms of [150, 750, 950, 1150, 2350]) expect(at(cells, ms, true).shake).toBe(0)
+    }
+    expect(at(EMPTY, 1150).shake).toBeGreaterThan(0.75)
+    // a near miss's third column stops late: its shake comes at 2350, not 1150
+    expect(at(NEAR, 1150).shake).toBe(0)
+    expect(at(NEAR, 2350).shake).toBeGreaterThan(0.75)
+    expect(spinFx(null, 0.5, false)).toEqual({ shake: 0, dim: 0, vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
+    expect(spinFx({ e: 'hit' }, 0.5, false)).toEqual(spinFx(null, 0.5, false))
+    for (const b of [{ e: 'reels', cells: null }, { e: 'reels', cells: [99, -4] }, { e: 'reels' }]) {
+      for (const t of [0, 0.1, 0.5, 1]) expect(() => spinFx(b, t, false)).not.toThrow()
+    }
+  })
+
+  it('spinFx: an empty spin dims between 1270 and 1520 ms', () => {
+    expect(at(EMPTY, 1260).dim).toBe(0)
+    expect(at(EMPTY, 1300).dim).toBeGreaterThan(0)
+    expect(at(EMPTY, 1400).dim).toBeGreaterThan(0)
+    expect(at(EMPTY, 1521).dim).toBe(0)
+    expect(at(EMPTY, 1550).dim).toBe(0)
+    expect(at(EMPTY, 1400, true).dim).toBeGreaterThan(0) // the dim plays under reduced motion
+    for (const cells of [NEAR, WIN, CRYSTALS]) expect(at(cells, 1400).dim).toBe(0)
+    for (const ms of [500, 1200, 1400]) expect(at(EMPTY, ms)).toMatchObject({ vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
+  })
+
+  it('spinFx: a near miss frames column 3 and vignettes from 950 ms, then greys its crystals from 2350 ms', () => {
+    expect(at(NEAR, 940)).toMatchObject({ vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
+    for (let ms = 960; ms < 2340; ms += 20) {
+      const fx = at(NEAR, ms)
+      expect(fx.colFrame, `${ms}`).toBeGreaterThan(0)
+      expect(fx.vignette, `${ms}`).toBeGreaterThan(0)
+      expect(fx.slowCol3, `${ms}`).toBe(true)
+      expect(Math.abs(fx.pulse - 1), `${ms}`).toBeLessThanOrEqual(0.07 + 1e-9)
+      expect(fx.gray).toBe(0)
+    }
+    // the crystals pulse ±7 % (a 500 ms period) and the frame pulses (400 ms)
+    const pulses = Array.from({ length: 50 }, (_, i) => at(NEAR, 1000 + 10 * i).pulse)
+    expect(Math.max(...pulses)).toBeCloseTo(1.07, 2)
+    expect(Math.min(...pulses)).toBeCloseTo(0.93, 2)
+    const frames = Array.from({ length: 40 }, (_, i) => at(NEAR, 1000 + 10 * i).colFrame)
+    expect(Math.max(...frames) - Math.min(...frames)).toBeGreaterThan(0.3)
+    expect(at(NEAR, 1200).vignette).toBe(1)
+    // column 3 stops: the crystals go grey, the frame and the vignette clear
+    for (const ms of [2600, 3000, 3270]) expect(at(NEAR, ms)).toMatchObject({ colFrame: 0, vignette: 0, slowCol3: false, pulse: 1, gray: 1 })
+    expect(at(NEAR, 2400).gray).toBeGreaterThan(0)
+    expect(at(NEAR, 1500, true)).toMatchObject({ slowCol3: true, shake: 0 })
+    expect(at(NEAR, 1500, true).vignette).toBe(1)
+  })
+
+  it('spinFx: a crystal win shakes S2 at its banner', () => {
+    const b = reels(CRYSTALS)
+    expect(beatMs(b)).toBe(1270 + 2 * 120 + 700 + 900)
+    const banner = 1270 + 2 * 120 + 700
+    expect(at(CRYSTALS, banner - 10).shake).toBe(0)
+    expect(at(CRYSTALS, banner + 1).shake).toBeGreaterThan(4.5) // S2 (5 px) at its peak
+    expect(at(CRYSTALS, banner + 1, true).shake).toBe(0)
+    // the crystals keep pulsing from the banner
+    const pulses = Array.from({ length: 50 }, (_, i) => at(CRYSTALS, banner + 10 * i).pulse)
+    expect(Math.max(...pulses)).toBeGreaterThan(1.05)
+    expect(at(CRYSTALS, 1400)).toMatchObject({ dim: 0, vignette: 0, colFrame: 0, gray: 0 })
   })
 })
 
@@ -669,11 +753,16 @@ describe('the cabinet and the battle window', () => {
   it('leverFx: a reels beat pulls the lever down and lets it back up; no other beat moves it; reduced motion lights the knob instead', () => {
     const ts = Array.from({ length: 101 }, (_, k) => k / 100)
     const reels = { e: 'reels', world: 'normal', cells: [0, 1, 2, 3, 4, 5, 0, 1, 2] }
-    const swing = ts.map((t) => leverFx(reels, t, false).swing)
-    expect(swing[0]).toBe(0)
-    expect(Math.max(...swing)).toBe(1)
-    expect(swing.findIndex((v) => v === 1)).toBeLessThan(20)
-    expect(swing.slice(35).every((v) => v === 0)).toBe(true)
+    const ms = beatMs(reels)
+    const swingAt = (at: number) => leverFx(reels, at / ms, false).swing
+    // TL.spin: down 0–150 ms (ease-in), back 150–350 ms on a back curve (~10 % past the top, then settled)
+    expect(swingAt(0)).toBe(0)
+    expect(swingAt(75)).toBeGreaterThan(0)
+    expect(swingAt(75)).toBeLessThan(0.5)
+    expect(swingAt(150)).toBeCloseTo(1, 6)
+    expect(Math.min(...Array.from({ length: 200 }, (_, i) => swingAt(150 + i)))).toBeLessThan(-0.05)
+    expect(Math.min(...Array.from({ length: 200 }, (_, i) => swingAt(150 + i)))).toBeGreaterThanOrEqual(-0.11)
+    expect(ts.filter((t) => t * ms >= 351).every((t) => leverFx(reels, t, false).swing === 0)).toBe(true)
     for (const b of [null, { e: 'hit' }, { e: 'summon' }, { e: 'end' }, 'reels']) for (const t of ts) expect(leverFx(b, t, false)).toEqual({ swing: 0, flash: 0 })
     for (const t of ts) expect(leverFx(reels, t, true).swing).toBe(0)
     expect(Math.max(...ts.map((t) => leverFx(reels, t, true).flash))).toBeGreaterThan(0)

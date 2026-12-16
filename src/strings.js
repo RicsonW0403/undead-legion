@@ -40,6 +40,8 @@ Object.assign(S, {
   featureChest: 'Feature Spin!',
   reinforcement: 'Reinforcement!',
   tierBanner: (n) => `${S.feature} · Tier ${n}`,
+  noFeature: 'NO FEATURE · 2 CRYSTALS', // a near miss, as column 3 stops
+  featureTier: (n) => `☠ ${S.feature.toUpperCase()} · TIER ${n}`, // crystals: straight into Feature Spin
   totalBanner: (multiplier) => `Total ${multiplier}`,
   maxWin: (multiplier) => `MAX WIN ${multiplier}`,
 });
