@@ -55,6 +55,8 @@
 //   heights printed in fighter heights (at most 2.6, under the stats bar, 2.0 unless pressed up under the boss meter,
 //   never under 1.8); each chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
 //   shots/art-<name>-<size>.png (tier<T>-lv4, tier<T>-lv8, giant<T>, chest-heal, chest-gold, chest-feature).
+// - Part 2's shots at deviceScaleFactor 3, 390×844 and 844×390: shots/part2-<name>-<size>.png (nudge-before/-after,
+//   nearmiss-framed/-grey, r7-banner, l1/l2/l3-framed/-flight/-landing, spin-btn-idle/-stop).
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -1660,6 +1662,42 @@ for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
       JSON.stringify({ texts: l3Late.texts, banner: l3Late.banner }));
     await page.screenshot({ path: `shots/summon-l3-banner-${sz}.png` });
   }, size);
+}
+
+// ---------- Part 2's shots at a phone's pixel ratio (DPR 3): the spin and the summon, drawn with __legion.draw ----------
+// shots/part2-<name>-<size>.png: nudge-before / nudge-after, nearmiss-framed / nearmiss-grey, r7-banner, l1/l2/l3-framed,
+// -flight and -landing, and spin-btn-idle / spin-btn-stop.
+const SHOT_L1 = { reels: [0, 0, 0, 1, 4, 2, 5, 1, 2], beat: summonBeat(0, 1, [0, 1, 2]) };
+for (const size of [PORTRAIT, LANDSCAPE]) {
+  const sz = `${size.width}x${size.height}`;
+  const shot = async (page, name, state, beat, ms) => {
+    await drawSpin(page, state, beat, ms);
+    await page.screenshot({ path: `shots/part2-${name}-${sz}.png` });
+  };
+  await group(`part 2 shots ${sz}`, 'mode=local', async ({ page }) => {
+    const nudge = reelsBeat(SPIN.nudge);
+    await shot(page, 'nudge-before', spinState(), nudge, TL.spin.nudge[0] - 1);
+    await shot(page, 'nudge-after', spinState(), nudge, beatMs(nudge));
+    const near = reelsBeat(SPIN.near);
+    await shot(page, 'nearmiss-framed', spinState(), near, 1500);
+    await shot(page, 'nearmiss-grey', spinState(), near, 3000);
+    const banner = TL.spin.stops[2] + TL.spin.verdict + 2 * TL.spin.frame + 2 * TL.spin.bump;
+    await shot(page, 'r7-banner', spinState(), reelsBeat(SPIN.crystals), banner + 200);
+    for (const [name, o] of [['l1', SHOT_L1], ['l2', SUMMON.l2], ['l3', SUMMON.l3]]) {
+      const m = summonMoments(o.beat);
+      await shot(page, `${name}-framed`, spinState(o.reels), o.beat, m.head - 10);
+      await shot(page, `${name}-flight`, spinState(o.reels), o.beat, Math.round((m.flight + m.drop) / 2));
+      await shot(page, `${name}-landing`, spinState(o.reels), o.beat, m.land + 40);
+    }
+    check(`part 2 shots ${sz}: the shots are written`, true);
+  }, size, { scale: 3 });
+  await group(`part 2 spin button ${sz}`, `force=${WIN},${WIN}&speed=1`, async ({ page }) => {
+    await page.screenshot({ path: `shots/part2-spin-btn-idle-${sz}.png` });
+    await pressSpin(page);
+    await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 1);
+    await page.screenshot({ path: `shots/part2-spin-btn-stop-${sz}.png` });
+    check(`part 2 shots ${sz}: the Spin button shown idle and as STOP`, true);
+  }, size, { scale: 3 });
 }
 
 // ---------- Art A: the owner's pictures at a phone's pixel ratio (DPR 3), each state drawn with __legion.draw ----------

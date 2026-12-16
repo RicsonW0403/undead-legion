@@ -62,9 +62,16 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   Landscape puts the cabinet left of the window, portrait above it. Tapping the lever is Spin, with the same cost and
   rules; its knob is ruby when a spin could start (stone when not), and every round's reels beat swings it (not under reduced motion).
   The lever's tap target is at least 44×44 px (in landscape, with wall between it and the window). On a small phone
-  (320×568) the crest stands one scale smaller to leave a band for the result line, Skip sits in the battle window's
-  bottom corner, moved left of the Armored Giant where it would stand under it, and the Auto / Manual Battle dialog covers the
+  (320×568) the crest stands one scale smaller to leave a band for the result line, and the Auto / Manual Battle dialog covers the
   battle window, not the reels. Banners sit in the window's sky above the fighters' labels.
+- **The spin and the summon.** The reels beat is a lever pull, then the columns stopping one by one (750, 950 and 1150 ms,
+  each with a small overshoot). A soldier win always shows a **line** of its symbol; sometimes reel 3 stops a cell off and
+  slides into it (the **nudge**). Two crystals with a third column still to stop make a near miss: column 3 runs slow in a
+  purple frame and ends on "NO FEATURE"; three or more crystals frame in purple and show the Feature Spin tier. A soldier
+  win then plays the summon: the winning cells frame in gold one by one, the banner names the soldier and its level, the
+  cells turn to light that merges and arcs to the battle window, and the soldier lands (level 2 and up with a pillar; level 3
+  with letterbox bars, slow motion and "ALL NINE!"). While a round plays the Spin button is **STOP** (it skips the round;
+  a 400 ms guard keeps a tap from changing meaning under the finger); in a Manual boss fight it stays Strike.
 - **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
 - **The soldier fights alone.** It attacks first; a monster whose HP is at most the attack dies at once. Otherwise
@@ -117,7 +124,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   request and every minute, with the same transaction ids, so nothing is charged or paid twice.
 - **Playback.** The page shows the stored events one beat at a time at 1×, 2× or 4× (the speed button sits in the battle
   window's top-right corner, or in the top bar on a phone up to 340 px wide or wherever it would cover the monster's
-  HP); **Skip** jumps to the end and shows the total. **Auto** plays 10, 25, 50 or 100 spins and stops early when
+  HP); **STOP** (the Spin button while a round plays) jumps to the end and shows the total. **Auto** plays 10, 25, 50 or 100 spins and stops early when
   a round entered Feature Spin (the stop comes after that round has played, Feature Spin included), when the balance
   is below the bet, when a round wins
   100× the bet or more, on an error (a spin that failed, or a round that couldn't be saved as shown), on a refunded
@@ -197,7 +204,7 @@ fighters' idle frames follow the clock instead. FX Part 1 (`docs/superpowers/spe
   plays at a pitch of ±10 % seeded by the beat and layer, so a replay sounds the same. `src/sfx.js` synthesises them
   (Web Audio) and honours mute.
 - **Pace.** Waits are short and effects overlap where they don't compete: over seeds 1–2000 the 90th percentile of a
-  round at 1× (the sum of `beatMs` over `annotate(events)`) is about 14.6 s; a test pins it at 15.5 s or less.
+  round at 1× (the sum of `beatMs` over `annotate(events)`) is about 16.7 s; a test pins it at 20 s or less.
 - **`annotate(events)`** gives the beats their look-ahead without changing the script: a kill learns the chests after
   it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Armored Giant comes next (`ahead.boss`), which set
   its length and what it draws; the first chest is marked `dropped` (its kill already dropped it), and chests between a

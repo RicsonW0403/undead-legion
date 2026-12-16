@@ -28,6 +28,16 @@ _Avoid_: boss battle, final battle
 Paying a fixed multiple of the bet to start a round directly in Feature Spin of a chosen tier.
 _Avoid_: bonus buy, feature purchase
 
+## The reels
+
+**Line**:
+Three of the same symbol in a row, a column or a diagonal. A soldier summon needs one.
+_Avoid_: payline, match
+
+**Nudge**:
+Reel 3 stopping a cell off and sliding into a line.
+_Avoid_: shift, tease
+
 ## Grades
 
 **Tier**:
