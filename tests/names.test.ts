@@ -35,15 +35,21 @@ describe('names: the five families and the Armored Giant', () => {
     expect(S.ptTreasure('×2')).toBe("Giant's Treasure multiplies the Clear Prize: ×2.")
     expect(S.ptBossExtras(p.feature)).toMatch(/^A crit on the Giant does /)
   })
+  it('the Boss Warning\'s reward and treasure chips are in S, in the owner\'s words, with ×', () => {
+    expect(S.battleReward(1_101)).toBe('Reward 1101×')
+    expect(S.battleReward(12.5)).toBe('Reward 12.5×')
+    expect(S.battleTreasure(2)).toBe('2×')
+    const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8')
+    expect(ui).not.toMatch(/'Reward |\+ 'x'/)
+  })
   it('no text a player or the admin reads says Lord', () => {
     const texts: string[] = []
     const walk = (v: unknown) => { if (typeof v === 'string') texts.push(v); else if (Array.isArray(v)) v.forEach(walk) }
+    // The functions that need other arguments than the sample (3, 12, 4_000); any other that throws on it fails here.
+    const args: Record<string, unknown[]> = { ptRuleLines: [p], ptBossExtras: [p.feature] }
     for (const [k, v] of Object.entries(S as Record<string, unknown>)) {
       if (typeof v !== 'function') { walk(v); continue }
-      const f = v as (...a: unknown[]) => unknown
-      if (k === 'ptRuleLines') walk(f(p))
-      else if (k === 'ptBossExtras') walk(f(p.feature))
-      else { try { walk(f(3, 12, 4_000)) } catch { /* sample arguments do not fit */ } }
+      walk((v as (...a: unknown[]) => unknown)(...(args[k] ?? [3, 12, 4_000])))
     }
     for (const f of toForm(RULES)) texts.push(f.label, f.section ?? '', f.row ?? '', f.col ?? '')
     expect(texts.length).toBeGreaterThan(100)

@@ -125,11 +125,11 @@ export function render(v) {
     dialog.dataset.tier = tier;
     const reward = v.bossRules.prize[tier - 1] / 100;
     const values = v.bossRules.treasure.map(entry => entry.value / 100);
-    dialog.querySelector('#battle-reward').textContent = 'Reward ' + reward + 'x';
+    dialog.querySelector('#battle-reward').textContent = S.battleReward(reward);
     const mults = dialog.querySelector('#battle-mults');
     mults.replaceChildren(...values.map(value => {
       const chip = document.createElement('span');
-      chip.textContent = value + 'x';
+      chip.textContent = S.battleTreasure(value);
       return chip;
     }));
     dialog.querySelector('.battle-left').textContent = S.battleCountdown(seconds(v.battle.leftMs));

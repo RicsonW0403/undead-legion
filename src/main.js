@@ -55,7 +55,7 @@ import { cryptoInt } from './random.js';
 import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
-import { loadArt } from './sprites.js';
+import { loadArt, withTimeout } from './sprites.js';
 import { beatCues, lagCues } from './cues.js';
 import { S } from './strings.js';
 import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, placeSkip, render, showLine, toggleAutoMenu } from './ui.js';
@@ -135,8 +135,13 @@ kingdom.src = new URL('./art/kingdom.webp', import.meta.url).href;
 const hellfire = new Image();
 hellfire.src = new URL('./art/hellfire.webp', import.meta.url).href;
 
+/** Draws the scene again when a background arrives after boot stopped waiting for it (the scene then paints it in). */
+const whenLate = (draw) => { for (const art of [kingdom, hellfire]) if (!art.naturalWidth) art.addEventListener('load', draw, { once: true }); };
+
 async function boot() {
-  await Promise.all([loadArt(), kingdom.decode().catch(() => null), hellfire.decode().catch(() => null)]);
+  // The pictures and both backgrounds, each waited for at most 8 s (loadArt's own timeout, withTimeout's): a stalled
+  // one never keeps the game from starting. The motion sheets load after (loadArt).
+  await Promise.all([loadArt(), withTimeout(kingdom.decode().catch(() => null)), withTimeout(hellfire.decode().catch(() => null))]);
   const launch = q.get('launch');
   const forceLocal = q.get('mode') === 'local';
   // meant for server mode: in an iframe (the hub's) or opened with a launch token
@@ -177,6 +182,7 @@ function showcase(state) {
   scene.resize();
   scene.setLever(true);
   scene.render(state);
+  whenLate(() => scene.render(state));
   new ResizeObserver(() => { scene.resize(); scene.render(state); }).observe(document.getElementById('scene'));
 }
 
@@ -193,7 +199,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', S.sceneLabel);
   const scene = createScene(canvas, { lineRoom: LINE_ROOM, kingdom, hellfire });
-  let frame = [initialState(), null, 0]; // the last frame drawn, so a resize draws it again
+  let frame = [initialState(), null, 0]; // the last frame drawn, so a resize (or a late background) draws it again
+  whenLate(() => scene.render(...frame));
   let frames = 0; // frames the player drew (for the test hook)
   const show = (state, beat = null, t = 0) => { frame = [state, beat, t]; scene.render(state, beat, t); };
   const sounds = test ? [] : null; // the sounds played, for the test hook only

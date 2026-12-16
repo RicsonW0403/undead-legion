@@ -159,14 +159,17 @@ unit-tested. Pictures and roles:
   and giant, made by `tools/animate-art.mjs`; each chest's opening, by `tools/animate-chests.mjs`): the idle frames
   loop on the clock (still under reduced motion), the attack frames follow the beat, and a landed chest plays its
   opening as its beat goes on, then fades.
-- **Preload.** The page loads every picture before it starts (`loadArt`); one that fails, or has no answer after 8 s,
-  is logged and draws nothing, and the game goes on.
+- **Preload.** Before it starts, the page waits for the still pictures (`loadArt`) and the two backgrounds, each for
+  at most 8 s. A picture that fails, or has no answer by then, is logged and draws nothing, and the game goes on; one
+  that arrives later is drawn from then on, and a late background is painted in at the next frame. The motion sheets
+  start loading once the still pictures have settled; until a sheet has loaded, its picture stands still.
 
 ### Playback
 
 Each event of the script is a beat (`src/playback.js` gives its length at 1×, `src/scene.js` draws it from the state
 before it, the event and its progress t, seeded, never `Math.random`), so a replay at any speed, Skip, `?beat=N` and
-`__legion.show(n, t)` draw the same frame. FX Part 1 (`docs/superpowers/specs/2026-12-14-undead-legion-fx-design.md`):
+`__legion.show(n, t)` draw the same beat: everything it moves is in the same place. Only the ambient embers and the
+fighters' idle frames follow the clock instead. FX Part 1 (`docs/superpowers/specs/2026-12-14-undead-legion-fx-design.md`):
 
 - **Hit feel.** A hit (the counter, the Giant's too) winds up, dashes in, lands at contact and walks back. The
   hit-stop at contact (40 ms, 80 on a crit) is a time warp inside the beat (`beatClock`), not a clock pause, so the

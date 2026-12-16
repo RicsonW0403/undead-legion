@@ -18,7 +18,7 @@ import { drawSprite, loadArt } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
-import { readManifest, stubImages } from './art-stub.ts'
+import { readManifest, sheetName, sheetSizes, stubImages } from './art-stub.ts'
 
 type Call = [string, unknown[]]
 
@@ -1977,5 +1977,71 @@ describe('the three Armored Giants', () => {
     } finally {
       await loadArt({ image: stubImages() })
     }
+  })
+})
+
+describe('the final review\'s fixes', () => {
+  const sol = (id: number, extra: object = {}) =>
+    ({ id, type: 1, level: 2, hp: 300, atk: 120, hpMult: 400, atkMult: 200, strength: 87, revived: false, ...extra })
+
+  it('a background that arrives after boot is painted at the next frame: a backdrop painted without it is not kept', () => {
+    const off: Call[] = []
+    const saved = (globalThis as any).document
+    ;(globalThis as any).document = { createElement: () => fakeCanvas(1, 1, off) }
+    try {
+      const art: any = { naturalWidth: 0, naturalHeight: 0 } // still loading (or timed out at boot)
+      const sc = createScene(fakeCanvas(390, 673), { reducedMotion: false, lineRoom: 40, kingdom: art })
+      const paints = () => off.filter(([k, a]) => k === 'drawImage' && a[0] === art).length
+      sc.render(initialState())
+      expect(paints()).toBe(0)
+      Object.assign(art, { naturalWidth: 640, naturalHeight: 320 }) // it has arrived
+      sc.render(initialState())
+      expect(paints()).toBe(2) // the sky and the paving
+      sc.render(initialState())
+      expect(paints()).toBe(2) // painted once, then kept
+    } finally {
+      ;(globalThis as any).document = saved
+    }
+  })
+
+  it('the idle frame follows the clock and where the fighter rests, not how far it has moved: a walk does not flicker it', async () => {
+    const pad = 10
+    try {
+      await loadArt({ image: stubImages([], { size: sheetSizes([pad, 5]) }) })
+      await new Promise((r) => setTimeout(r, 0)) // the sheets answer
+      const fighting = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 4, strength: 87 }, coffins: 0,
+        soldier: null, queue: [sol(2, { type: 2 }), sol(3)] }
+      const beat = { e: 'takeover', soldier: 2 }
+      const fw = readManifest()['soldier-knight-2'].w + 2 * pad
+      const frames: number[] = []
+      const xs: number[] = []
+      for (const t of [0.2, 0.3, 0.4, 0.5, 0.6]) {
+        const calls: Call[] = []
+        createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40, now: () => 1_000 }).render(fighting, beat, t)
+        const d = calls.filter(([k, a]) => k === 'drawImage' && sheetName(String((a[0] as any)?.src)) === 'soldier-knight-2')
+        expect(d, `t ${t}`).toHaveLength(1)
+        frames.push(Number(d[0][1][1]) / fw)
+        const tr = calls.slice(0, calls.indexOf(d[0])).filter(([k]) => k === 'translate').at(-1)!
+        xs.push(Number(tr[1][0]))
+      }
+      expect(new Set(xs).size).toBeGreaterThan(1) // it walks
+      expect(new Set(frames).size).toBe(1)
+    } finally {
+      await loadArt({ image: stubImages() })
+    }
+  })
+
+  it('a lane too narrow for the boss meter draws no meter (no rect of negative size), and the frame still draws', () => {
+    const lord = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 4, strength: 87 }, coffins: 0,
+      soldier: sol(1), queue: [sol(2)], boss: { hp: 24_829, maxHp: 26_090, counter: 600 } }
+    for (const [w, h] of [[120, 300], [150, 300], [100, 200]]) {
+      const calls: Call[] = []
+      expect(() => createScene(fakeCanvas(w, h, calls), { reducedMotion: false, lineRoom: 40 }).render(lord), `${w}x${h}`).not.toThrow()
+      expect(calls.filter(([k, a]) => k === 'fillRect' && (Number(a[2]) < 0 || Number(a[3]) < 0)), `${w}x${h}`).toEqual([])
+      expect(rectsIn(calls, '#3a1418'), `${w}x${h}`).toEqual([])
+      expect(artDraws(calls, 'boss-3'), `${w}x${h}`).toHaveLength(1)
+    }
+    // where it fits, it is drawn
+    expect(rectsIn(callsAt(lord, null, 0), '#3a1418')).toHaveLength(1)
   })
 })

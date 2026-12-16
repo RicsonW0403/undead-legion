@@ -213,20 +213,6 @@ export const SPRITES = {
       '..0000..',
     ],
   },
-  // Label icon: hit points.
-  iconHeart: {
-    w: 7, h: 7,
-    palette: ['#1a0608', '#e8303a', '#ff9aa0'],
-    rows: [
-      '.00.00.',
-      '0210110',
-      '0111110',
-      '0111110',
-      '.01110.',
-      '..010..',
-      '...0...',
-    ],
-  },
 };
 
 // Each sprite is painted once at 1× into a small canvas (and once more per tint as a silhouette of that colour, for
@@ -276,20 +262,31 @@ function canvasFor(name, tint = null) {
 // from import time (so sizes and boxes work before any image loads); `loadArt` attaches the pictures. One that has not
 // loaded, or failed to, draws nothing.
 let registry = MANIFEST;
-const motion = new Map();
+const motion = new Map();      // name -> its motion sheet (6 idle and 6 attack frames), while loading too
 const images = new Map();      // name -> a loaded image
 const silhouettes = new Map(); // `${name}:${tint}` -> the picture's alpha silhouette in that tint
 const imageInfo = new Map();   // name -> its frozen spriteInfo, until loadArt swaps the manifest
-const ART_TIMEOUT = 8000;      // ms: a picture that neither loads nor fails by then counts as failed
+const ART_TIMEOUT = 8000;      // ms: boot waits no longer than this for a picture or a background
+let generation = 0;            // the latest loadArt call: an answer to an earlier one changes nothing
 
 const hasImage = name => typeof name === 'string' && Object.hasOwn(registry, name);
+
+/** `promise`'s answer, or null if it has none after `ms` (the timer is cleared either way), so a stall never holds boot. */
+export function withTimeout(promise, ms = ART_TIMEOUT) {
+  let timer = null;
+  const late = new Promise(resolve => { timer = setTimeout(resolve, ms, null); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Loads the pictures of `manifest` (the committed one by default; another replaces the registry's entries, as a test's
  * fixture does) and resolves, once each has loaded or failed, with the names of both. A failure is logged once; a
- * picture with no answer after ART_TIMEOUT ms has failed (an answer after that is ignored).
+ * picture with no answer after ART_TIMEOUT ms counts as failed, but if it loads later it is drawn from then on. With
+ * the committed manifest, the fighters' and chests' motion sheets start loading once every picture has settled (so
+ * they never hold up boot); until one has loaded, its picture is drawn still.
  */
 export function loadArt({ image = () => new Image(), manifest = MANIFEST } = {}) {
+  const gen = ++generation;
   registry = manifest;
   images.clear();
   motion.clear();
@@ -297,26 +294,36 @@ export function loadArt({ image = () => new Image(), manifest = MANIFEST } = {})
   imageInfo.clear();
   const loaded = [], failed = [];
   return Promise.all(Object.keys(manifest).map(name => new Promise(resolve => {
-    if (manifest === MANIFEST && typeof Image !== 'undefined' && /^(soldier|monster|boss|chest)-/.test(name)) {
-      const sheet = new Image();
-      sheet.src = new URL(`./art/motion/${name}.png`, import.meta.url).href;
-      motion.set(name, sheet);
-    }
     const img = image();
     // Each picture settles once: loaded, failed, or (no answer within ART_TIMEOUT ms) failed, so boot never hangs.
-    let timer = null;
+    let settled = false;
     const settle = ok => {
-      if (timer === null) return;
+      if (ok && gen === generation) images.set(name, img); // a late picture is drawn from when it arrives
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      timer = null;
-      if (ok) { images.set(name, img); loaded.push(name); } else { console.error(`art: ${name} failed to load`); failed.push(name); }
+      if (ok) loaded.push(name); else { console.error(`art: ${name} failed to load`); failed.push(name); }
       resolve();
     };
-    timer = setTimeout(() => settle(false), ART_TIMEOUT);
+    const timer = setTimeout(() => settle(false), ART_TIMEOUT);
     img.onload = () => settle(true);
     img.onerror = () => settle(false);
     img.src = new URL(`./art/${name}.png`, import.meta.url).href;
-  }))).then(() => ({ loaded, failed }));
+  }))).then(() => {
+    if (gen === generation && manifest === MANIFEST) loadSheets(image);
+    return { loaded, failed };
+  });
+}
+
+/** Starts the motion sheets (art/motion/), each used once complete; one that fails is dropped (its picture stays still). */
+function loadSheets(image) {
+  for (const name of Object.keys(MANIFEST)) {
+    if (!/^(soldier|monster|boss|chest)-/.test(name)) continue;
+    const sheet = image();
+    sheet.onerror = () => { if (motion.get(name) === sheet) motion.delete(name); };
+    sheet.src = new URL(`./art/motion/${name}.png`, import.meta.url).href;
+    motion.set(name, sheet);
+  }
 }
 
 /** Whether `name` is a palette sprite or a picture of the current manifest (own properties only, not 'toString'). */
@@ -402,7 +409,7 @@ export function drawSprite(ctx, name, x, y, scale, { flip = false, flash = 0, al
     ctx.translate(Math.round(x), Math.round(y));
   }
   const atlas = frame == null ? null : motion.get(name);
-  const sheet = atlas?.naturalWidth ? atlas : null;
+  const sheet = atlas?.complete && atlas.naturalWidth ? atlas : null; // a sheet still loading is not drawn (nor its silhouette kept)
   function paint(source) {
     if (!sheet) return ctx.drawImage(source, 0, 0, w, h);
     const fw = sheet.width / 6, fh = sheet.height / 2;

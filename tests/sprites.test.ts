@@ -3,8 +3,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SYMBOLS } from '../server/reels.ts'
 // @ts-expect-error plain JS module without types
-import { SPRITES, drawInBox, drawSprite, hasSprite, loadArt, spriteInfo } from '../src/sprites.js'
-import { readManifest, stubImages } from './art-stub.ts'
+import { SPRITES, drawInBox, drawSprite, hasSprite, loadArt, spriteInfo, withTimeout } from '../src/sprites.js'
+import { readManifest, sheetName, sheetSizes, stubImages } from './art-stub.ts'
 // @ts-expect-error plain JS module without types
 import { ASSETS } from '../src/assets.js'
 
@@ -228,18 +228,18 @@ describe('image sprites', () => {
     expect(spriteInfo('monster-2-7').w).toBe(real['monster-2-7'].w)
   })
 
-  it('loadArt counts a picture that neither loads nor fails within 8 s as failed (logged once), and leaves no timer', async () => {
+  it('loadArt counts a picture that neither loads nor fails within 8 s as failed (logged once), and leaves no timer; one that answers later is drawn from then on', async () => {
     vi.useFakeTimers()
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       let stalled: any = null
-      // Every picture loads on a microtask but monster-3-6, whose request never answers.
+      // Every picture loads on a microtask but monster-3-6, whose request answers only when the test says.
       const image = () => {
         let src = ''
         const img: any = {
           onload: null, onerror: null,
           get src() { return src },
-          set src(v: string) { src = v; if (v.includes('monster-3-6')) stalled = img; else queueMicrotask(() => img.onload?.()) },
+          set src(v: string) { src = v; if (v.includes('/art/monster-3-6.png')) stalled = img; else queueMicrotask(() => img.onload?.()) },
         }
         return img
       }
@@ -252,18 +252,195 @@ describe('image sprites', () => {
       expect(result!.loaded).toHaveLength(Object.keys(readManifest()).length - 1)
       expect(err).toHaveBeenCalledTimes(1)
       expect(vi.getTimerCount()).toBe(0)
-      // an answer after the timeout changes nothing: it still draws nothing, and nothing more is logged
+      fresh()
+      drawSprite(ctx, 'monster-3-6', 0, 0, 2)
+      expect(drawn).toHaveLength(0)
+      // a picture that is merely slow is drawn once it arrives; its answer logs nothing more and changes no result
       stalled.onload?.()
       stalled.onerror?.(new Error('late'))
       fresh()
       drawSprite(ctx, 'monster-3-6', 0, 0, 2)
-      expect(drawn).toHaveLength(0)
+      expect(drawn.map((d) => d.img)).toEqual([stalled])
       expect(err).toHaveBeenCalledTimes(1)
+      expect(result!.failed).toEqual(['monster-3-6'])
     } finally {
       err.mockRestore()
       vi.useRealTimers()
     }
     await loadArt({ image: stubImages() })
+  })
+
+  it('a late answer from an earlier loadArt is not drawn once another loadArt has started', async () => {
+    vi.useFakeTimers()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      let stalled: any = null
+      const image = () => {
+        let src = ''
+        const img: any = {
+          onload: null, onerror: null,
+          get src() { return src },
+          set src(v: string) { src = v; if (v.includes('/art/monster-3-6.png')) stalled = img; else queueMicrotask(() => img.onload?.()) },
+        }
+        return img
+      }
+      void loadArt({ image })
+      await vi.advanceTimersByTimeAsync(8000)
+      const old = stalled
+      await loadArt({ image: stubImages(['monster-3-6']) })
+      old.onload?.()
+      fresh()
+      drawSprite(ctx, 'monster-3-6', 0, 0, 2)
+      expect(drawn).toHaveLength(0)
+    } finally {
+      err.mockRestore()
+      vi.useRealTimers()
+    }
+    await loadArt({ image: stubImages() })
+  })
+
+  it('the motion sheets start only once every static picture has settled (a stalled one by its 8 s timeout), through the same image factory', async () => {
+    vi.useFakeTimers()
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const srcs: string[] = []
+      const image = () => {
+        let src = ''
+        const img: any = {
+          onload: null, onerror: null,
+          get src() { return src },
+          set src(v: string) { src = v; srcs.push(v); if (!v.includes('/art/monster-3-6.png')) queueMicrotask(() => img.onload?.()) },
+        }
+        return img
+      }
+      const animated = Object.keys(readManifest()).filter((n) => /^(soldier|monster|boss|chest)-/.test(n))
+      let done = false
+      loadArt({ image }).then(() => { done = true })
+      await vi.advanceTimersByTimeAsync(7999)
+      expect(srcs.filter((v) => sheetName(v))).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(done).toBe(true)
+      expect(srcs.map(sheetName).filter(Boolean).sort()).toEqual([...animated].sort())
+    } finally {
+      err.mockRestore()
+      vi.useRealTimers()
+    }
+    await loadArt({ image: stubImages() })
+  })
+
+  /** Records drawSprite's transform and draws in order (an offscreen canvas records its own, as `made`). */
+  const opsCtx = () => {
+    const ops: unknown[][] = []
+    return {
+      ops,
+      ctx: {
+        globalAlpha: 1, imageSmoothingEnabled: true,
+        save() {}, restore() {},
+        translate(x: number, y: number) { ops.push(['translate', x, y]) },
+        scale(x: number, y: number) { ops.push(['scale', x, y]) },
+        drawImage(...a: unknown[]) { ops.push(['drawImage', ...a]) },
+      },
+    }
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+
+  it('drawSprite with `frame` draws that frame of the motion sheet, padded round the picture\'s box; its flash is the sheet\'s silhouette, mirrored with it', async () => {
+    try {
+      await loadArt({ image: stubImages([], { size: sheetSizes([10, 5]) }) })
+      await tick()
+      made = []
+      const name = 'monster-5-8'
+      const m = readManifest()[name]
+      const w = m.w * 2, h = m.h * 2
+      const fw = m.w + 20, fh = m.h + 10
+      const { ops, ctx } = opsCtx()
+      drawSprite(ctx, name, 10, 20, 2, { frame: 7, flip: true, flash: 1, tint: '#FFD34D' })
+      const sheet = ops[2][1] as any
+      expect(sheetName(sheet.src)).toBe(name)
+      const sil = ops[3][1] as any
+      // frame 7: the second column of the second row; the padding (10, 5 image px) at the drawn scale on each side
+      expect(ops).toEqual([
+        ['translate', 10 + w, 20], ['scale', -1, 1],
+        ['drawImage', sheet, fw, fh, fw, fh, -20, -10, w + 40, h + 20],
+        ['drawImage', sil, fw, fh, fw, fh, -20, -10, w + 40, h + 20],
+      ])
+      expect(sil.ops).toEqual([
+        ['drawImage', sheet, 0, 0],
+        ['=globalCompositeOperation', 'source-in'],
+        ['=fillStyle', '#ffd34d'],
+        ['fillRect', 0, 0, 6 * fw, 2 * fh],
+      ])
+      // frame 0 is the top-left frame; with no frame the picture itself is drawn
+      const b = opsCtx()
+      drawSprite(b.ctx, name, 0, 0, 2, { frame: 0 })
+      expect(b.ops[1]).toEqual(['drawImage', sheet, 0, 0, fw, fh, -20, -10, w + 40, h + 20])
+      const c = opsCtx()
+      drawSprite(c.ctx, name, 0, 0, 2)
+      expect(sheetName((c.ops[1][1] as any).src)).toBeNull()
+      expect(c.ops[1].slice(2)).toEqual([0, 0, w, h])
+    } finally {
+      await loadArt({ image: stubImages() })
+    }
+  })
+
+  it('a sheet still loading (its size known, not complete) is not used, so a flash then does not keep an empty silhouette', async () => {
+    try {
+      const held: any[] = []
+      // The pictures load at once; each sheet has its size but is not complete until the test lets it finish.
+      const image = () => {
+        let src = ''
+        const img: any = {
+          onload: null, onerror: null,
+          get src() { return src },
+          set src(v: string) {
+            src = v
+            const name = sheetName(v)
+            if (!name) { queueMicrotask(() => img.onload?.()); return }
+            const [sw, sh] = sheetSizes([10, 5])(v)!
+            Object.assign(img, { complete: false, width: sw, naturalWidth: sw, height: sh, naturalHeight: sh })
+            held.push(img)
+          },
+        }
+        return img
+      }
+      await loadArt({ image })
+      await tick()
+      made = []
+      const name = 'monster-5-8'
+      const m = readManifest()[name]
+      const a = opsCtx()
+      drawSprite(a.ctx, name, 0, 0, 2, { frame: 3, flash: 1 })
+      expect(sheetName((a.ops[1][1] as any).src)).toBeNull()
+      expect(a.ops[1].slice(2)).toEqual([0, 0, m.w * 2, m.h * 2])
+      expect((a.ops[2][1] as any).ops.at(-1)).toEqual(['fillRect', 0, 0, m.w, m.h])
+      // once it has loaded, the sheet and its own silhouette are drawn
+      const sheet = held.find((s) => sheetName(s.src) === name)
+      sheet.complete = true
+      sheet.onload?.()
+      const b = opsCtx()
+      drawSprite(b.ctx, name, 0, 0, 2, { frame: 3, flash: 1 })
+      expect(b.ops[1][1]).toBe(sheet)
+      expect((b.ops[2][1] as any).ops.at(-1)).toEqual(['fillRect', 0, 0, sheet.width, sheet.height])
+    } finally {
+      await loadArt({ image: stubImages() })
+    }
+  })
+
+  it('withTimeout: the promise\'s answer if it settles within 8 s (leaving no timer), else null at 8 s', async () => {
+    vi.useFakeTimers()
+    try {
+      expect(await withTimeout(Promise.resolve(5))).toBe(5)
+      expect(vi.getTimerCount()).toBe(0)
+      let out: unknown = 'pending'
+      withTimeout(new Promise(() => {})).then((v: unknown) => { out = v })
+      await vi.advanceTimersByTimeAsync(7999)
+      expect(out).toBe('pending')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(out).toBeNull()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('spriteInfo reads a palette sprite and an image sprite alike; hasSprite knows both', () => {

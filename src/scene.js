@@ -768,7 +768,9 @@ export function leverHit(layout, x, y) {
 
 /**
  * `reducedMotion`: true or false, or left out to follow prefers-reduced-motion. `now`: a clock for the ambient
- * embers only; every beat is drawn from (state, beat, t) alone, so the same arguments draw the same frame.
+ * embers and the fighters' idle frames only; everything a beat draws comes from (state, beat, t) alone, so the same
+ * arguments at the same clock draw the same frame. `kingdom`, `hellfire`: the two worlds' background images (one that
+ * has not loaded yet is painted in at the first frame after it has).
  */
 export function createScene(canvas, { reducedMotion, now = () => globalThis.performance?.now() ?? 0, lineRoom = 0, kingdom = null, hellfire: inferno = null } = {}) {
   const ctx = canvas.getContext('2d');
@@ -802,9 +804,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   const landscapes = { normal: kingdom, feature: inferno };
+  // Kept until the next resize; one painted without its landscape (still loading, or past boot's 8 s wait for it) is
+  // painted again at the first frame after the landscape arrives.
   function backdrop(world) {
-    if (!backdrops.has(world)) backdrops.set(world, paintBackdrop(world, L, landscapes[world]));
-    return backdrops.get(world);
+    const art = landscapes[world];
+    let b = backdrops.get(world);
+    if (!b || (!b.art && art?.naturalWidth)) backdrops.set(world, b = { canvas: paintBackdrop(world, L, art), art: !!art?.naturalWidth });
+    return b.canvas;
   }
   function chrome(world) {
     if (!chromes.has(world)) chromes.set(world, paintChrome(world, L));
@@ -1593,7 +1599,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   let onWalkway = false;
   function drawFighter(name, rest, back, { frame, dx, dy, alpha, flash, tint, sx, sy, rot, rise }, labels) {
     const box = moved(rest, dx, dy);
-    const look = { frame: reduced() || rise < 1 ? null : frame ?? Math.floor(now() / 180 + box.x) % 6, flip: box.flip, flash, tint, size: [box.w, box.h] };
+    // The idle cycle runs on the clock, offset by where the fighter rests (not where a walk has moved it).
+    const look = { frame: reduced() || rise < 1 ? null : frame ?? Math.floor(now() / 180 + rest.x) % 6, flip: box.flip, flash, tint, size: [box.w, box.h] };
     faded(alpha, () => {
       if (onWalkway) {
         const s = L.s, x = Math.round(box.x + box.w / 2), r = Math.min(14*s, Math.round(box.w*.42));
@@ -1876,7 +1883,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function bossMeter() {
     const unit = Math.max(1, Math.round(L.dpr));
     const cx = L.laneX + L.laneW / 2;
-    const barW = Math.floor(Math.min(.67 * L.laneW, L.laneW - 2 * ((L.speedWidth || 64 * L.dpr) + 9 * unit)));
+    const barW = Math.max(0, Math.floor(Math.min(.67 * L.laneW, L.laneW - 2 * ((L.speedWidth || 64 * L.dpr) + 9 * unit))));
     const barH = Math.round(L.font * 1.45);
     const y = L.laneTop + L.hudH + 6 * unit;
     return { unit, cx, barW, barH, y, bottom: y + barH + 4 * unit };
@@ -1884,6 +1891,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   function drawLordLabels(boss, hp, trail) {
     const { unit: u, cx, barW: w, barH: h, y } = bossMeter();
+    if (w <= 0) return; // a lane too narrow for the meter
     const max = Math.max(1, num(boss.maxHp, 1));
     const hpStr = S.lordHp(Math.max(0, Math.round(num(hp))), max);
     const x = Math.round(cx - w / 2);
@@ -2876,10 +2884,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * resize(). `reels`: the whole cabinet (crest and lever too); `art`: the cabinet's art origin and px size (art px
    * (x, y) is at art.x + x·art.r, art.y + y·art.r); `symbols`: the three column windows; `lane`: the battle window's
    * inside (`top` is the window's top, over its stats bar; `ground` the platforms' bottom, `bottom` the inside's);
-   * `bar`: the stats bar; `banner`: the end banner's band; `window`: the framed window; `lever`: where a tap pulls
+   * `bar`: the stats bar; `banner`: the end banner's band; `window`: the framed window (placeLine and the browser check
+   * read it); `lever`: where a tap pulls
    * the lever (at least 44×44);
    * `lord`: where the Armored Giant stands, any tier's (its art, head to feet); `side`: in portrait, the free wall right of the
-   * cabinet's body under the lever (to the scene's edge), or null.
+   * cabinet's body under the lever (to the scene's edge), or null (only the unit tests read it now).
    */
   function layout() {
     if (!L) return null;

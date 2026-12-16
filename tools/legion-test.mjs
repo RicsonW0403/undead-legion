@@ -1163,7 +1163,7 @@ for (const size of [{ width: 320, height: 568 }, LANDSCAPE]) {
       && !(await hook(page)).sounds.includes('bossHit') && (await save(page)).spins.length === 1);
     if (sz === '320x568') {
       check(`${sz}: mid-Boss fight, the framed window shows the Undead Lord, its HP and the stats bar`,
-        [S.undeadLord, S.feature].every((x) => drawn.includes(x)) && drawn.some((x) => /^Stage \d+$/.test(x)), drawn.filter((x) => /Lord|Stage|Feature/.test(x)).join(', '));
+        [S.undeadLord, S.feature].every((x) => drawn.includes(x)) && drawn.some((x) => /^Stage \d+$/.test(x)), drawn.filter((x) => /Giant|Stage|Feature/.test(x)).join(', '));
       await page.screenshot({ path: `shots/game-cabinet-boss-${sz}.png` });
     }
     const sb = await spinBtn(page);

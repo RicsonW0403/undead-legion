@@ -67,6 +67,10 @@ Object.assign(S, {
   manualBattle: 'Manual Battle',
   battleNote: 'Same result either way — Manual only sets the pace',
   battleCountdown: (s) => `Auto Start ${s}`,
+  /** The Boss Warning's reward, the tier's Clear Prize in bets: "Reward 1101×". */
+  battleReward: (x) => `Reward ${x}×`,
+  /** One of the Boss Warning's Giant's Treasure chips: "2×". */
+  battleTreasure: (x) => `${x}×`,
   strike: 'Strike ⚔',
   strikeLeft: (s) => `${s} s`,
   critTimes: (x) => `${S.crit} ×${x}`,
