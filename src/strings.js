@@ -42,6 +42,8 @@ Object.assign(S, {
   tierBanner: (n) => `${S.feature} · Tier ${n}`,
   noFeature: 'NO FEATURE · 2 CRYSTALS', // a near miss, as column 3 stops
   featureTier: (n) => `☠ ${S.feature.toUpperCase()} · TIER ${n}`, // crystals: straight into Feature Spin
+  summoned: (type, level) => `${(S.soldiers[type] ?? '').toUpperCase()} LV${level} SUMMONED!`, // the winning cells framed
+  levelThreeBanner: (type) => `LV3 ${(S.soldiers[type] ?? '').toUpperCase()} · ALL NINE!`, // a level 3 soldier lands
   totalBanner: (multiplier) => `Total ${multiplier}`,
   maxWin: (multiplier) => `MAX WIN ${multiplier}`,
 });

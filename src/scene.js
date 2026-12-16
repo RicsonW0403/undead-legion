@@ -41,7 +41,9 @@
 // The lever is pulled by each reels beat (leverFx) and looks ready (a ruby knob) while setLever(true) says a spin could
 // start. A reels beat (TL.spin) spins the columns and stops them in turn with an overshoot; then a nudge, an empty
 // spin's dim, a crystal near miss (column 3 slow in a purple frame, NO FEATURE) or a crystal win's purple frames and tier
-// banner.
+// banner. The normal world's opening summon (R6, summonTimes) frames its winning cells in gold under a gold SUMMONED
+// banner, turns them into orbs of light that merge at the reels' centre and arc into the window (drawn over everything,
+// so the light crosses the window's edge), and lands its soldier there; level 3 adds slow motion, a letterbox and a dim.
 // The lane has 5 stone platforms: the soldier stands on the leftmost with the queue behind it, the monster on the
 // rightmost, and the middle ones are walking room. Each fighter's labels are a health bar (a hit leaves a white "just
 // lost" trail that drains; a heal shows its gain in pale green, then the bar fills to it), the HP number and a type
@@ -560,6 +562,26 @@ function markerAt(P, colX, color, edge) {
   if (edge) P(cx - 3, y + 3, 6, 0, edge);
 }
 
+/** A framed cell (art px, its top-left at x, y) in `light` (CELL_LIGHT): the inset edge and the two-tone fill. */
+function frameCell(P, x, y, light) {
+  P(x, y, CELL, CELL, light.edge);
+  P(x + 1, y + 1, CELL - 2, CELL / 2 - 1, light.fill[0]);
+  P(x + 1, y + CELL / 2, CELL - 2, CELL / 2 - 1, light.fill[1]);
+}
+/** A framed cell's outer glow on context `g`: two rings in `light.glow` round it, 1 and 2 art px out, fading. */
+function glowCell(g, P, x, y, light) {
+  const base = g.globalAlpha;
+  CELL_GLOW.forEach((a, k) => {
+    const d = k + 1;
+    g.globalAlpha = base * a;
+    P(x - d, y - d, CELL + 2 * d, 1, light.glow);
+    P(x - d, y + CELL - 1 + d, CELL + 2 * d, 1, light.glow);
+    P(x - d, y - d + 1, 1, CELL + 2 * d - 2, light.glow);
+    P(x + CELL - 1 + d, y - d + 1, 1, CELL + 2 * d - 2, light.glow);
+  });
+  g.globalAlpha = base;
+}
+
 // ---------- beats ----------
 
 const clamp01 = v => clamp(v, 0, 1);
@@ -596,8 +618,15 @@ const LOSER = 0.65; // losing cells dim to 35 % from the frames' start
 const NEAR_VIGNETTE = 0.5; // the near miss's dark vignette over the whole scene's edges
 const PURPLE_GLOW = '#b46aff';
 const GRAY = { flash: 0.85, tint: '#9a96a0' }; // a near miss's crystals gone out: a grey silhouette over them
-/** A lit or framed cell: its 1 art px edge and its fill (gold for a soldier win, purple for crystals). */
-const CELL_LIGHT = { gold: ['#d0901e', '#ffe39a'], purple: ['#8a3ad8', '#ecd4ff'] };
+/**
+ * A lit or framed cell (demo reels(): an inset frame, a warm fill and an outer glow): its 1 art px `edge`, its `fill`
+ * (top half, bottom half) and the `glow` round it, 2 art px fading out. Gold for a soldier win, purple for crystals.
+ */
+const CELL_LIGHT = {
+  gold: { edge: '#ffd04a', fill: ['#a8782a', '#7a5216'], glow: '#ffd04a' },
+  purple: { edge: '#8a3ad8', fill: ['#ecd4ff', '#ecd4ff'], glow: PURPLE_GLOW },
+};
+const CELL_GLOW = [0.55, 0.25]; // the glow's two rings, 1 and 2 art px out
 
 // Fractions of a beat (a hit's and a counter's timelines are TL's ms, src/playback.js).
 const CHEST_POPUP = 0.38; // a chest's opening: its popups (the gold's multiplier, the feature chest's line) rise from here
@@ -663,14 +692,72 @@ const FLASH_MS = 150; // FX-09: the flash fades over 150 ms from contact
 const VIGNETTE_MS = 250; // B4: the counter's red vignette
 const FALL_GRAY = 0.65; // B9: the window desaturated to 35 %
 
+// The normal world's opening summon (R6, TL.summon): the winning cells framed, the orbs, the flight and the landing.
+const ORB = { r: 16, core: 0.45, spark: 3 }; // spec px: a cell's orb, its white core (× r), a trail spark's size
+const ARC = 160; // spec px: the flight's arc peaks this far above the straight line
+const SUMMON_DIM = 0.55; // level 3: the window dimmed 55 %
+const LETTERBOX = 44; // level 3: the letterbox bars, spec px
+const PILLAR = { ms: 400, colors: ['#dfe6f0', '#ffd04a'] }; // level 2 silver, level 3 gold
+const RING_MS = 360; // the landing's ring grows to its radius over this
+const SUMMON_GOLD = { fill: '#ffd04a', edge: '#07040a', text: '#07040a' }; // the SUMMONED banner (demo: gold, dark text)
+/** playback's test for an annotated opening summon (beatMs and beatWarps use the same). */
+const hasFrom = b => Array.isArray(b?.from) && b.from.length > 0;
+/**
+ * An opening summon's moments, real ms into its beat (null for any other beat): `head` (the cells turn to orbs),
+ * `merge` (they meet at the reels' centre), `flight` (the merged orb leaves; level 3 holds TL.summon.l3Hold first),
+ * `drop` (it reaches the stand and the soldier drops), `land` (the drop's end: the landing), `end` (beatMs). Taken back
+ * from beatMs, so they agree with playback's length; `level` is 1..3 (3 only when playback's warp has it).
+ */
+export function summonTimes(b) {
+  if (!isObj(b) || b.e !== 'summon' || !hasFrom(b)) return null;
+  const T = TL.summon;
+  const level = b.soldier?.level === 3 ? 3 : b.soldier?.level === 2 ? 2 : 1;
+  const head = (b.from.length - 1) * T.frame + 2 * T.bump;
+  const merge = head + T.toCentre;
+  const flight = merge + (level === 3 ? T.l3Hold : 0);
+  const end = beatMs(b);
+  const land = end - (level === 3 ? T.l3Tail : T.tail);
+  return { level, head, merge, flight, drop: land - T.drop, land, end };
+}
+/**
+ * The merged orb's way from `from` to `to` ({ x, y }, device px) at u (0..1): a quadratic arc whose middle stands `lift`
+ * above the straight line's, lowered as needed so the arc never rises above `top`.
+ */
+export function orbPath(from, to, u, { lift = 0, top = -Infinity } = {}) {
+  const mx = (from.x + to.x) / 2;
+  const my = (from.y + to.y) / 2;
+  // The arc's highest point for a control point at cy (y down): at the ends, or where its slope is 0.
+  const highest = cy => {
+    const den = from.y - 2 * cy + to.y;
+    const k = den > 0 ? clamp01((from.y - cy) / den) : 0;
+    return Math.min(from.y, to.y, (1 - k) ** 2 * from.y + 2 * k * (1 - k) * cy + k * k * to.y);
+  };
+  let cy = my - 2 * Math.max(0, lift);
+  if (highest(cy) < top) {
+    // the highest control point that keeps the arc at `top` or under it (highest() falls as cy falls)
+    let lo = cy;
+    let hi = my;
+    for (let i = 0; i < 30; i++) {
+      const c = (lo + hi) / 2;
+      if (highest(c) < top) lo = c; else hi = c;
+    }
+    cy = Math.min(hi, my);
+  }
+  const k = clamp01(u);
+  return { x: (1 - k) ** 2 * from.x + 2 * k * (1 - k) * mx + k * k * to.x, y: (1 - k) ** 2 * from.y + 2 * k * (1 - k) * cy + k * k * to.y };
+}
+
 /**
  * The beat's screen effects at progress t: `shake` (spec px of amplitude) and `rot` (degrees) for the battle window,
  * `flashSoldier` / `flashMonster` (0..1) in `tintSoldier` / `tintMonster` (the monster's is the Lord's too), `vignette`
  * (0..1, the counter's red edges) and `gray` (0..1, the window's desaturation: the fall's). A hit or counter's run on
  * the beat's animation ms (beatClock): from contact, held through the hit-stop. A chest landing in the lane shakes the
  * window (SHAKE.land: a kill's first chest at TL.kill.chest.land, a further chest at TL.drop.land), and TL.heal into a
- * heal's opening the soldier flashes green. `reduced` (the player's
- * prefers-reduced-motion) turns off the shake and the flashes; the vignette and the grey stay.
+ * heal's opening the soldier flashes green. The normal world's opening summon (summonTimes) adds three fields:
+ * `flashWhite` (0..1, a white flash over the window), `dim` (0..1, the window darkened) and `letterbox` (spec px, the
+ * bars' height); it shakes S1 / S2 / S3 by level from its landing and flashes the soldier in its type's colour (GLOW).
+ * `reduced` (the player's prefers-reduced-motion) turns off the shake and the flashes; the vignette, the grey, the dim
+ * and the letterbox stay.
  */
 export function beatFx(beat, t, reduced) {
   const fx = { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0, tintSoldier: TINT.white, tintMonster: TINT.white, vignette: 0, gray: 0 };
@@ -738,8 +825,28 @@ export function beatFx(beat, t, reduced) {
     case 'enterFeature':
       if (k >= 0.1 && k < BURN[1] - 0.1) fx.shake = 2.5;
       break;
+    case 'summon': {
+      // R6's landing (an opening summon with `from` only; any other summon is drawn as before and has no effects here),
+      // in real ms (the slow motion is over by then): the window shakes S1 / S2 / S3 by level and the soldier flashes
+      // its type's colour. Level 3: a 25 % white flash, and the dim and the letterbox, in over the hold after the merge
+      // and out TL.summon.l3Clear after the landing (no flash, so they play under reduced motion).
+      const T = summonTimes(beat);
+      if (!T) break;
+      const since = ms - T.land;
+      Object.assign(fx, { flashWhite: 0, dim: 0, letterbox: 0, tintSoldier: pick(GLOW, beat.soldier?.type) ?? GLOW[0] });
+      if (since >= 0) shake([SHAKE.S1, SHAKE.S2, SHAKE.S3][T.level - 1], since);
+      fx.flashSoldier = flash(since);
+      if (T.level === 3) {
+        fx.flashWhite = 0.25 * flash(since);
+        const clear = T.land + TL.summon.l3Clear;
+        const on = span(ms, T.merge, T.flight) * (1 - span(ms, clear, clear + FADE_MS));
+        fx.dim = SUMMON_DIM * on;
+        fx.letterbox = LETTERBOX * on;
+      }
+      break;
+    }
   }
-  if (reduced) Object.assign(fx, { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0 });
+  if (reduced) Object.assign(fx, { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0 }, 'flashWhite' in fx ? { flashWhite: 0 } : {});
   return fx;
 }
 
@@ -1190,6 +1297,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
+  /** R6 level 3's letterbox: dark bars `px` spec px tall along the inside's top and bottom (unshaken). */
+  function letterbox(px) {
+    if (!(px > 0)) return;
+    const { x, y, w, h } = insideOf(L);
+    const bar = Math.min(Math.round(px * L.sp), Math.floor(h / 4));
+    ctx.fillStyle = '#07040a';
+    ctx.fillRect(x, y, w, bar);
+    ctx.fillRect(x, y + h - bar, w, bar);
+  }
+
   /** Spec px to device px for a particle: at least `least` device px (an art pixel), so it still reads. */
   const dot = (px, least = L.s) => Math.max(least, Math.round(px * L.sp));
 
@@ -1336,9 +1453,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * low by the overshoot and settling; a nudge's column 3 stops one cell off and slides into place; a near miss's two
    * crystals pulse and glow while column 3 runs slow in its purple frame, then go grey; an empty spin's board dims; a
    * crystal win's cells are framed in purple one by one from the verdict, each bumping twice, the others dimmed. A
-   * soldier win shows its plain board (its frames are the summon's).
+   * soldier win shows its plain board (its frames are the summon's). `summon` { ms, order, head, land } is an opening
+   * summon `ms` into its beat (summonTimes): its winning cells (`order`) framed in gold one by one from 0 ms, each bumping
+   * twice, the others dimmed until the landing; from `head` the winning cells are empty (they have left as orbs).
    */
-  function drawReels(cells, hell, spin = null) {
+  function drawReels(cells, hell, spin = null, summon = null) {
     const r = L.rs;
     const ox = L.cabX;
     const oy = L.cabY;
@@ -1347,14 +1466,19 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const shown = valid(cells);
     const read = spin ? spinRead(cells, spin.world) : readBoard(cells);
     const T = TL.spin;
-    const ms = spin ? num(spin.ms) : 0;
+    const ms = spin ? num(spin.ms) : summon ? num(summon.ms) : 0;
     const fx = spin?.fx ?? spinFx(null, 0, true);
     const drum = hell ? DRUM.hell : DRUM.normal;
-    const light = read.win === 3 ? CELL_LIGHT.purple : CELL_LIGHT.gold;
-    // The lit cells and when each was framed (still: long ago); a crystal win's from the verdict, k·TL.spin.frame apart.
-    const framed = !spin ? new Map(read.order.map(i => [i, -Infinity]))
-      : read.win === 3 && ms >= VERDICT ? new Map(read.order.map((i, k) => [i, VERDICT + k * T.frame])) : new Map();
-    const losers = spin && read.win === 3 && ms >= VERDICT ? LOSER : 0;
+    const light = read.win === 3 && !summon ? CELL_LIGHT.purple : CELL_LIGHT.gold;
+    // The lit cells and when each was framed (still: long ago); a crystal win's from the verdict, k·TL.spin.frame apart;
+    // a summon's from 0 ms, k·TL.summon.frame apart.
+    const framed = summon ? new Map(summon.order.map((i, k) => [i, k * TL.summon.frame]))
+      : !spin ? new Map(read.order.map(i => [i, -Infinity]))
+        : read.win === 3 && ms >= VERDICT ? new Map(read.order.map((i, k) => [i, VERDICT + k * T.frame])) : new Map();
+    const losers = summon ? LOSER * (1 - span(ms, summon.land, summon.land + FADE_MS))
+      : spin && read.win === 3 && ms >= VERDICT ? LOSER : 0;
+    const gone = i => summon && ms >= summon.head && framed.has(i); // a winning cell its orb has left
+    const glows = []; // the framed cells' places (art px), for their glow after the columns
     const stops = stopsOf(read);
     const over = OVERSHOOT;
     /** The bump of a cell framed `since` ms ago: 1 → 1.14 → 1 twice, TL.spin.bump each. */
@@ -1425,11 +1549,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
             const sym = shown ? shown[i] : null;
             const cy = y + row * CELL;
             const at = framed.get(i);
-            const on = at !== undefined && ms >= at;
+            const empty = gone(i);
+            const on = at !== undefined && ms >= at && !empty;
+            if (at !== undefined && ms >= at) lit = true;
             if (on) {
-              lit = true;
-              P(x, cy, CELL, CELL, light[0]);
-              P(x + 1, cy + 1, CELL - 2, CELL - 2, light[1]);
+              frameCell(P, x, cy, light);
+              glows.push([x, cy]);
             }
             const crystal = spin && sym === 3 && (read.nearMiss || read.win === 3);
             if (crystal && fx.slowCol3) {
@@ -1439,10 +1564,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
               P(x, cy, CELL, CELL, PURPLE_GLOW);
               ctx.restore();
             }
-            const scale = (on && spin ? bump(ms - at) : 1) * (crystal ? fx.pulse : 1);
+            const scale = (on && (spin || summon) ? bump(ms - at) : 1) * (crystal ? fx.pulse : 1);
             const gray = crystal && read.nearMiss ? fx.gray : 0;
-            if (sym !== null) symbolAt(sym, x, top + row * CELL * r + drop, { scale, gray, alpha: 1 - 0.65 * gray });
-            if (losers && at === undefined) P(x, cy, CELL, CELL, `rgba(7, 4, 10, ${losers})`);
+            if (sym !== null && !empty) symbolAt(sym, x, top + row * CELL * r + drop, { scale, gray, alpha: 1 - 0.65 * gray });
+            if (losers > 0 && at === undefined) P(x, cy, CELL, CELL, `rgba(7, 4, 10, ${losers})`);
           }
         }
       }
@@ -1451,7 +1576,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       DRUM.curve.forEach((c, k) => { P(x, y + k, CELL, 1, c); P(x, y + 3 * CELL - 1 - k, CELL, 1, c); });
       ctx.restore();
       if (lit) {
-        const mark = read.win === 3 ? PURPLE_GLOW : '#ffd04a';
+        const mark = light.glow;
         markerAt(P, COL_X[col], mark);
         ctx.save();
         ctx.globalAlpha = 0.3;
@@ -1459,6 +1584,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         ctx.restore();
       }
     }
+    // The framed cells' outer glow, outside the columns' clips (over the bevels and a neighbour's edge).
+    for (const [x, cy] of glows) glowCell(ctx, P, x, cy, light);
     if (fx.colFrame > 0) {
       // A near miss: column 3's window in a purple frame, its glow pulsing (demo pulseCol).
       const fx0 = COL_X[2];
@@ -2349,7 +2476,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
 
     // ----- the soldier -----
-    if (e === 'summon' && isObj(b.soldier) && legion) {
+    const r6 = summonTimes(b);
+    if (r6 && isObj(b.soldier)) {
+      summonLanding(st, b, r6, ms, fx, t);
+    } else if (e === 'summon' && isObj(b.soldier) && legion) {
       legionSummon(st, b, t);
     } else if (e === 'summon' && isObj(b.soldier)) {
       const rise = easeOut(span(t, 0.05, 0.6));
@@ -2703,6 +2833,187 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
+   * R6's landing, in the window, `ms` real ms into an opening summon (summonTimes `T`): nothing new until the drop
+   * (a soldier already there stays); then the soldier drops 140 spec px over TL.summon.drop, fading in, and lands in its
+   * type's colour: a ring out to 90 + level·30 spec px, 12 + level·8 clods and points of light, the flash (beatFx) and,
+   * from level 2, a pillar of light (silver, level 3 gold). Its labels come after the landing; no text over its head.
+   */
+  function summonLanding(st, b, T, ms, fx, t) {
+    const s = L.s;
+    const first = standAt(0);
+    if (ms < T.drop) {
+      if (st.soldier) drawSoldier(st.soldier, first);
+      return;
+    }
+    const color = pick(GLOW, b.soldier.type) ?? GLOW[0];
+    const box = soldierArt(b.soldier, first) ?? boxAt(first);
+    const x = Math.round(mid(box));
+    const since = ms - T.land;
+    if (T.level >= 2) pillar(x, box.feet, since, PILLAR.colors[T.level - 2]);
+    landRing(x, box.feet, since, (90 + 30 * T.level) * L.sp, color);
+    const k = span(ms, T.drop, T.land);
+    bodyGlow(x, bodyY(box), 70 * L.sp, fx.tintSoldier, fx.flashSoldier);
+    drawSoldier(b.soldier, first, { dy: -snap(140 * L.sp * (1 - easeIn(k))), alpha: k, frame: k < 1 ? 0 : undefined,
+      flash: fx.flashSoldier, tint: fx.tintSoldier, labels: span(ms, T.land, T.land + FADE_MS) });
+    landBurst(x, box.feet, since, 12 + 8 * T.level, color);
+    multPopups(b.soldier, box.right + 4 * s, box.top + 10 * s, t, color, 'left', T.land / T.end);
+  }
+
+  /** R6's landing ring: an ellipse round the feet (x, y) growing to radius `rad` (device px) over RING_MS, fading. */
+  function landRing(x, y, since, rad, color) {
+    if (!(since >= 0 && since < RING_MS)) return;
+    const k = since / RING_MS;
+    const rx = Math.max(1, rad * lerp(0.25, 1, easeOut(k)));
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha *= 1 - easeIn(k);
+    ctx.lineWidth = Math.max(L.s, Math.round(5 * L.sp));
+    ctx.beginPath();
+    ctx.ellipse(x, Math.round(y), rx, rx * 0.3, 0, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** R6's pillar of light from the feet (x, y) up to the window's top, PILLAR.ms from the landing, narrowing as it fades. */
+  function pillar(x, y, since, color) {
+    if (!(since >= 0 && since < PILLAR.ms)) return;
+    const k = since / PILLAR.ms;
+    const top = insideOf(L).y;
+    ctx.save();
+    ctx.fillStyle = color;
+    for (const [w, a] of [[48, 0.2], [30, 0.3], [12, 0.6]]) {
+      const half = Math.max(L.s, snap((w * L.sp * (1 - 0.5 * k)) / 2));
+      ctx.globalAlpha = a * (1 - easeIn(k));
+      ctx.fillRect(x - half, top, 2 * half, y - top);
+    }
+    ctx.restore();
+  }
+
+  /** R6's landing burst at the feet (x, y): `n` clods of earth (even) and points of `color` light (odd), thrown up. */
+  function landBurst(x, y, since, n, color) {
+    if (!(since >= 0)) return;
+    const parts = burst(611, n, since, { angle: [-165, -15], speed: [150, 380], gravity: 1100, floor: 0, life: [380, 620], size: [3, 6] });
+    const base = ctx.globalAlpha;
+    ctx.save();
+    parts.forEach((p, i) => {
+      if (p.alpha <= 0) return;
+      const w = dot(p.size);
+      ctx.globalAlpha = base * p.alpha;
+      ctx.fillStyle = i % 2 ? color : '#4a3826';
+      ctx.fillRect(Math.round(x + p.x * L.sp - w / 2), Math.round(y + p.y * L.sp - w), w, w);
+    });
+    ctx.restore();
+  }
+
+  /** A disc of radius `rad` (device px) at (x, y) in whole art px (L.s), row by row. */
+  function disc(x, y, rad, color, alpha) {
+    const u = L.s;
+    const x0 = Math.round(x / u) * u;
+    const y0 = Math.round(y / u) * u;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    if (rad < u) {
+      ctx.fillRect(x0 - u / 2, y0 - u / 2, u, u);
+      return;
+    }
+    const n = Math.ceil(rad / u);
+    for (let j = -n; j < n; j++) {
+      const yc = (j + 0.5) * u;
+      if (Math.abs(yc) > rad) continue;
+      const hw = Math.round(Math.sqrt(rad * rad - yc * yc) / u) * u;
+      if (hw > 0) ctx.fillRect(x0 - hw, y0 + j * u, 2 * hw, u);
+    }
+  }
+  /**
+   * An orb of light of radius `rad` (device px): a faint halo, a dark rim (so a pale orb still shows on the pale drums),
+   * the body in `color`, a white core.
+   */
+  function orb(x, y, rad, color, alpha = 1) {
+    if (!(alpha > 0 && rad > 0)) return;
+    disc(x, y, rad * 1.4, color, 0.22 * alpha);
+    disc(x, y, rad + L.s, '#2a1a0a', 0.4 * alpha);
+    disc(x, y, rad, color, 0.9 * alpha);
+    disc(x, y, rad * ORB.core, '#ffffff', alpha);
+  }
+
+  /**
+   * R6's light, over the whole scene (`ms` real and `anim` animation ms into an opening summon, summonTimes `T`): from
+   * `head` each winning cell (`order`) is an orb that flies, accelerating, to the reels' centre; at `merge` they are one
+   * orb of radius 20 + level·10 with a ring; from `flight` it arcs (ARC spec px over the straight line, never off the
+   * canvas's top) to over the soldier's stand, dropping sparks in the type's colour, its size going from the reels'
+   * scale to the lane's; as the soldier drops it fades into it. Spec px are a cell's 88th at the reels (a cell's orb is
+   * 0.36 of the cell across) and L.sp in the lane. The flight's progress is in animation ms (level 3's slow motion).
+   */
+  function drawOrbs(b, T, order, ms, anim) {
+    const out = TL.summon.drop / 2; // the orb fades into the dropping soldier over this
+    if (!(ms >= T.head && ms < T.drop + out)) return;
+    const color = pick(GLOW, b.soldier?.type) ?? GLOW[0];
+    const r = L.rs;
+    const cellAt = i => ({ x: L.cabX + (COL_X[i % 3] + 1 + CELL / 2) * r, y: L.cabY + (COL_Y + 1 + Math.floor(i / 3) * CELL + CELL / 2) * r });
+    const centre = cellAt(4);
+    const reel = (CELL * r) / 88; // device px per spec px at the reels
+    const big = 20 + 10 * T.level;
+    ctx.save();
+    if (ms < T.merge) {
+      const u = easeIn(span(ms, T.head, T.merge));
+      for (const i of order) {
+        const c = cellAt(i);
+        orb(lerp(c.x, centre.x, u), lerp(c.y, centre.y, u), ORB.r * reel, color);
+      }
+    } else if (ms < T.flight) {
+      const since = ms - T.merge;
+      orb(centre.x, centre.y, big * reel * lerp(0.7, 1, easeOut(span(since, 0, 120))), color);
+      mergeRing(centre, big * reel, since, color);
+    } else {
+      // The flight, in animation ms from its start to the drop's.
+      const at = v => beatClock(b, v / T.end, reduced()).anim;
+      const a0 = at(T.flight);
+      const len = Math.max(1, at(T.drop) - a0);
+      const box = isObj(b.soldier) ? soldierArt(b.soldier, standAt(0)) ?? boxAt(standAt(0)) : boxAt(standAt(0));
+      const to = { x: mid(box), y: bodyY(box) - 140 * L.sp };
+      const unit = u => lerp(reel, L.sp, u);
+      const where = a => {
+        const u = easeInOut(clamp01(a / len));
+        return orbPath(centre, to, u, { lift: ARC * L.sp, top: big * unit(u) });
+      };
+      const a = clamp(anim - a0, 0, len);
+      const u = easeInOut(a / len);
+      if (ms < T.drop) {
+        mergeRing(centre, big * reel, ms - T.merge, color);
+        for (const p of sparks(where, a, { every: 16, life: 260, seed: 61, jitter: 8 * unit(u) })) {
+          const w = Math.max(L.s, snap(ORB.spark * unit(u) * (0.6 + p.k)));
+          ctx.globalAlpha = p.k;
+          ctx.fillStyle = color;
+          ctx.fillRect(Math.round(p.x - w / 2), Math.round(p.y - w / 2), w, w);
+        }
+        // the band of light behind it: smaller, fainter orbs along the last stretch of its way
+        for (let j = 5; j >= 1; j--) {
+          const p = where(a - j * 14);
+          orb(p.x, p.y, big * unit(u) * (1 - j * 0.13), color, 0.5 * (1 - j / 6));
+        }
+      }
+      const p = where(a);
+      const fade = 1 - span(ms, T.drop, T.drop + out);
+      orb(p.x, p.y, big * unit(u) * lerp(0.5, 1, fade), color, fade);
+    }
+    ctx.restore();
+  }
+  /** The merge's ring round (c.x, c.y): out from `rad` to twice it over TL.summon.toCentre ms, fading. */
+  function mergeRing(c, rad, since, color) {
+    const len = TL.summon.toCentre;
+    if (!(since >= 0 && since < len)) return;
+    const k = since / len;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 1 - k;
+    ctx.lineWidth = Math.max(L.s, Math.round(rad / 6));
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, rad * lerp(1, 2, easeOut(k)), 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
    * A summon in a V7.2 Feature Spin. An opening one opens the next coffin and its soldier rises out of it with its
    * type line only; the first goes into the fight (the entry reveal), the others walk back to the queue. A
    * Reinforcement (no coffin left) walks in from the left to the back of the queue. Boosts stay hidden in the queue.
@@ -2855,13 +3166,46 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     text(shown, right, cy, { size: Math.round(size * 1.25), color: '#ffd04a', align: 'right', weight: 900 });
   }
 
-  /** A banner's band ({ cy, h }), the width its text has (`available`) and its letters' size, made smaller to fit. */
-  function bannerFit(str, scale) {
+  /**
+   * A banner's band ({ cy, h }), the width its text has (`available`) and its letters' size, made smaller to fit (with
+   * `padEm` ems of the size more on each side: a boxed banner's padding).
+   */
+  function bannerFit(str, scale, padEm = 0) {
     const full = Math.round(L.font * scale);
     const { cy, h } = bannerBand(L, scale);
     const available = L.laneW - (cy - h / 2 < L.speedBottom ? L.speedWidth : 0);
-    const size = Math.min(full, Math.floor((full * (available - 2 * L.pad)) / Math.max(1, textWidth(str, full, 900))));
+    const size = Math.min(full, Math.floor((full * (available - 2 * L.pad)) / Math.max(1, textWidth(str, full, 900) + 2 * padEm * full)));
     return { cy, h, available, size };
+  }
+
+  const GOLD_PAD = 0.5; // a gold banner's padding each side, ems
+  /** A gold banner's box (demo reels(): gold, a dark edge, dark letters), fit to its text: { x, y, w, h, line, cx, cy, size }. */
+  function goldBox(str, scale) {
+    const { cy, available, size } = bannerFit(str, scale, GOLD_PAD);
+    const w = textWidth(str, size, 900) + 2 * Math.round(size * GOLD_PAD);
+    const h = Math.round(size * 1.45);
+    const cx = L.laneX + available / 2;
+    return { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, line: Math.max(2, L.s), cx, cy, size };
+  }
+  function drawGoldBanner(str, scale = 1.6) {
+    const g = goldBox(str, scale);
+    ctx.fillStyle = SUMMON_GOLD.edge;
+    ctx.fillRect(g.x - g.line, g.y - g.line, g.w + 2 * g.line, g.h + 2 * g.line);
+    ctx.fillStyle = SUMMON_GOLD.fill;
+    ctx.fillRect(g.x, g.y, g.w, g.h);
+    text(str, g.cx, g.cy + 1, { size: g.size, align: 'center', weight: 900, color: SUMMON_GOLD.text, stroke: SUMMON_GOLD.fill });
+  }
+
+  /**
+   * R6's banners, `ms` real ms into an opening summon (summonTimes `T`): S.summoned (gold) pops as the last cell is
+   * framed and goes at the merge; at level 3, S.levelThreeBanner pops at the landing for the rest of the beat (1100 ms).
+   */
+  function summonBanners(b, T, ms) {
+    const type = b.soldier?.type;
+    if (!pick(S.soldiers, type)) return;
+    const framed = (b.from.length - 1) * TL.summon.frame;
+    if (ms < T.merge) faded(1 - span(ms, T.merge - FADE_MS, T.merge), () => popBanner(ms - framed, S.summoned(type, T.level), { gold: true }));
+    if (T.level === 3 && ms >= T.land) faded(1 - span(ms, T.end - FADE_MS, T.end), () => popBanner(ms - T.land, S.levelThreeBanner(type), { gold: true }));
   }
 
   /** A band across the lane with `str` in it, its letters made smaller if it would not fit. Returns { cy, h }. */
@@ -2945,6 +3289,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const k = failed ? span(raw, FAIL_HOLD, 1) : raw;
     const fx = beatFx(b, raw, reduced());
     const sfx = spinFx(b, raw, reduced()); // the cabinet's: a reels beat's
+    const r6 = summonTimes(b); // the normal world's opening summon (R6), or null
+    const r6ms = r6 ? beatClock(b, raw, reduced()).ms : 0;
     const back = e === 'exitFeature' && st.paused.length > 0; // returning to the paused forest
 
     // The world the reels and the cabinet's glow are in (it changes halfway through the way in or out of Feature Spin).
@@ -2983,6 +3329,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.drawImage(backdrop(st.world), inside.x, inside.y);
       if (st.world === 'feature') drawEmbers();
     }
+    if (fx.dim > 0) {
+      // R6 level 3: the world dimmed (the platforms, the queue and the soldier stay lit)
+      ctx.fillStyle = `rgba(0, 0, 0, ${fx.dim})`;
+      ctx.fillRect(inside.x, inside.y, inside.w, inside.h);
+    }
     const total = drawLane(st, b, k, fx);
     // Display artwork only. These units and reel faces never enter a round or replay.
     const welcome = kingdom?.naturalWidth && !b && !st.reels && !st.monster && !st.soldier && !hell && !st.total;
@@ -3010,6 +3361,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
     desaturate(fx.gray); // the whole inside (it does not shake)
     vignette(fx.vignette); // on the window's edges, which do not shake
+    if (r6) {
+      // R6: the white flash, the letterbox bars over it (unshaken, inside the window), then the gold banners over them
+      if (fx.flashWhite > 0) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${fx.flashWhite})`;
+        ctx.fillRect(inside.x, inside.y, inside.w, inside.h);
+      }
+      letterbox(fx.letterbox);
+      summonBanners(b, r6, r6ms);
+    }
     ctx.restore();
 
     // The cabinet: the reels in their windows, and the lever (pulled by a reels beat). A spin shakes the cabinet only:
@@ -3029,7 +3389,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.translate(Math.round((rand(step, 1) * 2 - 1) * amp), Math.round((rand(step, 3) * 2 - 1) * amp));
       ctx.drawImage(chrome(hell ? 'feature' : 'normal'), 0, 0); // all of it, so no unshifted edge shows inside the clip
     }
-    drawReels(welcome ? [0,2,1, 1,3,0, 4,2,5] : cells, hell, spin);
+    const order = r6 ? b.from.filter(i => Number.isInteger(i) && i >= 0 && i < 9) : [];
+    drawReels(welcome ? [0,2,1, 1,3,0, 4,2,5] : cells, hell, spin, r6 ? { ms: r6ms, order, head: r6.head, land: r6.land } : null);
     const pull = leverFx(b, raw, reduced());
     drawLever(leverOn || pull.swing !== 0, pull.swing, pull.flash); // in hand while it swings
     ctx.restore();
@@ -3054,6 +3415,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
     const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
     drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown);
+    // R6: the light from the reels to the battlefield, over everything (it crosses the window's edge and its stats bar)
+    if (r6) drawOrbs(b, r6, order, r6ms, beatClock(b, raw, reduced()).anim);
     darkEdges(sfx.vignette); // a near miss's, over the whole scene (the cabinet and the window), unshaken
     ctx.restore();
   }
@@ -3082,15 +3445,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function popBanner(since, str, style) {
     if (!(since >= 0)) return;
     const k = clamp01(since / TL.spin.bump);
-    const { cy, available, size } = bannerFit(str, style.scale ?? 1.6);
-    const peak = clamp(available / (textWidth(str, size, 900) + 2 * L.pad), 1, 1.18);
+    const scale = style.scale ?? 1.6;
+    const { cy, available, size } = bannerFit(str, scale, style.gold ? GOLD_PAD : 0);
+    const wide = style.gold ? goldBox(str, scale).w : textWidth(str, size, 900);
+    const peak = clamp(available / (wide + 2 * L.pad), 1, 1.18);
     const sc = k < 0.6 ? lerp(0.2, peak, easeOut(k / 0.6)) : lerp(peak, 1, easeInOut((k - 0.6) / 0.4));
     const cx = L.laneX + available / 2; // the text's centre
     faded(k < 0.6 ? k / 0.6 : 1, () => {
       ctx.translate(cx, cy);
       ctx.scale(sc, sc);
       ctx.translate(-cx, -cy);
-      drawBanner(str, style);
+      if (style.gold) drawGoldBanner(str, scale); else drawBanner(str, style);
     });
   }
 

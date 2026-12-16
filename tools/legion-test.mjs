@@ -37,6 +37,12 @@
 //   a nudge (down and up) one cell off just before 1300 ms and landed at its end, a near miss at 1500 ms (column 3's purple frame, the
 //   dark edges) and 3000 ms (NO FEATURE, the crystals grey), a crystal win at its banner (purple frames, the tier
 //   banner), the same frame drawn twice identical, an empty spin's end with no dim left. Shots: shots/spin-*-<size>.png.
+// - the summon (FX Part 2, R6) at 390×844, 320×568 and 844×390, drawn with __legion.draw: a Heavy Armour level 2 summon's
+//   winning cells framed in gold and its "HEAVY ARMOUR LV2 SUMMONED!" in a gold box inside the window, off the symbols,
+//   the lever, Skip and Spin; mid-flight the light both inside and outside the window's rectangle in one frame (pixels
+//   near white or its blue, changed from the frame before the merge); the same frame twice identical; a stored no-line
+//   board (four Infantry) framed, then four orbs; a level 3 landing's letterbox (dark rows at the inside's top and
+//   bottom) and its "LV3 KNIGHT · ALL NINE!" banner. Shots: shots/summon-*-<size>.png.
 // - the owner's art (Art A), at a phone's pixel ratio (deviceScaleFactor 3) at 390×844, 844×390 and 320×568: each
 //   state drawn with __legion.draw(state, beat, t) on the ?mode=local page (window.__texts cleared first), the reels
 //   [0, 1, 2, 0, 1, 2, 3, 4, 5]: per monster tier T, its Lv4 (soldier type (T − 1) % 3 at level 1, config (T − 1)·5)
@@ -1313,6 +1319,190 @@ for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
     const still = await drawSpin(page, spinState(SPIN.empty), null, 0);
     const worst = Math.max(...empty.cells.map((c, i) => cellDiff(c, still.cells[i])));
     check(`spin ${sz}: an empty spin at its end has no dim left`, worst < 0.5, `worst cell diff ${worst.toFixed(2)}`);
+  }, size);
+}
+
+// ---------- The summon (FX Part 2, R6): the normal world's opening summon (annotate's `from`), drawn with __legion.draw ----------
+const summonBeat = (type, level, from) => ({ e: 'summon', world: 'normal', queued: false, from,
+  soldier: { type, level, hp: RULES.soldiers[type].hp, atk: RULES.soldiers[type].atk[level - 1], maxHp: RULES.soldiers[type].hp, initialHp: RULES.soldiers[type].hp } });
+/** An opening summon's moments (real ms, as src/scene.js summonTimes has them): the orbs leave, merge, fly, land. */
+const summonMoments = (b) => {
+  const T = TL.summon;
+  const head = (b.from.length - 1) * T.frame + 2 * T.bump;
+  const end = beatMs(b);
+  const land = end - (b.soldier.level === 3 ? T.l3Tail : T.tail);
+  return { head, merge: head + T.toCentre, flight: head + T.toCentre + (b.soldier.level === 3 ? T.l3Hold : 0), drop: land - T.drop, land, end };
+};
+const SUMMON = {
+  l2: { reels: [1, 1, 1, 1, 4, 1, 0, 1, 2], beat: summonBeat(1, 2, [0, 1, 2, 3, 5, 7]) }, // a row of Heavy Armour, six in all
+  l3: { reels: [2, 2, 2, 2, 2, 2, 2, 2, 2], beat: summonBeat(2, 3, [0, 1, 2, 3, 4, 5, 6, 7, 8]) },
+  noLine: { reels: [0, 0, 1, 1, 4, 0, 0, 2, 2], beat: summonBeat(0, 1, [0, 1, 5, 6]) }, // a stored board: four Infantry, no line
+};
+/**
+ * Draws (state, beat) at each of `times` (ms) and reads back, per frame: `light` (pixels near white or near `rgb`, the
+ * type's colour, that differ from the reference frame at `refMs`) inside and outside the window's rectangle, `hash`
+ * (the whole canvas), the banner's gold box (`banner`, CSS px, around the text `str` where it was drawn, or null) and,
+ * with `cells`, the nine symbol boxes' framed edges (art (COL_X + 1, 12 + 18·row + 9): the cell's left edge, half way
+ * down) and their centres (art (COL_X + 10, 21 + 18·row)).
+ */
+const drawSummon = (page, state, beat, times, { refMs = null, rgb = [255, 255, 255], str = null } = {}) => page.evaluate(({ state, beat, ts, ref, rgb, str }) => {
+  const c = document.getElementById('scene');
+  const g = c.getContext('2d');
+  const k = c.width / c.getBoundingClientRect().width;
+  const { art, window: win } = window.__legion.layout;
+  const W = c.width, H = c.height;
+  const inWin = (x, y) => x >= win.x * k && x < (win.x + win.w) * k && y >= win.y * k && y < (win.y + win.h) * k;
+  const dev = (x, y) => [Math.round((art.x + x * art.r) * k), Math.round((art.y + y * art.r) * k)];
+  const pixel = (d, x, y) => { const i = (y * W + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+  const near = (p, q, tol) => p.every((v, i) => Math.abs(v - q[i]) <= tol);
+  let refData = null;
+  if (ref != null) {
+    window.__legion.draw(state, beat, ref);
+    refData = g.getImageData(0, 0, W, H).data;
+  }
+  // Where the banner's text was drawn (fillText through the transform), recorded for `str`.
+  const fill = CanvasRenderingContext2D.prototype.fillText;
+  let textAt = null;
+  CanvasRenderingContext2D.prototype.fillText = function (s, x, y, ...rest) {
+    if (s === str) {
+      const m = this.measureText(s);
+      const t = this.getTransform();
+      const left = this.textAlign === 'center' ? x - m.width / 2 : x;
+      textAt = { x: t.a * left + t.e, y: t.d * y + t.f, w: t.a * m.width };
+    }
+    return fill.call(this, s, x, y, ...rest);
+  };
+  const out = [];
+  try {
+    for (const t of ts) {
+      textAt = null;
+      window.__texts.clear();
+      window.__legion.draw(state, beat, t);
+      const d = g.getImageData(0, 0, W, H).data;
+      let inside = 0, outside = 0;
+      if (refData) {
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          const p = [d[i], d[i + 1], d[i + 2]];
+          if (Math.abs(p[0] - refData[i]) + Math.abs(p[1] - refData[i + 1]) + Math.abs(p[2] - refData[i + 2]) < 40) continue;
+          if (!(near(p, [255, 255, 255], 16) || near(p, rgb, 24))) continue;
+          if (inWin(x, y)) inside++; else outside++;
+        }
+      }
+      // The gold box round the banner's text: from the text's ends outwards along its middle row, up and down its middle.
+      let banner = null;
+      if (textAt) {
+        const gold = (x, y) => x >= 0 && y >= 0 && x < W && y < H && near(pixel(d, Math.round(x), Math.round(y)), [255, 208, 74], 8);
+        const cy = Math.round(textAt.y);
+        let l = Math.round(textAt.x) - 1, r = Math.round(textAt.x + textAt.w) + 1, u = cy, b = cy;
+        const cx = Math.round(textAt.x - 2);
+        while (l > 0 && !gold(l, cy)) l--; // past the first letter's edge, onto the gold
+        while (gold(l - 1, cy)) l--;
+        while (r < W - 1 && !gold(r, cy)) r++;
+        while (gold(r + 1, cy)) r++;
+        while (gold(cx, u - 1)) u--;
+        while (gold(cx, b + 1)) b++;
+        banner = { x: l / k, y: u / k, w: (r - l + 1) / k, h: (b - u + 1) / k };
+      }
+      let hash = 2166136261;
+      for (let i = 0; i < d.length; i++) hash = Math.imul(hash ^ d[i], 16777619);
+      const edges = [];
+      const centres = [];
+      for (let i = 0; i < 9; i++) {
+        const [x, y] = dev([3, 25, 47][i % 3] + 1, 12 + 18 * Math.floor(i / 3) + 9);
+        edges.push(pixel(d, x, y));
+        const [cx2, cy2] = dev([3, 25, 47][i % 3] + 10, 21 + 18 * Math.floor(i / 3));
+        centres.push(pixel(d, cx2, cy2));
+      }
+      out.push({ inside, outside, hash, banner, edges, centres, texts: [...window.__texts] });
+    }
+  } finally {
+    CanvasRenderingContext2D.prototype.fillText = fill;
+  }
+  return out;
+}, { state, beat, ts: times.map((ms) => ms / beatMs(beat)), ref: refMs == null ? null : refMs / beatMs(beat), rgb, str });
+const goldEdge = ([R, G, B]) => R > 235 && G > 190 && G < 225 && B < 110; // #ffd04a
+/** Whether two CSS boxes overlap. */
+const boxesHit = (a, b) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
+  const sz = `${size.width}x${size.height}`;
+  await group(`summon ${sz}`, 'mode=local', async ({ page }) => {
+    // The frames and the banner: just before the orbs leave, every winning cell is framed in gold and
+    // the banner "HEAVY ARMOUR LV2 SUMMONED!" stands in the window, off the symbols, the lever, Skip and Spin.
+    const l2 = SUMMON.l2;
+    const m2 = summonMoments(l2.beat);
+    const str = S.summoned(1, 2);
+    const framedAt = m2.head - 10; // every cell framed, its bumps over; the banner popped and not yet fading
+    const [framed] = await drawSummon(page, spinState(l2.reels), l2.beat, [framedAt], { str });
+    await page.screenshot({ path: `shots/summon-framed-${sz}.png` });
+    const wins = l2.beat.from;
+    check(`summon ${sz}: the winning cells framed in gold, the others not`,
+      wins.every((i) => goldEdge(framed.edges[i])) && [4, 6, 8].every((i) => !goldEdge(framed.edges[i])), JSON.stringify(framed.edges));
+    const controls = await page.evaluate(() => {
+      const main = document.getElementById('main').getBoundingClientRect();
+      const rel = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left - main.left, y: r.top - main.top, w: r.width, h: r.height }; };
+      return { skip: rel('#skip-btn'), spin: rel('#spin-btn') };
+    });
+    const L = await page.evaluate(() => window.__legion.layout);
+    const ban = framed.banner;
+    const within = ban && ban.x >= L.window.x - 0.5 && ban.y >= L.window.y - 0.5 && ban.x + ban.w <= L.window.x + L.window.w + 0.5 && ban.y + ban.h <= L.window.y + L.window.h + 0.5;
+    const hits = ban ? [['symbols', L.symbols], ['lever', L.lever], ['Skip', controls.skip], ['Spin', controls.spin]].filter(([, b]) => boxesHit(ban, b)).map(([n]) => n) : [];
+    check(`summon ${sz}: "${str}" in a gold box inside the window, off the symbols, the lever, Skip and Spin`,
+      framed.texts.includes(str) && ban && ban.w > 20 && ban.h > 8 && within && hits.length === 0,
+      JSON.stringify({ texts: framed.texts, banner: ban, window: L.window, hits }));
+    // Mid-flight: the light (the orb and its trail) both inside and outside the window's rectangle, in one frame.
+    const flight = Array.from({ length: 24 }, (_, i) => Math.round(m2.flight + ((m2.drop - m2.flight) * (i + 0.5)) / 24));
+    const frames = await drawSummon(page, spinState(l2.reels), l2.beat, flight, { refMs: m2.merge - 1, rgb: [0x86, 0xb8, 0xff] });
+    const across = frames.findIndex((f) => f.inside > 0 && f.outside > 0);
+    if (across >= 0) {
+      await drawSummon(page, spinState(l2.reels), l2.beat, [flight[across]]);
+      await page.screenshot({ path: `shots/summon-flight-${sz}.png` });
+    }
+    check(`summon ${sz}: mid-flight the light crosses the window's edge (light inside and outside it in one frame)`,
+      across >= 0, JSON.stringify(frames.map((f, i) => [flight[i], f.inside, f.outside])));
+    // The same frame twice (mid-flight): pixel-identical.
+    const at = flight[Math.max(0, across)];
+    const [a, b] = await drawSummon(page, spinState(l2.reels), l2.beat, [at, at]);
+    check(`summon ${sz}: the same frame drawn twice is pixel-identical`, a.hash === b.hash, `${a.hash} ${b.hash}`);
+    // A stored no-line board: four frames, then four orbs (each cell empty, an orb on its way to the centre).
+    const nl = SUMMON.noLine;
+    const mn = summonMoments(nl.beat);
+    const [nlFramed, nlOrbs] = await drawSummon(page, spinState(nl.reels), nl.beat, [mn.head - 1, mn.head + 20], { refMs: mn.head - 1, rgb: [0xf0, 0xdc, 0xa0] });
+    await page.screenshot({ path: `shots/summon-noline-orbs-${sz}.png` });
+    const lit = nlFramed.edges.flatMap((p, i) => (goldEdge(p) ? [i] : []));
+    check(`summon ${sz}: a stored no-line board frames its four Infantry`, JSON.stringify(lit) === JSON.stringify(nl.beat.from), JSON.stringify(lit));
+    // 20 ms after the head the orbs have barely left: an orb's white core at each winning cell's centre, none elsewhere.
+    const white = (p) => p.every((v) => v >= 240);
+    const cores = nlOrbs.centres.flatMap((p, i) => (white(p) ? [i] : []));
+    check(`summon ${sz}: then four orbs leave the four cells`, JSON.stringify(cores) === JSON.stringify(nl.beat.from) && nlOrbs.outside > 0,
+      JSON.stringify({ cores, centres: nlOrbs.centres, light: nlOrbs.outside }));
+    // Level 3 at its landing (+40 ms): the letterbox's dark rows at the inside's top and bottom (at its left edge, clear
+    // of the banner), not yet there before the merge; then the level 3 banner in gold.
+    const l3 = SUMMON.l3;
+    const m3 = summonMoments(l3.beat);
+    const rows = await page.evaluate(() => {
+      const L = window.__legion.layout;
+      return { x: L.lane.x + 2, top: L.bar.y + L.bar.h + 2, bottom: L.lane.bottom - 3 };
+    });
+    const darkAt = (when) => page.evaluate(({ state, beat, t, rows }) => {
+      window.__legion.draw(state, beat, t);
+      const c = document.getElementById('scene');
+      const k = c.width / c.getBoundingClientRect().width;
+      const g = c.getContext('2d');
+      const px = (y) => [...g.getImageData(Math.round(rows.x * k), Math.round(y * k), 1, 1).data].slice(0, 3);
+      return [px(rows.top), px(rows.bottom)];
+    }, { state: spinState(l3.reels), beat: l3.beat, t: when / beatMs(l3.beat), rows });
+    const dark = (p) => p[0] + p[1] + p[2] < 40;
+    const landed = await darkAt(m3.land + 40);
+    await drawSummon(page, spinState(l3.reels), l3.beat, [m3.land + 40]);
+    await page.screenshot({ path: `shots/summon-l3-landing-${sz}.png` });
+    const before = await darkAt(m3.merge - 10);
+    check(`summon ${sz}: a level 3 landing: the letterbox's rows dark at the window's top and bottom (not before the merge)`,
+      landed.every(dark) && !before.every(dark), JSON.stringify({ landed, before }));
+    const [l3Late] = await drawSummon(page, spinState(l3.reels), l3.beat, [m3.land + 500], { str: S.levelThreeBanner(2) });
+    check(`summon ${sz}: a level 3 landing shows "${S.levelThreeBanner(2)}" in gold`, l3Late.texts.includes(S.levelThreeBanner(2)) && !!l3Late.banner,
+      JSON.stringify({ texts: l3Late.texts, banner: l3Late.banner }));
+    await page.screenshot({ path: `shots/summon-l3-banner-${sz}.png` });
   }, size);
 }
 

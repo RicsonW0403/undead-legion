@@ -12,7 +12,7 @@ import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
 import { TRAIL, annotate, apply, beatMs, initialState, readBoard } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
-import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit, spinFx } from '../src/scene.js'
+import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit, orbPath, spinFx, summonTimes } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
 import { drawSprite, loadArt } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
@@ -214,8 +214,12 @@ describe('scene hardening', () => {
       { e: 'summon', soldier: { type: 7 }, queued: true }, { e: 'takeover', soldier: 99 }, { e: 'mystery' },
       { e: 'monster', tier: 9, hp: 'x' }, { e: 'kill' }, { e: 'gold' }, { e: 'heal' }, { e: 'enterFeature', tier: 8 },
       { e: 'exitFeature' }, { e: 'end' }, { e: 'fall' }, { e: 'featureChest' }, null, 'reels', 42,
+      // opening summons with `from`: junk cells, no soldier, an unknown type or level, and over a state with no reels
+      { e: 'summon', world: 'normal', from: [99, -1, 'x', 4.5] }, { e: 'summon', world: 'normal', soldier: { type: 7, level: 9 }, from: [0, 1, 2] },
+      { e: 'summon', world: 'normal', soldier: { type: 2, level: 3 }, from: Array.from({ length: 9 }, (_, i) => i) },
     ]
     for (const b of beats) for (const t of [0, 0.5, 1, -1, 2, NaN]) expect(() => sc.render(state, b, t)).not.toThrow()
+    for (const t of [0, 0.3, 0.6, 0.9]) expect(() => sc.render({ ...initialState(), reels: null }, beats.at(-1), t)).not.toThrow()
   })
 })
 
@@ -291,6 +295,110 @@ describe('beatFx', () => {
     expect(Math.max(...Array.from({ length: 41 }, (_, i) => beatFx({ e: 'enterFeature', tier: 1 }, i / 40, false).shake))).toBe(2.5)
     expect(Math.max(...Array.from({ length: 41 }, (_, i) => beatFx({ e: 'boss', hp: 10 }, i / 40, false).shake))).toBe(2.5)
     expect(beatFx({ e: 'bossFall' }, 0.1, false).shake).toBe(5)
+  })
+
+  // The normal world's opening summon (annotate's `from`): n winning cells; the landing is the drop's end, the beat's
+  // tail (300 ms, level 3 1100 ms) before its end.
+  const summonOf = (type: number, level: number, n: number) =>
+    ({ e: 'summon', world: 'normal', queued: false, soldier: { type, level, hp: 100, atk: 10 }, from: Array.from({ length: n }, (_, i) => i) })
+  const landOf = (b: any) => beatMs(b) - (b.soldier.level === 3 ? 1100 : 300)
+  const summonAt = (b: any, ms: number, reduced = false) => beatFx(b, ms / beatMs(b), reduced)
+
+  it('beatFx: a summon lands with S1/S2/S3 by level', () => {
+    const cases: [any, number][] = [[summonOf(0, 1, 3), 2], [summonOf(1, 2, 6), 5], [summonOf(2, 3, 9), 10]]
+    for (const [b, peak] of cases) {
+      const land = landOf(b)
+      expect(summonAt(b, land - 5).shake).toBe(0)
+      expect(summonAt(b, land - 5).flashSoldier).toBe(0)
+      expect(summonAt(b, land + 1).shake).toBeGreaterThan(0.9 * peak)
+      expect(summonAt(b, land + 1).shake).toBeLessThanOrEqual(peak)
+      // the soldier flashes its type's colour at the landing (FX-09's 150 ms fade)
+      expect(summonAt(b, land + 1)).toMatchObject({ tintSoldier: ['#f0dca0', '#86b8ff', '#5cf2ff'][b.soldier.type] })
+      expect(summonAt(b, land + 1).flashSoldier).toBeGreaterThan(0.9)
+      expect(summonAt(b, land + 200).flashSoldier).toBe(0)
+      expect(summonAt(b, land + 1, true).shake).toBe(0)
+      expect(summonAt(b, land + 1, true).flashSoldier).toBe(0)
+    }
+    // S3 turns the window too
+    expect(summonAt(cases[2][0], landOf(cases[2][0]) + 1).rot).toBeGreaterThan(1)
+    // levels 1 and 2 never dim, letterbox or flash white
+    for (const [b] of cases.slice(0, 2)) for (let ms = 0; ms <= beatMs(b); ms += 50) {
+      expect(summonAt(b, ms)).toMatchObject({ dim: 0, letterbox: 0, flashWhite: 0 })
+    }
+  })
+
+  it('beatFx: a level 3 summon dims, letterboxes and flashes white; reduced motion keeps the dim and the letterbox only', () => {
+    const b = summonOf(2, 3, 9)
+    const land = landOf(b)
+    const merge = 8 * 120 + 700 + 300
+    // in over the 320 ms after the merge, held through the flight and the landing, clearing 900 ms after the landing
+    expect(summonAt(b, merge - 5)).toMatchObject({ dim: 0, letterbox: 0 })
+    expect(summonAt(b, merge + 320 + 5)).toMatchObject({ dim: 0.55, letterbox: 44 })
+    expect(summonAt(b, land + 5)).toMatchObject({ dim: 0.55, letterbox: 44 })
+    expect(summonAt(b, land + 890)).toMatchObject({ dim: 0.55, letterbox: 44 })
+    expect(summonAt(b, land + 1060)).toMatchObject({ dim: 0, letterbox: 0 })
+    const mid = summonAt(b, merge + 160)
+    expect(mid.dim).toBeGreaterThan(0)
+    expect(mid.dim).toBeLessThan(0.55)
+    // a 25 % white flash at the landing
+    expect(summonAt(b, land - 5).flashWhite).toBe(0)
+    expect(summonAt(b, land + 1).flashWhite).toBeGreaterThan(0.2)
+    expect(summonAt(b, land + 1).flashWhite).toBeLessThanOrEqual(0.25)
+    expect(summonAt(b, land + 300).flashWhite).toBe(0)
+    // reduced motion: no shake, no flashes; the dim and the letterbox stay (no slow motion: the landing is at the same real ms)
+    for (const ms of [land + 1, land + 50, land + 500]) {
+      const fx = summonAt(b, ms, true)
+      expect([fx.shake, fx.rot, fx.flashSoldier, fx.flashMonster, fx.flashWhite]).toEqual([0, 0, 0, 0, 0])
+      expect(fx).toMatchObject({ dim: 0.55, letterbox: 44 })
+    }
+  })
+
+  it('beatFx: a Feature Spin summon (no from) is unchanged', () => {
+    const today = { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0, tintSoldier: '#FFFFFF', tintMonster: '#FFFFFF', vignette: 0, gray: 0 }
+    const beats = [
+      { e: 'summon', world: 'feature', queued: false, soldier: { type: 2, level: 3, hp: 100, atk: 10 } },
+      { e: 'summon', world: 'feature', queued: true, soldier: { type: 1, level: 2, hp: 100, atk: 10 } },
+      { e: 'summon', world: 'normal', queued: false, soldier: { type: 0, level: 1, hp: 100, atk: 10 } }, // not annotated
+      { e: 'summon', world: 'normal', queued: false, soldier: { type: 0, level: 3, hp: 100, atk: 10 }, from: [] },
+    ]
+    for (const b of beats) for (const t of ts) for (const reduced of [false, true]) expect(beatFx(b, t, reduced)).toEqual(today)
+  })
+})
+
+describe('the opening summon (R6)', () => {
+  const summonOf = (level: number, n: number) =>
+    ({ e: 'summon', world: 'normal', queued: false, soldier: { type: 1, level, hp: 100, atk: 10 }, from: Array.from({ length: n }, (_, i) => i) })
+
+  it('summonTimes: its moments agree with beatMs, levels 1 to 3; any other beat has none', () => {
+    for (const [level, n] of [[1, 3], [1, 5], [2, 6], [3, 9]]) {
+      const b = summonOf(level, n)
+      const T = summonTimes(b)
+      const head = (n - 1) * 120 + 700
+      expect(T).toEqual({ level, head, merge: head + 300, flight: head + 300 + (level === 3 ? 320 : 0),
+        drop: T.land - 220, land: beatMs(b) - (level === 3 ? 1100 : 300), end: beatMs(b) })
+      // the flight: 450 ms, or 1000 real ms at level 3 (700 animation ms with its first 600 at half speed)
+      expect(T.drop - T.flight).toBe(level === 3 ? 1000 : 450)
+    }
+    for (const b of [null, { e: 'summon' }, { e: 'summon', from: [] }, { e: 'reels', from: [0] }, { e: 'summon', world: 'feature', soldier: { type: 0, level: 1 } }]) {
+      expect(summonTimes(b)).toBeNull()
+    }
+  })
+
+  it('orbPath: from its start to its end on an arc lifted over the straight line, never above its top', () => {
+    const a = { x: 100, y: 300 }, z = { x: 500, y: 400 }
+    expect(orbPath(a, z, 0, { lift: 160 })).toEqual(a)
+    expect(orbPath(a, z, 1, { lift: 160 })).toEqual(z)
+    const mid = orbPath(a, z, 0.5, { lift: 160 })
+    expect(mid.x).toBeCloseTo(300)
+    expect(mid.y).toBeCloseTo(350 - 160) // the arc's middle stands `lift` over the line's
+    expect(orbPath(a, z, 0.5, { lift: 0 }).y).toBeCloseTo(350)
+    // clamped: no point of it above `top`, and it still bows up as far as that allows
+    const ys = Array.from({ length: 101 }, (_, i) => orbPath(a, z, i / 100, { lift: 600, top: 120 }).y)
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(120 - 0.01)
+    expect(Math.min(...ys)).toBeLessThan(121)
+    // out-of-range u stays on the ends
+    expect(orbPath(a, z, -1, { lift: 160 })).toEqual(a)
+    expect(orbPath(a, z, 2, { lift: 160 })).toEqual(z)
   })
 })
 
@@ -780,7 +888,7 @@ describe('the cabinet and the battle window', () => {
   })
 
   it('four visible blanks stay unlit while a matching soldier trio lights up', () => {
-    const lit = (reels: number[]) => rectsIn(callsAt({ ...initialState(), reels }, null, 0), '#ffe39a')
+    const lit = (reels: number[]) => rectsIn(callsAt({ ...initialState(), reels }, null, 0), '#a8782a') // the gold fill's top half (CELL_LIGHT.gold)
     expect(lit([4, 5, 4, 0, 5, 1, 2, 3, 0])).toHaveLength(0)
     expect(lit([4, 5, 4, 0, 5, 1, 0, 3, 0])).toHaveLength(3)
   })
