@@ -1,6 +1,5 @@
-// The page around the scene: the top bar (⌂, title, balance, bet −/+, win, Paytable, History, Mute), the line, the
-// Auto / Manual Battle dialog and Skip over the scene (placed from its layout), the bottom bar (speed, Auto with its
-// count picker, the top-up, Spin) and the modal. It only draws a view and reports taps; main.js owns the state.
+// Title bar, right-side tools, battle overlays, bottom betting controls and dialogs.
+// This module renders the view and reports taps. main.js owns the state.
 import { AUTO_COUNTS, FEATURE_TESTS } from './game.js';
 import { coins } from './format.js';
 import { S } from './strings.js';
@@ -61,8 +60,14 @@ export function createUI(on) {
   wire('#speed-btn', () => on.speed());
   wire('#skip-btn', () => on.skip());
   wire('#topup-btn', () => on.topUp());
-  wire('#pay-btn', () => on.paytable());
-  wire('#hist-btn', () => on.history());
+  const drawer = $('#game-drawer');
+  wire('#drawer-btn', () => drawer.showModal());
+  wire('#drawer-close', () => drawer.close());
+  drawer.addEventListener('click', e => {
+    if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close();
+  });
+  wire('#pay-btn', () => { drawer.close(); on.paytable(); });
+  wire('#hist-btn', () => { drawer.close(); on.history(); });
   wire('#buy-btn', () => on.buy());
   wire('#mute-btn', () => on.mute());
   // The dialog's button is hidden as it is pressed: its focus is dropped, so Space and Enter reach the page (a Strike).
@@ -115,7 +120,20 @@ export function render(v) {
   spin.querySelector('.act-price').textContent = strike ? (pending ? S.strikeLeft(seconds(v.battle.leftMs)) : '') : S.spinCost(coins(v.bet));
   const dialog = $('#battle-dialog');
   dialog.hidden = v.battle?.phase !== 'choosing';
-  if (!dialog.hidden) dialog.querySelector('.battle-left').textContent = S.battleCountdown(seconds(v.battle.leftMs));
+  if (!dialog.hidden) {
+    const tier = v.bossTier;
+    dialog.dataset.tier = tier;
+    const reward = v.bossRules.prize[tier - 1] / 100;
+    const values = v.bossRules.treasure.map(entry => entry.value / 100);
+    dialog.querySelector('#battle-reward').textContent = 'Reward ' + reward + 'x';
+    const mults = dialog.querySelector('#battle-mults');
+    mults.replaceChildren(...values.map(value => {
+      const chip = document.createElement('span');
+      chip.textContent = value + 'x';
+      return chip;
+    }));
+    dialog.querySelector('.battle-left').textContent = S.battleCountdown(seconds(v.battle.leftMs));
+  }
   $('#buy-btn').hidden = !v.buy?.shown;
   $('#buy-btn').disabled = !v.buy?.enabled;
   $('#buy-btn .act-price').textContent = v.buy?.from == null ? '' : S.buyFrom(coins(v.buy.from));
@@ -160,46 +178,41 @@ const skipBox = () => {
   return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
 };
 
-/**
- * Puts Skip, from the scene's layout (CSS px): over the scene's bottom-right corner, unless the Undead Lord would
- * stand under it there (a short battle window); then, smaller, on the wall right of the cabinet under its lever when
- * that holds it. Skip stays in one place through the round.
- */
+/** Anchor Skip inside the frame, moving it left of the giant on short screens. */
 export function placeSkip(layout) {
+  if (!layout?.lane) return;
   const el = $('#skip-btn');
-  el.classList.remove('side');
-  el.style.left = '';
-  el.style.top = '';
-  if (!layout?.side || !layout.lord) return;
-  if (!overlaps(skipBox(), layout.lord)) return;
-  el.classList.add('side');
-  const { side } = layout;
-  const w = el.offsetWidth;
-  const h = el.offsetHeight;
-  if (side.w < w + 6 || side.h < h + 4) { el.classList.remove('side'); return; } // nowhere better: the corner
-  el.style.left = `${Math.round(side.x + (side.w - w) / 2)}px`;
-  el.style.top = `${Math.round(side.y + side.h - h)}px`;
+  const { lane, lord } = layout;
+  const w = el.offsetWidth, h = el.offsetHeight;
+  let x = lane.x + lane.w - w - 5;
+  const y = lane.bottom - h - 5;
+  if (overlaps({ x, y, w, h }, lord)) x = Math.max(lane.x + 5, lord.x - w - 5);
+  el.style.left = Math.round(x) + 'px';
+  el.style.top = Math.round(y) + 'px';
 }
 
-/**
- * Puts the Auto / Manual Battle dialog over the battle window, from the scene's layout (CSS px): centred on the lane,
- * inside the scene, clear of Skip, and in portrait under the cabinet (the reels stay in sight).
- */
+/** Fit the warning above Skip, or beside it in short landscape windows. */
 export function placeBattle(layout) {
   const el = $('#battle-dialog');
   if (!layout || el.hidden) return;
-  const { width, height, lane, reels, landscape } = layout;
-  const win = layout.window ?? { x: 0, y: lane.top, w: width, h: height - lane.top };
-  const w = el.offsetWidth;
-  const h = el.offsetHeight;
+  const { width, height, lane, landscape, reels } = layout;
   const skip = skipBox();
-  const top = landscape ? 6 : reels.y + reels.h + 4;
-  // Skip in the window's corner: the dialog stays above its row; Skip beside the cabinet: the window's whole height.
-  const bottom = Math.min(height - 6, overlaps(skip, win) ? skip.y - 6 : win.y + win.h - 4);
-  const cx = Math.min(Math.max(lane.x + lane.w / 2, w / 2 + 8), width - w / 2 - 8);
+  const beside = landscape && height < 440 && skip.x - lane.x > 240;
+  const bottom = (beside ? height : skip.y) - 6;
+  const cx = landscape ? lane.x + lane.w / 2 : width / 2;
+  const room = beside ? 2 * (skip.x - cx) : landscape ? lane.w : width;
+  const top = !landscape && bottom - reels.y - reels.h >= 244 ? reels.y + reels.h + 4 : 6;
+  let w = Math.min(500, room - 12);
+  el.style.width = Math.floor(w) + 'px';
+  // Button touch targets stay 44px tall as the rest of the panel scales.
+  if (el.offsetHeight > bottom - top) {
+    w *= (bottom - top - 54) / (el.offsetHeight - 54);
+    el.style.width = Math.floor(w) + 'px';
+  }
+  const h = el.offsetHeight;
   const cy = Math.max(top + h / 2, Math.min((lane.top + lane.ground) / 2, bottom - h / 2));
-  el.style.left = `${Math.round(cx)}px`;
-  el.style.top = `${Math.round(cy)}px`;
+  el.style.left = Math.round(cx) + 'px';
+  el.style.top = Math.round(cy) + 'px';
 }
 
 /**
@@ -258,7 +271,7 @@ export function placeLine(layout) {
   // The width first: it decides how many rows the text wraps to, and so the height.
   // In landscape the line shares the ground strip with Skip (the scene's bottom-right corner): it keeps clear of it.
   const skip = skipBox();
-  const skipRoom = landscape ? 2 * ((skip.w || 76) + 14) : 0;
+  const skipRoom = landscape ? 2 * (lane.x + lane.w - skip.x + 4) : 0;
   el.style.maxWidth = `${Math.max(120, Math.round(landscape ? lane.w - 8 - skipRoom : width - 16))}px`;
   const h = el.offsetHeight || 30;
   let cx = width / 2;

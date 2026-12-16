@@ -30,17 +30,17 @@ function rig() {
 }
 
 describe('createBattle', () => {
-  it('a spin round holds before the boss event (the Lord not yet shown) with the choice open for 15 s', () => {
+  it('a spin round holds before the boss event (the Lord not yet shown) with the choice open for 10 s', () => {
     const r = rig()
     r.battle.begin('spin', false)
     expect(r.battle.view).toEqual({ phase: 'none', mode: null, leftMs: 0 })
     expect(r.battle.holdBefore({ e: 'legion', count: 3, strength: 87 })).toBe(false)
     expect(r.battle.holdBefore(BOSS)).toBe(true)
     expect(r.battle.view).toEqual({ phase: 'choosing', mode: null, leftMs: CHOICE_MS })
-    expect(CHOICE_MS).toBe(15_000)
+    expect(CHOICE_MS).toBe(10_000)
     expect(r.run(5000)).toBe(false)
     expect(r.battle.view.phase).toBe('choosing')
-    expect(r.battle.view.leftMs).toBe(10_000)
+    expect(r.battle.view.leftMs).toBe(5000)
   })
 
   it('choosing Manual Battle holds every bossHit until strike(), or 8 s', () => {
@@ -103,7 +103,7 @@ describe('createBattle', () => {
     expect(r.battle.view.mode).toBeNull()
   })
 
-  it('15 s with no choice is Auto Battle', () => {
+  it('10 s with no choice is Auto Battle', () => {
     const r = rig()
     r.battle.begin('replay', false)
     r.battle.holdBefore(BOSS)
@@ -134,7 +134,7 @@ describe('createBattle', () => {
     expect(r.battle.view.phase).toBe('choosing')
   })
 
-  it('time while hidden does not count: 10 s hidden then 5 s shown leaves 10 s of the choice', () => {
+  it('time while hidden does not count: 10 s hidden then 5 s shown leaves 5 s of the choice', () => {
     const r = rig()
     r.battle.begin('spin', false)
     r.battle.holdBefore(BOSS)
@@ -146,13 +146,13 @@ describe('createBattle', () => {
     expect(r.battle.tick()).toBe(false)
     expect(r.battle.view.leftMs).toBe(CHOICE_MS)
     r.run(5000)
-    expect(r.battle.view.leftMs).toBe(10_000)
+    expect(r.battle.view.leftMs).toBe(5000)
     // a frame that comes while hidden (the frames go on) counts nothing either
     r.hide(true)
     expect(r.run(30_000)).toBe(false)
     r.hide(false)
     r.battle.tick()
-    expect(r.battle.view.leftMs).toBe(10_000)
+    expect(r.battle.view.leftMs).toBe(5000)
     // and the same for a Strike
     expect(r.battle.choose('manual')).toBe(true)
     expect(r.battle.holdBefore(HIT)).toBe(true)

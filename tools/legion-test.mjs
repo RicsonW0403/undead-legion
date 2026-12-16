@@ -15,18 +15,18 @@
 //   (sounds, balance) and held on its coffin, Boss and end beats with ?beat= (the scene state and the canvas text,
 //   shots/game-boss-*.png and game-bossfail-*.png); a V6.1 Feature Spin round watched from History plays out.
 //   Every group but the Manual Battle ones runs with the harness's auto-picker (open(…, { autoBattle })): an init script
-//   that clicks ⚙ Auto Battle whenever the dialog shows and records where it asked (window.__battleAsked), so no round
+//   that clicks Auto Battle whenever the dialog shows and records where it asked (window.__battleAsked), so no round
 //   that reaches the Lord unskipped waits on the dialog; the played V7.2 rounds check it asked on each boss beat.
 // - Auto / Manual Battle (the boss round at 4×): the dialog before the Lord rises, Manual Battle's Strike (Space, Enter,
 //   a tap), Skip while held, Auto Battle, an Auto run (no dialog), a reload mid-fight (asked again), the tab hidden
-//   during the choice, the 15 s default (the battle clock moved ahead: __legion.advanceBattle); the dialog placed over
+//   during the choice, the 10 s default (the battle clock moved ahead: __legion.advanceBattle); the dialog placed over
 //   the lane at three sizes. Shots: shots/game-battle-dialog-390x844.png, shots/game-strike-844x390.png.
 // - the cabinet's lever at three sizes: a tap on it is a paid spin (start − bet, then + payout), nothing mid-round,
 //   between Auto rounds or while a Strike is pending; the reels beat swings it (not under reduced motion). Shots:
 //   shots/game-cabinet-{320x568,390x844,844x390}.png, shots/game-cabinet-boss-320x568.png mid-Boss fight (Skip beside
 //   the cabinet, clear of the Lord), and shots/game-{hp,total}-labels-390x844.png (the HP labels, and with the Total banner).
 // - the layout checks also keep the line off the stats bar and the reels, Skip off the symbols, the lever and the
-//   Lord's place, the lever's target 44×44 and out of the battle window, and the battle dialog off the cabinet.
+//   Lord's place, the lever's target 44×44 and out of the battle window, and the full warning clear of Skip.
 // - the hit feel (FX Part 1), at 390×844 and 844×390: forced rounds (tools/force-round.mjs counter, crit, chest,
 //   stage, feature, woundedHeal) held on one beat with ?beat=, then drawn at a ms into it with
 //   __legion.show(n, ms / beatMs(annotate(events)[n])) and checked on that frame's canvas texts: a hit's −n, the crit's
@@ -64,7 +64,7 @@ const BLANK = `opening:${PPM - 1}`;
 async function open(params = '', size = PORTRAIT, { autoBattle = true } = {}) {
   const ctx = await browser.newContext({ viewport: size });
   // The harness's auto-picker (not the product's): each frame, if the Auto / Manual Battle dialog shows, record where
-  // the round is held and click ⚙ Auto Battle.
+  // the round is held and click Auto Battle.
   if (autoBattle) {
     await ctx.addInitScript(() => {
       window.__battleAsked = [];
@@ -363,6 +363,7 @@ await group('history', `force=${WIN}&speed=4`, async ({ page }) => {
   await page.click('#spin-btn');
   await page.waitForFunction(() => window.__legion.playing);
   // Opened mid-round: the round on screen shows no result.
+  await page.click('#drawer-btn');
   await page.click('#hist-btn');
   await page.waitForSelector('.history tbody tr');
   const midRow = await page.$eval('.history tbody tr', (tr) => tr.textContent);
@@ -381,6 +382,7 @@ await group('history', `force=${WIN}&speed=4`, async ({ page }) => {
   const before = await save(page);
   const bal = await balanceText(page);
   const win = await winText(page);
+  await page.click('#drawer-btn');
   await page.click('#hist-btn');
   await page.waitForSelector('.history tbody tr.tap');
   const rows = await page.$$eval('.history tbody tr', (trs) => trs.map((tr) => tr.textContent));
@@ -442,6 +444,7 @@ await group('controls', `force=${BLANK},${BLANK}&speed=1`, async ({ page }) => {
   await page.click('#mute-btn');
   check('Mute toggles and is saved', await page.$eval('#mute-btn', (b) => b.getAttribute('aria-pressed')) === 'true'
     && await page.evaluate(() => localStorage.getItem('undead-legion-mute-v1')) === '1');
+  await page.click('#drawer-btn');
   await page.click('#pay-btn');
   const body = await text(page, '#modal .modal-body');
   check('Paytable: odds, soldiers, monsters, chests and rules', body.includes(percent(RULES.opening.soldier[0][0])) && body.includes(percent(RULES.chests.featurePpm.normal)) && body.includes(S.soldiers[2])
@@ -651,6 +654,7 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   check('the bought round played: no "couldn\'t be played" banner or error line', !errorBanner(h), errorBanner(h));
   check('BUY is back once the round has settled', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));
   // History: a watched round hides BUY.
+  await page.click('#drawer-btn');
   await page.click('#hist-btn');
   await page.waitForSelector('.history tr.tap');
   await page.click('.history tr.tap');
@@ -934,14 +938,14 @@ const dialogProblems = (page) => page.evaluate(() => {
   const skip = box('#skip-btn');
   if (d.left < main.left - 0.5 || d.top < main.top - 0.5 || d.right > main.right + 0.5 || d.bottom > main.bottom + 0.5) bad.push('the dialog leaves the scene');
   if (d.left < skip.right && skip.left < d.right && d.top < skip.bottom && skip.top < d.bottom) bad.push('the dialog covers Skip');
-  for (const el of document.querySelectorAll('#battle-dialog button, #battle-dialog p')) {
+  for (const el of document.querySelectorAll('#battle-dialog button, #battle-dialog .battle-left, #battle-reward, #battle-mults span')) {
     if (el.scrollWidth > el.clientWidth + 1) bad.push(`${el.className} clipped`);
   }
   for (const b of document.querySelectorAll('#battle-dialog button')) if (b.getBoundingClientRect().height < 44) bad.push(`${b.id} under 44px`);
-  // over the lane: its centre between the lane's top and the ground; never over the cabinet (the reels stay in sight)
+  // over the lane: its centre between the lane's top and the ground; keep reels visible when the full warning fits below them
   const L = window.__legion.layout;
   const reels = { left: main.left + L.reels.x, top: main.top + L.reels.y, right: main.left + L.reels.x + L.reels.w, bottom: main.top + L.reels.y + L.reels.h };
-  if (d.left < reels.right - 0.5 && reels.left < d.right - 0.5 && d.top < reels.bottom - 0.5 && reels.top < d.bottom - 0.5) bad.push('the dialog covers the cabinet');
+  if ((L.landscape || skip.top - reels.bottom >= 254) && d.left < reels.right - 0.5 && reels.left < d.right - 0.5 && d.top < reels.bottom - 0.5 && reels.top < d.bottom - 0.5) bad.push('the dialog covers the cabinet');
   const cy = (d.top + d.bottom) / 2 - main.top;
   if (cy < L.lane.top - d.height / 2 || cy > L.lane.ground + d.height / 2) bad.push(`not over the lane (${Math.round(cy)} vs ${Math.round(L.lane.top)}..${Math.round(L.lane.ground)})`);
   return bad;
@@ -973,8 +977,8 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   check('1. the dialog shows with its note before the Undead Lord appears: held on the boss beat at t = 0, the Lord not drawn',
     b.held && b.index === BOSS_AT && beat.e === 'boss' && t === 0 && await dialogShown(page) && !(await drawnTexts(page)).includes(S.undeadLord),
     JSON.stringify({ b, beat: beat.e, t }));
-  check('1. the dialog reads "⚙ Auto Battle", "⚔ Manual Battle", the note and a 15 s countdown',
-    JSON.stringify(words) === JSON.stringify([S.autoBattle, S.manualBattle, S.battleNote, S.battleCountdown(15)]), JSON.stringify(words));
+  check('1. the dialog reads "Auto Battle", "Manual Battle", the note and a 10 s countdown',
+    JSON.stringify(words) === JSON.stringify([S.autoBattle, S.manualBattle, S.battleNote, S.battleCountdown(10)]), JSON.stringify(words));
   const placed = await dialogProblems(page);
   check('1. the dialog sits over the lane, inside the scene, clear of Skip (390x844)', placed.length === 0, placed.join('; '));
   check('1. while the choice is open Spin, Auto and Buy are off and Skip is shown', (await spinBtn(page)).disabled && await disabled(page, '#auto-btn')
@@ -1085,7 +1089,7 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   if ((await hook(page)).auto) await page.click('#auto-btn'); // (Auto stops on a Feature Spin round by itself)
 }, PORTRAIT, { autoBattle: false });
 
-await group('Manual Battle: a reload mid-fight, the tab hidden, the 15 s default', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
+await group('Manual Battle: a reload mid-fight, the tab hidden, the 10 s default', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
   await page.click('#spin-btn');
   await askedAtBoss(page);
   const id = (await hook(page)).spin.id;
@@ -1108,9 +1112,9 @@ await group('Manual Battle: a reload mid-fight, the tab hidden, the 15 s default
   b = await battleOf(page);
   check('the tab hidden during the choice: no time counted while hidden, the choice still open', b.phase === 'choosing' && b.held && b.leftMs > before - 1000 && await dialogShown(page),
     JSON.stringify({ before, b }));
-  // 8. No choice for 15 s (of shown time) is Auto Battle
+  // 8. No choice for 10 s (of shown time) is Auto Battle
   await page.evaluate(() => window.__legion.advanceBattle(5000));
-  await page.waitForFunction(() => window.__legion.battle.leftMs <= 10_000);
+  await page.waitForFunction(() => window.__legion.battle.leftMs <= 5000);
   const left = await text(page, '#battle-dialog .battle-left');
   await page.evaluate(() => window.__legion.advanceBattle(10_000));
   await page.waitForFunction(() => !window.__legion.held);
@@ -1118,7 +1122,7 @@ await group('Manual Battle: a reload mid-fight, the tab hidden, the 15 s default
   const rest = await holdsUntilDone(page);
   await settled(page, 1);
   const h = await hook(page);
-  check('8. the countdown runs down and 15 s with no choice picks Auto Battle', /^Auto Battle in (9|10) s$/.test(left) && b.mode === 'auto' && b.phase === 'none'
+  check('8. the countdown runs down and 10 s with no choice picks Auto Battle', /^Auto Start (4|5)$/.test(left) && b.mode === 'auto' && b.phase === 'none'
     && rest.held === 0 && rest.dialog === 0 && h.sounds.includes('bossFall') && h.seen === id, JSON.stringify({ left, b, rest }));
 }, PORTRAIT, { autoBattle: false });
 
@@ -1175,6 +1179,7 @@ await group('V6.1 replay', 'speed=4', async ({ page }) => {
   await page.evaluate(([k, s, balance]) => localStorage.setItem(k, JSON.stringify({ v: 1, balance, nextId: s.id + 1, spins: [s] })), [SAVE_KEY, sp, START]);
   await page.reload({ waitUntil: 'networkidle' });
   await ready(page);
+  await page.click('#drawer-btn');
   await page.click('#hist-btn');
   await page.waitForSelector('.history tbody tr.tap');
   await page.click(`.history tbody tr[data-id="${fx.id}"]`);

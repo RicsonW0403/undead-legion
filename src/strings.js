@@ -62,11 +62,11 @@ Object.assign(S, {
   warHorn: '📯 War Horn',
   lordHp: (hp, max) => `${grouped(hp)} / ${grouped(max)}`,
   // Auto / Manual Battle before the Armored Giant (decisions 5-7): the dialog over the lane, then Strike on the Spin button.
-  battleTitle: 'Boss fight',
-  autoBattle: '⚙ Auto Battle',
-  manualBattle: '⚔ Manual Battle',
+  battleTitle: 'Boss Warning',
+  autoBattle: 'Auto Battle',
+  manualBattle: 'Manual Battle',
   battleNote: 'Same result either way — Manual only sets the pace',
-  battleCountdown: (s) => `Auto Battle in ${s} s`,
+  battleCountdown: (s) => `Auto Start ${s}`,
   strike: 'Strike ⚔',
   strikeLeft: (s) => `${s} s`,
   critTimes: (x) => `${S.crit} ×${x}`,
@@ -88,8 +88,11 @@ Object.assign(S, {
 });
 Object.assign(S, {
   // FX Part 1: the type line over a fighter's HP number and health bar (the labels stand over its head).
-  /** "Infantry · ATK 60"; without `atk` (a soldier out of its coffin) the type alone. */
-  soldierLine: (type, atk) => (atk == null ? `${S.soldiers[type] ?? ''}` : `${S.soldiers[type] ?? ''} · ATK ${atk}`),
+  /** Keep the level visible even when the attack stat is hidden. */
+  soldierLine: (type, level, atk) => {
+    const name = S.soldierOpening(S.soldiers[type] ?? '', level);
+    return atk == null ? name : `${name} · ATK ${atk}`;
+  },
   /** "Zombie Lv6": the family and its art level (Lv4 to Lv8 by config % 5), or the family alone when config is not an integer. */
   monsterName: (tier, config) =>
     `${S.monsters[tier - 1] ?? ''}${Number.isInteger(config) ? ` Lv${4 + (((config % 5) + 5) % 5)}` : ''}`,
@@ -168,7 +171,7 @@ Object.assign(S, {
   replayNotKept: 'Replay not kept',
   refundedShort: 'Refunded',
   blankOpening: 'Blank',
-  soldierOpening: (name, level) => `${name} L${level}`,
+  soldierOpening: (name, level) => `${name} ${['Ⅰ', 'Ⅱ', 'Ⅲ'][level - 1] ?? 'Ⅰ'}`,
   featureOpening: (tier) => `${S.feature} T${tier}`,
   // Paytable
   ptOpening: 'The reels',

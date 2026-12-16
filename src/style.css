@@ -23,12 +23,12 @@ body {
 button { font-family: inherit; cursor: pointer; color: inherit; }
 [hidden] { display: none !important; }
 
-/* ---------- top bar: ⌂, title, then speed, Paytable, History, Mute ---------- */
+/* ---------- top bar and side controls ---------- */
 #topbar { min-height: var(--top); display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(0, 0, 0, .45);
   border-bottom: 1px solid var(--line); flex: none; }
 .logo { flex: 1; font-weight: 900; letter-spacing: .1em; color: var(--bone); font-size: 15px; white-space: nowrap; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 10px rgba(92, 242, 255, .35); }
-.tools { display: flex; gap: 6px; flex: none; }
+.play-area { display: flex; flex: 1; min-height: 0; }
 .icon-btn { background: var(--chip); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; width: 34px; height: 34px;
   display: grid; place-items: center; flex-shrink: 0; text-decoration: none; padding: 0; font-size: 15px; }
 .speed-btn { width: auto; min-width: 42px; padding: 0 8px; font-size: 13px; font-weight: 900; color: var(--bone); }
@@ -49,27 +49,13 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .line.bad { border-color: rgba(255, 120, 120, .5); }
 .line.bad .line-text { color: #ff9b9b; }
 
-/* Auto / Manual Battle: a panel over the battle lane before the Undead Lord rises (placed by ui.js placeBattle) */
-.battle-dialog { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; width: min(340px, calc(100% - 16px));
-  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 12px 9px; border-radius: 14px; text-align: center;
-  background: rgba(14, 8, 24, .92); border: 2px solid rgba(201, 140, 255, .65); box-shadow: 0 0 18px rgba(150, 70, 230, .45); }
-.battle-title { margin: 0; font-size: 13px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: #e8c8ff; }
-.battle-picks { display: flex; gap: 8px; width: 100%; }
-.battle-pick { flex: 1 1 0; min-height: 52px; padding: 6px 4px; border-radius: 12px; font-size: clamp(13px, 3.6vw, 16px); font-weight: 900; color: var(--ink);
-  border: 2px solid var(--line); background: var(--chip); }
-.battle-pick.auto { border-color: rgba(92, 242, 255, .6); background: linear-gradient(180deg, #2a3a52, #18202f); }
-.battle-pick.manual { color: #1a0e04; border-color: rgba(255, 255, 255, .55); background: linear-gradient(180deg, #ffb35a, #e8621a); }
-.battle-note { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.25; }
-.battle-left { margin: 0; font-size: 12px; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
 .spin-btn.strike { background: linear-gradient(180deg, #ff8a5a, #c8321a); }
 
-/* Skip: over the scene's bottom-right corner while a round plays (it keeps no slot in the bars) */
-.skip-btn { position: absolute; right: 10px; bottom: 10px; z-index: 3; height: 40px; min-width: 76px; padding: 0 14px; border-radius: 999px;
+/* Skip: inside the battlefield while a round plays (it keeps no slot in the bars) */
+.skip-btn { position: absolute; width: max-content; z-index: 3; height: 40px; min-width: 76px; padding: 0 14px; border-radius: 999px;
   border: 2px solid var(--bone); background: rgba(12, 9, 20, .8); color: var(--bone); font-weight: 900; font-size: 14px;
   letter-spacing: .06em; text-transform: uppercase; }
 .skip-btn.off { visibility: hidden; }
-/* beside the cabinet, under its lever (ui.js placeSkip), when the Undead Lord would stand under the corner */
-.skip-btn.side { right: auto; bottom: auto; height: 44px; min-width: 0; padding: 0 8px; font-size: 12px; letter-spacing: .02em; }
 
 .buy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .buy-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 8px;
@@ -158,7 +144,6 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 /* Narrow phones: tighter boxes and buttons. */
 @media (max-width: 380px) {
   #topbar { padding: 4px 6px; gap: 4px; }
-  .tools { gap: 4px; }
   #controls { padding-left: 6px; padding-right: 6px; }
   .ctl-row { gap: 5px; }
   .stat { padding: 2px 5px; }
@@ -181,7 +166,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 }
 
 /* ---------- modal: Paytable and History ---------- */
-.modal { position: fixed; inset: 0; z-index: 40; background: rgba(4, 3, 10, .7); display: grid; place-items: center; padding: 10px; }
+.modal { grid-template-columns: minmax(0, 1fr); position: fixed; inset: 0; z-index: 40; background: rgba(4, 3, 10, .7); display: grid; place-items: center; padding: 10px; }
 .modal-card { width: min(560px, 100%); max-height: calc(100dvh - 20px); display: flex; flex-direction: column; background: #15111f;
   border: 2px solid rgba(236, 228, 204, .35); border-radius: 14px; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px 16px; }
@@ -250,7 +235,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
   vertical-align: -.23em;
   margin-right: .24em;
 }
-.icon-btn,.bet-step,#controls .ctl-acts > .act,#controls .auto-btn,.skip-btn,.battle-pick,.buy-go,.more,#controls .auto-menu button {
+.icon-btn,.bet-step,#controls .ctl-acts > .act,#controls .auto-btn,.skip-btn,.buy-go,.more,#controls .auto-menu button {
   border-radius: 3px;
   background: #513948;
   color: #fbe9ce;
@@ -261,7 +246,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .icon-btn:hover, .bet-step:hover, .act:hover, .auto-btn:hover, .buy-go:hover { filter: brightness(1.14); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outline-offset: 2px; }
-.speed-btn,.bet-step,.stat b,.act-name,.auto-btn,.skip-btn,.buy-go,.battle-pick,.modal-head h3,.battle-title {
+.speed-btn,.bet-step,.stat b,.act-name,.auto-btn,.skip-btn,.buy-go,.modal-head h3 {
   font-family: var(--pixel);
   font-weight: 400;
 }
@@ -294,7 +279,7 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
 #controls .spin-btn .act-name {font-size:30px}
 .act-price {font-size:11px;line-height:1.15}
 #controls .auto-btn {font-weight:400}
-.line,.modal-card,.battle-dialog,.auto-menu,.buy-row,.chests li,.blocked-link {
+.line,.modal-card,.auto-menu,.buy-row,.chests li,.blocked-link {
   border-radius:3px;
   background:#30212f;
   border-color:#ae8061;
@@ -303,7 +288,7 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
 .line {padding:5px 12px}
 .modal-head,.history th,.pt th {background:#432d3b}
 .modal-head {border-bottom:2px solid #956d56}
-.modal-head h3,.battle-title {font-size:25px;color:#ffe1a1}
+.modal-head h3 {font-size:25px;color:#ffe1a1}
 .modal-body h4 {color:#ffce74}
 .buy-row,.chests li {background:#442e3e}
 .buy-go {font-size:19px}
@@ -319,3 +304,101 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
   #controls .buy-btn .act-name {font-size:16px;letter-spacing:0}
   .buy-btn .act-price {font-size:10px}
 }
+
+#topbar .logo { text-align: center; }
+#topbar .logo { padding-left: 40px; }
+#home-btn[hidden] + .logo { padding-left: min(80px, 20vw); }
+#speed-btn {
+  position: absolute;
+  top: calc(var(--speed-top) + 3px);
+  right: calc(var(--speed-right) + 4px);
+  z-index: 1;
+  height: clamp(30px, 4.8vh, 40px);
+  min-width: 56px;
+  font-size: 25px;
+  background: #322135ed;
+  color: #ffda73;
+  border-color: #281528;
+  box-shadow: inset 0 0 0 1px #cd985c, 0 2px #201328;
+}
+#speed-btn::before { content: ''; position: absolute; inset: -3px -2px -7px; }
+#game-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(252px, 80vw);
+  max-height: 100%;
+  height: 100%;
+  padding: 12px;
+  border: none;
+  border-left: 3px solid #ac7855;
+  background: #2c202f;
+  color: #ffe1a1;
+  box-shadow: -4px 0 #190f1d, inset 3px 0 #66414b;
+  font: 25px/1 var(--pixel);
+}
+#game-drawer::backdrop { background: #0d061990; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 18px 6px; }
+.drawer-head strong { font-weight: 400; text-transform: uppercase; }
+#game-drawer > button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-inline: 16px;
+  width: 100%;
+  height: 50px;
+  margin-bottom: 9px;
+}
+#game-drawer > button::after { content: attr(aria-label); font: 23px/1 var(--pixel); }
+#game-drawer svg { width: 22px; height: 22px; color: #ffdb84; }
+#hist-btn svg { color: #abdfff; }
+#mute-btn svg { color: #adf1ca; }
+#mute-btn[aria-pressed=true] svg { color: #ff9687; }
+@media (prefers-reduced-motion: no-preference) {
+  #game-drawer[open] { animation: drawer-in .16s ease-out; }
+  @keyframes drawer-in { from { transform: translateX(100%); } }
+}
+
+/* The document supplies the three crests. All numbers and choices are live. */
+.battle-dialog {
+  --red: #ff1919;
+  --art: url('./art/warning-1.webp');
+  position: absolute; z-index: 4; transform: translate(-50%, -50%);
+  container-type: inline-size;
+  color: var(--red); background: #060305;
+  box-shadow: 0 0 0 3px #10070d, 0 6px 24px #000c;
+  font-family: var(--pixel); text-transform: uppercase; text-align: center;
+  padding-bottom: 6px;
+}
+.battle-dialog[data-tier="2"] { --art: url('./art/warning-2.webp'); }
+.battle-dialog[data-tier="3"] { --art: url('./art/warning-3.webp'); }
+.battle-dialog::after {
+  content: ''; position: absolute; inset: 1%; pointer-events: none;
+  border: max(2px, .8cqw) solid #f00; border-top: 0; top: 6%;
+  border-radius: 0 0 2cqw 2cqw;
+}
+.battle-title {
+  background: var(--art) center top / 100% auto no-repeat;
+  height: 32.3cqw; margin: 0; font-size: 0;
+}
+.battle-dialog[data-tier="3"] .battle-title { height: 33.4cqw; }
+#battle-reward, #battle-mults span, .battle-pick {
+  border: max(2px,.8cqw) solid currentColor;
+  border-radius: 1.7cqw;
+}
+#battle-reward { font: 8.6cqw/.95 var(--pixel); width: fit-content; min-width: 54%; margin: 0 auto; padding: 0 3%; }
+#battle-mults, .battle-picks { display: flex; gap: 1.6cqw; margin: 0 5%; }
+#battle-mults { flex-wrap: wrap; font: 6.7cqw/1 var(--pixel); }
+#battle-mults::before { content: 'Boss reward multipliers'; width: 100%; font-size: 5cqw; margin-top: 1cqw; }
+#battle-mults span { flex: 1; }
+.battle-picks { margin: 2cqw 4% 0; }
+.battle-pick { background: black; color: inherit; font: 6cqw/1 var(--pixel); text-transform: uppercase; min-height: 44px; flex: 1; padding: 0; }
+.battle-pick:hover, .battle-pick:focus-visible, .battle-pick:active { background: #f22; color: black; border-color: #ff6767; }
+.battle-left { margin: 1cqw 0; font: 4.7cqw/1 var(--pixel); }
+.battle-left::before,.battle-left::after { content: ''; display: inline-block; width: 17%; height: 2px; background: currentColor; vertical-align: middle; margin: 0 3%; }
+.battle-note { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+#battle-auto::before { content: 'A'; display: inline-block; border: 2px solid currentColor; border-radius: 30%; font-size: .8em; width: 1em; margin-right: .25em; }
+#battle-reward { position: relative; }
+#battle-reward::before, #battle-reward::after { content: ''; position: absolute; top: 43%; width: 9cqw; height: 2px; background: currentColor; }
+#battle-reward::before { right: 100%; }
+#battle-reward::after { left: 100%; }

@@ -199,6 +199,7 @@ async function importOne(e) {
     ranked = blockScores(maskRuns(img, mask, GRID), GRID).slice(0, 3).map(s => `${s.size}:${s.score.toFixed(3)}`).join(' ');
   }
   const t = trim(downscale(img, mask, grid));
+  if (e.name === 'sym-infantry') widenReelBlade(t.img);
   const block = Math.round(grid.size * 1000) / 1000;
   console.log(`${e.name.padEnd(22)} ${String(t.img.w).padStart(3)}×${String(t.img.h).padEnd(3)} block ${block} @(${grid.x0},${grid.y0}) src ${b.x1 - b.x0 + 1}×${b.y1 - b.y0 + 1} ${ranked}`);
   const png = await encode(t.img);
@@ -241,3 +242,20 @@ if (!sourceDir) {
   ]) await writeSheet(`${base}-${group}.png`, cells.filter(c => test(c.name)), cols);
 }
 await browser.close();
+
+// The blade runs along x+y=29. Move each bevel one pixel outward on both
+// axes, leaving the centre ridge, guard and last few pixels of the tip fixed.
+function widenReelBlade({ w, h, data }) {
+  if (w !== 30 || h !== 30) throw new Error('Unexpected sword grid');
+  const original = data.slice();
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const along = x - y;
+      const across = x + y - 29;
+      if (along < -12 || along > 23 || Math.abs(across) < 2 || Math.abs(across) > 5) continue;
+      const offset = 4 * (y * w + x);
+      const source = offset - Math.sign(across) * 4 * (w + 1);
+      data.set(original.subarray(source, source + 4), offset);
+    }
+  }
+}

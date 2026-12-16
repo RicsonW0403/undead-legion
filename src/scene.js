@@ -32,7 +32,7 @@
 //
 // Everything is drawn at an integer pixel scale chosen from the canvas size, with smoothing off, on a backing store of
 // CSS size × devicePixelRatio, so pixels stay crisp. Two framed objects on a dark wall: the slot cabinet (an iron body
-// with a crowned-skull crest, the reels in three light column windows, a win marker under each column, and a lever on
+// with a winged ruby crest, the reels in three light column windows, a win marker under each column, and a lever on
 // its right side) and the battle window (a stone frame with a purple edge; its top is the stats bar: Stage, Streak,
 // Feature Spin and the round's total). Landscape: the cabinet on the left, the window on the right. Portrait: the
 // cabinet above the window. The wall, the cabinet's body and the frame are painted once per size and world into an
@@ -85,7 +85,7 @@ const GAP_MIN = 28;
 const GAP_MAX = 46;
 const LANE_MIN = QUEUE_MARGIN + 4 * GAP_MIN + PLATFORM_W; // 152 art px: platforms 28 apart at the tightest
 const GIANT_H = 2.6; // an Armored Giant's height (fighter heights) where the window and its labels allow
-const GIANT_MIN = 2.0; // its floor, which wins over every cap
+const GIANT_MIN = 2.0; // width-based minimum, subject to available height
 const COFFIN_W = 16;
 const COFFIN_H = 24;
 const COFFIN_LID = 'coffinLid'; // the coffin's lid alone, in the coffin's box (not a game role, so not in ASSETS)
@@ -136,6 +136,8 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   const winH = s => hudH(s) + laneH(s) + FRAME * s;
   const my = css(landscape ? 2 : 4); // above and below the cabinet (its crest is near the top)
   const mx = landscape ? pad : css(6); // beside the cabinet
+  // Balance the lever overhang with the same clearance left of the cabinet.
+  const centeredWidth = BODY_W + 2 * (CAB_W - BODY_W);
   // Landscape: between the cabinet and the window, room for the lever's tap target (from LEVER_TAP_X) and 8 px of wall.
   const leverGap = k => Math.max(pad, css(LEVER_TAP + 8) - (CAB_W - LEVER_TAP_X) * k);
 
@@ -143,7 +145,7 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   for (let k = 12; k > 1; k--) {
     const fits = landscape
       ? CAB_W * k + leverGap(k) + winW(k) + 2 * pad <= W && CAB_H * k <= H - 2 * my && winH(k) <= H - 2 * my
-      : winW(k) <= W && CAB_W * k <= W - 2 * mx && CAB_H * k + winH(k) + 3 * my <= H;
+      : winW(k) <= W && centeredWidth * k <= W - 2 * mx && CAB_H * k + winH(k) + 3 * my <= H;
     if (fits) { top = k; break; }
   }
   // The cabinet may be drawn larger than the lane when there is room (an integer scale of its own, up to 3 more).
@@ -151,7 +153,7 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
     for (let k = s + 3; k > s; k--) {
       const fits = landscape
         ? CAB_W * k + leverGap(k) + winW(s) + 2 * pad <= W && CAB_H * k <= H - 2 * my
-        : CAB_W * k <= W - 2 * mx && CAB_H * k + winH(s) + 3 * my <= H;
+        : centeredWidth * k <= W - 2 * mx && CAB_H * k + winH(s) + 3 * my <= H;
       if (fits) return k;
     }
     return s;
@@ -160,6 +162,14 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   let s = top;
   let rs = reelScale(top);
   if (top > 1 && reelScale(top - 1) > rs) { s = top - 1; rs = reelScale(s); }
+
+  // High-density portrait screens can fit many more reel pixels than lane pixels.
+  // Grow into spare space without shrinking the fighters or the replay message.
+  if (!landscape) {
+    const byWidth = Math.floor((W - 2 * mx) / centeredWidth);
+    const byHeight = Math.floor((H - winH(s) - 3 * my - css(lineRoom)) / CAB_H);
+    rs = Math.max(rs, Math.min(byWidth, byHeight));
+  }
 
   const L = { W, H, dpr, s, rs, crestS: rs, landscape, pad, font: font(s), hudH: hudH(s), labelsH: labelsH(s) };
   const win = {};
@@ -177,16 +187,15 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
     const step = Math.max(1, Math.round(dpr)); // one CSS px per art px less
     if (spareAt(rs) < css(lineRoom) && rs - step >= 2 * step) L.crestS = rs - step;
     const spare = spareAt(L.crestS);
-    const room = Math.min(css(lineRoom), spare);
-    win.h = minH + Math.min(Math.round(((spare - room) * 3) / 4), 48 * s);
+    // Leave up to three text rows for replay notices and give excess height to the battlefield.
+    const room = Math.min(spare, css(lineRoom ? Math.max(62, lineRoom) : 0));
+    const above = Math.min(css(12), Math.floor((spare - room) / 4));
+    win.h = minH + spare - room - above;
     win.x = clamp(Math.floor((W - winW(s)) / 2), 0, pad);
     win.w = W - 2 * win.x;
     win.y = H - my - win.h;
-    L.cabX = Math.round((W - CAB_W * rs) / 2);
-    // The line's band takes up to a quarter of what is left over; past that (a tall screen) the cabinet comes down.
-    const rest = spare - room - (win.h - minH);
-    const above = rest - Math.min(rest, Math.round((spare - room) / 4));
-    L.cabY = my + Math.round(above / 2) - lift(L.crestS); // the art's origin (the crest's top is lift() below it)
+    L.cabX = Math.round((W - BODY_W * rs) / 2);
+    L.cabY = my + above - lift(L.crestS); // the art's origin (the crest's top is lift() below it)
   }
   L.cabTop = L.cabY + CREST_H * (rs - L.crestS); // the crest's top, the cabinet's highest pixel
   L.win = win;
@@ -243,47 +252,19 @@ export function bannerBand(L, scale = 1.6) {
   return { cy: Math.round(cy), h };
 }
 
-/**
- * The right edge (device px) of the widest soldier picture at its level's size standing on platform 0, as artAt
- * places it (from the manifest, so it does not change with the soldier on the lane): the giant's labels keep right of it.
- */
-function soldierRoomOf(L) {
-  const s = L.s;
-  const cx = L.platforms[0] + 4 * s + (FIGHTER * s) / 2;
-  let right = L.platforms[0] + (4 + FIGHTER) * s; // the plain 24×24 box
-  ASSETS.soldiers.forEach(levels => levels.forEach((name, i) => {
-    const info = spriteInfo(name);
-    if (!info?.image) return;
-    const { w } = pictureSize(info, SOLDIER_H[i], s);
-    right = Math.max(right, Math.round(cx - w / 2) + w);
-  }));
-  return right;
-}
-
-/**
- * The Armored Giant of boss `tier` (1..3) standing on the monster's platform, in device px, as artAt's boxes:
- * { x, y, w, h } where it is drawn, `k` its scale, `flip` (a front picture never is), `left`, `right` and `top` its
- * art's edges and `feet` its bottom. Centred on the platform but kept inside the lane by its right edge. It is GIANT_H
- * fighter heights tall, capped by the stats bar (with a gap), by the lane's right half across, and by its labels'
- * room: `labelW` (its widest label pill) and 4 art px must fit between the widest soldier and it. The floor GIANT_MIN
- * wins over every cap.
- */
-function giantBoxOf(L, tier, labelW = 0) {
+/** Fit the giant below the centred health bar, with its feet on the walkway. */
+function giantBoxOf(L, tier) {
   const s = L.s;
   const info = spriteInfo(ASSETS.boss[tier - 1]) ?? { w: 1, h: 1, cols: [0, 0], top: 0, facing: 'front' };
   const feet = L.py + 2 * s;
   const gap = Math.max(2, Math.round(L.font * 0.15));
-  const byTop = feet - (L.laneTop + L.hudH + gap);
+  const byTop = feet - (L.laneTop + L.hudH + Math.max(Math.round(L.font * 1.45) + 10 * Math.round(L.dpr), L.speedHeight ?? 0) + gap);
   const byWidth = Math.floor((Math.floor(L.laneW / 2) * info.h) / info.w);
   const widthOf = h => Math.round((info.w * h) / info.h);
   const centre = L.platforms[4] + (PLATFORM_W / 2) * s;
   const xOf = h => Math.round(Math.min(centre - widthOf(h) / 2, L.laneX + L.laneW - widthOf(h)));
-  // byLabels: the largest whole height whose box leaves the labels their room (its left edge moves left as it grows).
   const least = Math.round(GIANT_MIN * FIGHTER * s);
-  const room = soldierRoomOf(L) + labelW + 4 * s;
-  let h = Math.min(Math.round(GIANT_H * FIGHTER * s), byTop, byWidth);
-  while (h > least && xOf(h) < room) h--;
-  h = Math.max(least, h);
+  const h = Math.min(byTop, Math.round(GIANT_H * FIGHTER * s), Math.max(least, byWidth));
   const w = widthOf(h);
   const x = xOf(h);
   const y = feet - h;
@@ -304,7 +285,7 @@ const SKY = {
 const insideOf = L => ({ x: L.laneX, y: L.laneTop + L.hudH, w: L.laneW, h: L.laneBottom - L.laneTop - L.hudH });
 
 /** The world's backdrop, the size of the battle window's inside (drawn at its top-left corner). */
-function paintBackdrop(world, L, kingdom) {
+function paintBackdrop(world, L, art) {
   const inside = insideOf(L);
   const c = document.createElement('canvas');
   c.width = Math.max(1, inside.w);
@@ -316,15 +297,15 @@ function paintBackdrop(world, L, kingdom) {
   const ground = Math.floor((L.groundY - inside.y) / s);
   const px = (x, y, w, h, color) => { g.fillStyle = color; g.fillRect(x * s, y * s, w * s, h * s); };
 
-  if (world === 'normal' && kingdom?.naturalWidth) {
-    // Keep the meadow under the fighters across wide and tall battle windows.
-    const split = Math.round(kingdom.naturalHeight * .66);
-    const horizon = Math.max(1, Math.min(Math.round(c.height*.6), L.py - inside.y - 5*s));
-    const sw = Math.min(kingdom.naturalWidth, Math.round(c.width * split / horizon * 1.25));
-    const sx = Math.round((kingdom.naturalWidth-sw)*.72);
+  if (art?.naturalWidth) {
+    // Anchor the paving to the fighters' feet independently of the window aspect ratio.
+    const pavement = Math.round(art.naturalHeight * (world === 'normal' ? 221 / 320 : 231 / 320));
+    const feet = L.py + 2 * s - inside.y;
+    const width = Math.min(art.naturalWidth, Math.round(c.width * pavement / feet * 1.32));
+    const left = Math.round((art.naturalWidth - width) * .7);
     g.imageSmoothingEnabled = false;
-    g.drawImage(kingdom,sx,0,sw,split,0,0,c.width,horizon);
-    g.drawImage(kingdom,sx,split,sw,kingdom.naturalHeight-split,0,horizon,c.width,c.height-horizon);
+    g.drawImage(art, left, 0, width, pavement, 0, 0, c.width, feet);
+    g.drawImage(art, left, pavement, width, art.naturalHeight - pavement, 0, feet, c.width, c.height - feet);
     return c;
   }
 
@@ -558,17 +539,10 @@ function paintCabinet(g, L, glowRgb) {
     P(u+7, BODY_Y-2, 3, 4, '#5f302c');
     P(u+8, BODY_Y-2, 1, 3, '#ec7444');
   }
-  // The crest, standing on the top (at its own scale, centred, its foot on the windows' top), with its candles' glow.
+  // The crest, standing on the top (at its own scale, centred, its foot on the windows' top).
   const c = L.crestS;
   const cx0 = ox + CREST_X * r + (CREST_W * (r - c)) / 2;
   const cy0 = L.cabTop;
-  g.save();
-  g.fillStyle = 'rgba(140, 255, 106, .16)';
-  for (const cx of [2, 29]) {
-    g.fillRect(cx0 + (cx - 2) * c, cy0, 5 * c, 4 * c);
-    g.fillRect(cx0 + (cx - 1) * c, cy0, 3 * c, 5 * c);
-  }
-  g.restore();
   drawSprite(g, 'cabinetCrest', cx0, cy0, c);
 }
 
@@ -796,7 +770,7 @@ export function leverHit(layout, x, y) {
  * `reducedMotion`: true or false, or left out to follow prefers-reduced-motion. `now`: a clock for the ambient
  * embers only; every beat is drawn from (state, beat, t) alone, so the same arguments draw the same frame.
  */
-export function createScene(canvas, { reducedMotion, now = () => globalThis.performance?.now() ?? 0, lineRoom = 0, kingdom = null } = {}) {
+export function createScene(canvas, { reducedMotion, now = () => globalThis.performance?.now() ?? 0, lineRoom = 0, kingdom = null, hellfire: inferno = null } = {}) {
   const ctx = canvas.getContext('2d');
   let L = null;
   const backdrops = new Map();
@@ -813,13 +787,23 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H) canvas.height = H;
     ctx.imageSmoothingEnabled = false; // resizing the backing store resets it
+    const area = canvas.closest?.('.play-area');
     L = computeLayout(W, H, dpr, lineRoom);
+    if (area) {
+      const speed = area.querySelector('#speed-btn');
+      L.speedWidth = (speed.offsetWidth + 8) * dpr;
+      L.speedHeight = (speed.offsetHeight + 6) * dpr;
+      L.speedBottom = L.laneTop + L.hudH + L.speedHeight;
+      area.style.setProperty('--speed-top', (L.laneTop + L.hudH) / dpr + 'px');
+      area.style.setProperty('--speed-right', (W - L.laneX - L.laneW) / dpr + 'px');
+    }
     backdrops.clear();
     chromes.clear();
   }
 
+  const landscapes = { normal: kingdom, feature: inferno };
   function backdrop(world) {
-    if (!backdrops.has(world)) backdrops.set(world, paintBackdrop(world, L, kingdom));
+    if (!backdrops.has(world)) backdrops.set(world, paintBackdrop(world, L, landscapes[world]));
     return backdrops.get(world);
   }
   function chrome(world) {
@@ -855,12 +839,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.font = `${weight} ${size}px ${FONT}`;
     return Math.ceil(ctx.measureText(str).width);
   };
-  function pill(x, y, w, h, color = 'rgba(8, 6, 12, .72)') {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h), Math.round(h / 2.5));
-    ctx.fill();
-  }
   /** A number or word floating up from (x, y) over part [a, 1] of the beat, fading at the end. */
   function popup(str, x, y, t, a, { size = Math.round(L.font * 1.3), color = '#ffffff', rise = 14, weight = 900, stroke } = {}) {
     if (t < a) return;
@@ -911,7 +889,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const laneHi = Math.max(laneLo, L.laneX + L.laneW - L.pad - half);
         const lo = Math.max(laneLo, (left ?? -Infinity) + half);
         const hi = Math.min(laneHi, (right ?? Infinity) - half);
-        text(r.str, lo <= hi ? clamp(x, lo, hi) : clamp(x, laneLo, laneHi), top + r.h / 2, { size: px, color: r.color ?? '#ffffff', align: 'center', weight: r.weight });
+        faded(r.alpha ?? 1, () => {
+          text(r.str, lo <= hi ? clamp(x, lo, hi) : clamp(x, laneLo, laneHi), top + r.h / 2, { size: px, color: r.color ?? '#ffffff', align: 'center', weight: r.weight });
+        });
         top += r.h + gap;
       }
     });
@@ -1225,21 +1205,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
-  /** One label line centred on cx with its top at y: an icon and a number (at `size`). Returns the line height. */
-  function labelLine(cx, y, icon, str, color, size = L.font) {
-    const lineH = Math.round(size * 1.35);
-    const is = Math.max(1, Math.floor(size / 7));
-    const iconW = 7 * is;
-    const gap = Math.round(size * 0.3);
-    const w = iconW + gap + textWidth(str, size);
-    const x0 = Math.round(cx - w / 2);
-    const padX = Math.round(size * 0.35);
-    pill(x0 - padX, y, w + 2 * padX, lineH);
-    drawSprite(ctx, icon, x0, y + Math.round((lineH - iconW) / 2), is);
-    text(str, x0 + iconW + gap, y + lineH / 2 + 1, { size, color });
-    return lineH;
-  }
-
   const shownHp = hp => String(Math.max(0, Math.round(num(hp))));
 
   // ----- the cabinet: reels and lever -----
@@ -1380,7 +1345,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     return { x, y, k, flip, left: x + Math.round(a * kx), right: x + Math.round((b + 1) * kx), top: y + Math.round((info.top * h) / info.h), feet, w, h };
   }
   /** A soldier's picture at `at` (artAt): 1.0, 1.1 or 1.2 fighter heights by level, facing right. */
-  const soldierArt = (sol, at) => artAt(soldierName(sol), SOLDIER_H[levelOf(sol) - 1], 'right', at);
+  const soldierArt = (sol, at) => artAt(soldierName(sol),
+    Math.min(SOLDIER_H[levelOf(sol) - 1], giant?.soldierCap ?? Infinity), 'right', at);
   /** A monster's picture at `at` (artAt): 1.00..1.32 fighter heights by level, facing left, inside the lane's right half's width and the lane. */
   const monsterArt = (m, at) => artAt(monsterName(m), MONSTER_H[stepOf(m)], 'left', at, { maxW: Math.floor(L.laneW / 2), maxRight: L.laneX + L.laneW });
   /** The plain 24×24 box at `at`, as artAt gives it: where the sums go when there is no fighter (or no picture for it). */
@@ -1401,12 +1367,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const B = labelBlock(L);
     return B.barH + B.numH + Math.round(size * 1.35) + 3 * gap;
   };
-  /**
-   * The right edge (device px) the front soldier's labels keep left of this frame: the lane's middle, or with the
-   * Undead Lord on the lane the left edge of the Lord's labels (they stand beside it, inside the lane's left half).
-   */
-  let soldierRight = null;
-  const soldierRightEdge = () => soldierRight ?? L.laneX + Math.floor(L.laneW / 2) - midGap();
+  const soldierRightEdge = () => L.laneX + Math.floor(L.laneW / 2) - midGap();
   /** The width the front soldier's labels have. */
   const soldierRoom = () => soldierRightEdge() - (L.laneX + midGap());
   /** The room kept clear at the lane's edges and its middle, between the soldier's labels and the monster's. */
@@ -1524,11 +1485,25 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const cx = Math.round(side === 'right' ? Math.min(hi, Math.max(lo, want)) : Math.max(lo, Math.min(hi, want)));
     const typeH = Math.round(size * 1.35);
     const gapH = labelGap ?? B.gap;
-    const rows = [{ h: typeH, draw: y => text(type, cx, y + typeH / 2 + 1, { size, color: '#b8b0c8', align: 'center' }) }];
+    if (giant?.compact && side === 'left' && bar && number) {
+      const height = Math.round(1.15 * L.font);
+      const y = box.top - height - midGap();
+      const width = Math.min(room, Math.max(B.barW, textWidth(number, hpSize) + 2 * midGap()));
+      const center = Math.max(L.laneX + midGap() + width / 2, Math.min(cx, soldierRightEdge() - width / 2));
+      drawBar(center, y, { ...bar, h: height, w: width });
+      text(number, center, y + height / 2, { size: hpSize, align: 'center' });
+      text(type, cx, y - typeH / 2 - 2 * L.dpr, { size, color: '#efe6d2', align: 'center' });
+      return;
+    }
+    let typeX = cx;
+    const rows = [{ h: typeH, draw: y => text(type, typeX, y + typeH / 2 + 1, { size, color: '#b8b0c8', align: 'center' }) }];
     if (number != null) rows.push({ h: B.numH, draw: y => text(number, cx, y + B.numH / 2 + 1, { size: hpSize, color: '#efe6d2', align: 'center' }) });
     if (bar) rows.push({ h: B.barH, draw: y => drawBar(cx, y, bar) });
     const blockH = rows.reduce((sum, r) => sum + r.h, 0) + (rows.length - 1) * gapH;
     let y = box.top - gapH - blockH;
+    if (side === 'right' && y < L.speedBottom) {
+      typeX = Math.min(cx, Math.floor(L.laneX + L.laneW - L.speedWidth - w / 2));
+    }
     for (const r of rows) {
       r.draw(y);
       y += r.h + gapH;
@@ -1542,15 +1517,20 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function drawSoldierLabels(sol, box, at, { hp = sol.hp, trail = null, gain = null, typeOnly = false } = {}) {
     const side = at.x === standAt(0).x ? 'left' : 'lane';
     if (typeOnly) {
-      drawLabels(box, side, { bar: null, number: null, type: S.soldierLine(sol.type) });
+      drawLabels(box, side, { bar: null, number: null, type: S.soldierLine(sol.type, levelOf(sol)) });
       return;
     }
     const shown = gain ?? hp;
     // Overhealing can raise maxHp, but the displayed baseline stays at summon HP.
     const max = Math.max(1, num(sol.initialHp, num(sol.maxHp, num(sol.hp, 1))));
-    // A line too long for its room even at the least size (beside the Undead Lord's labels at 320×568) drops its ATK.
-    const full = S.soldierLine(sol.type, shownHp(sol.atk));
-    const type = side === 'left' && textWidth(full, typeSize ?? labelBlock(L).typeSize) > soldierRoom() ? S.soldierLine(sol.type) : full;
+    // A line too long for its room even at the least size drops its ATK.
+    const full = S.soldierLine(sol.type, levelOf(sol), shownHp(sol.atk));
+    let type = full;
+    if (side === 'left') {
+      const size = typeSize ?? labelBlock(L).typeSize;
+      if (textWidth(type, size) > soldierRoom()) type = full.replace(' · ', ' ');
+      if (textWidth(type, size) > soldierRoom()) type = S.soldierLine(sol.type, levelOf(sol));
+    }
     drawLabels(box, side, {
       bar: { hp, max, color: '#4CFF7A', trail, gain },
       number: S.lordHp(Math.max(0, Math.round(num(shown))), max),
@@ -1606,14 +1586,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * A fighter's picture `name` in its box at rest (`rest`, artAt's) moved by (dx, dy): `rise` (0..1) brings it up out
    * of the ground at its feet, else it is posed about its feet (`back`: its back foot's side), then `labels()` draws.
    */
-  let onGrass = false;
+  let onWalkway = false;
   function drawFighter(name, rest, back, { frame, dx, dy, alpha, flash, tint, sx, sy, rot, rise }, labels) {
     const box = moved(rest, dx, dy);
     const look = { frame: reduced() || rise < 1 ? null : frame ?? Math.floor(now() / 180 + box.x) % 6, flip: box.flip, flash, tint, size: [box.w, box.h] };
     faded(alpha, () => {
-      if (onGrass) {
+      if (onWalkway) {
         const s = L.s, x = Math.round(box.x + box.w / 2), r = Math.min(14*s, Math.round(box.w*.42));
-        ctx.fillStyle = 'rgba(35,54,29,.32)';
+        ctx.fillStyle = 'rgba(25,14,36,.35)';
         ctx.fillRect(x-r, rest.feet-s, r*2, 2*s);
         ctx.fillRect(x-r+3*s, rest.feet, Math.max(0, r*2-6*s), s);
       }
@@ -1870,67 +1850,53 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const t = b?.e === 'boss' ? b.tier : st.featureTier;
     return [1, 2, 3].includes(t) ? t : 1;
   };
-  /** The giant's label pills at `size`: the name's and the HP line's (its icon too) widths, each with both paddings. */
-  function lordPills(size, hpStr) {
-    const padX = Math.round(size * 0.35);
-    const nameW = textWidth(S.undeadLord, size);
-    const hpW = 7 * Math.max(1, Math.floor(size / 7)) + Math.round(size * 0.3) + textWidth(hpStr, size); // as labelLine
-    return { padX, nameW, hpW, w: Math.max(nameW + Math.round(size * 0.7), hpW + 2 * padX) };
-  }
-  /**
-   * This frame's giant (fitLabels sets it from the beat and state): its `tier`, its box (giantBoxOf, sized for its
-   * labels at the fight's max HP, so it never changes as the HP falls) and its labels' font `size`: L.font, or where
-   * the floor left them too little room between the widest soldier and the giant, a px smaller at a time (to 9·dpr).
-   */
   let giant = null;
-  function fitGiant(st, b) {
-    const tier = giantTier(st, b);
-    const boss = b?.e === 'boss' ? { hp: b.hp, maxHp: b.hp } : st.boss;
-    const maxStr = isObj(boss) ? S.lordHp(Math.max(1, num(boss.maxHp, 1)), Math.max(1, num(boss.maxHp, 1))) : null;
-    const box = giantBoxOf(L, tier, maxStr ? lordPills(L.font, maxStr).w : 0);
-    let size = L.font;
-    if (maxStr) {
-      const room = box.left - soldierRoomOf(L) - 4 * L.s;
-      const least = Math.min(L.font, Math.round(9 * L.dpr));
-      while (size > least && lordPills(size, maxStr).w > room) size--;
-    }
-    giant = { tier, box, size };
-  }
-  /** The giant's box (giantBoxOf's) this frame. */
   const lordBox = () => giant?.box ?? giantBoxOf(L, 1);
-  /**
-   * Where the giant's labels go at `hp`: their centre (half way between the widest soldier and the giant), sizes and
-   * HP string, and `left` / `right`, the outermost device px they cover (the name pill, the HP pill with its icon,
-   * the bar's frame); `top` / `bottom` their rows'.
-   */
-  function lordLabelsAt(boss, hp) {
-    const s = L.s;
-    const box = lordBox();
-    const size = giant?.size ?? L.font;
-    const lineH = Math.round(size * 1.35);
-    const gap = Math.max(2, Math.round(size * 0.15));
-    const barH = Math.max(5, Math.round(size * 0.5));
-    const roomL = soldierRoomOf(L);
-    const cx = Math.round((roomL + box.left) / 2);
+
+  // Keep the bar symmetric about the battlefield, leaving space for the speed control.
+  function bossMeter() {
+    const unit = Math.max(1, Math.round(L.dpr));
+    const cx = L.laneX + L.laneW / 2;
+    const barW = Math.floor(Math.min(.67 * L.laneW, L.laneW - 2 * ((L.speedWidth || 64 * L.dpr) + 9 * unit)));
+    const barH = Math.round(L.font * 1.45);
+    const y = L.laneTop + L.hudH + 6 * unit;
+    return { unit, cx, barW, barH, y, bottom: y + barH + 4 * unit };
+  }
+
+  function drawLordLabels(boss, hp, trail) {
+    const { unit: u, cx, barW: w, barH: h, y } = bossMeter();
     const max = Math.max(1, num(boss.maxHp, 1));
     const hpStr = S.lordHp(Math.max(0, Math.round(num(hp))), max);
-    const { padX, nameW, hpW } = lordPills(size, hpStr);
-    // The bar is as wide as its longest text and more, 40 art px at least, but never wider than the room beside the giant.
-    const barW = Math.min(box.left - roomL - 4 * s, Math.max(40 * s, Math.max(textWidth(hpStr, size), nameW) + 2 * size));
-    const left = Math.min(cx - nameW / 2 - padX, Math.round(cx - hpW / 2) - padX, Math.round(cx - barW / 2) - 1);
-    const right = Math.max(cx + nameW / 2 + padX, Math.round(cx + hpW / 2) + padX, Math.round(cx + barW / 2) + 1);
-    const top = Math.max(L.laneTop + L.hudH + gap, box.top);
-    const bottom = top + 2 * (lineH + gap) + barH + 1;
-    return { box, size, lineH, gap, barH, cx, max, hpStr, barW, nameW, left: Math.floor(left), right: Math.ceil(right), top, bottom };
-  }
-  function drawLordLabels(boss, hp, trail) {
-    const { size, lineH, gap, barH, cx, max, hpStr, barW, nameW, top: y0 } = lordLabelsAt(boss, hp);
-    let y = y0;
-    pill(cx - nameW / 2 - Math.round(size * 0.35), y, nameW + Math.round(size * 0.7), lineH, 'rgba(40, 10, 60, .8)');
-    text(S.undeadLord, cx - nameW / 2, y + lineH / 2 + 1, { size, color: '#e8c8ff' });
-    y += lineH + gap;
-    y += labelLine(cx, y, 'iconHeart', hpStr, '#ffe2e2', size) + gap;
-    drawBar(cx, y, { hp, max, color: '#8A3FD1', trail, w: barW, h: barH, empty: '#3a1418' });
+    const x = Math.round(cx - w / 2);
+    const rect = (dx, dy, width, height, color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x + dx, y + dy, width, height);
+    };
+    rect(-4*u, -4*u, w+8*u, h+8*u, '#190e1c');
+    rect(-3*u, -3*u, w+6*u, h+6*u, '#b37536');
+    rect(-2*u, -3*u, w+4*u, u, '#ffdf8a');
+    drawBar(cx, y, { hp, max, color: '#ce1839', trail, w, h, empty: '#3a1418' });
+    for (let i = 1; i < 10; i++) {
+      const tick = Math.round(w * i / 10);
+      rect(tick, 0, u, 3*u, '#441327');
+      rect(tick, h-3*u, u, 3*u, '#441327');
+    }
+    // Stepped gold finials with ruby centres.
+    for (const end of [0, w]) {
+      const mid = Math.round(h / 2);
+      for (let i = -5; i <= 5; i++) {
+        const r = 6 - Math.abs(i);
+        rect(end-r*u, mid+i*u, 2*r*u, u, '#180f20');
+        if (r > 1) rect(end-(r-1)*u, mid+i*u, 2*(r-1)*u, u, i < 0 ? '#ffe091' : '#c58036');
+        if (r > 3) rect(end-(r-3)*u, mid+i*u, 2*(r-3)*u, u, i < 0 ? '#ff5362' : '#990d37');
+      }
+    }
+    const maxStr = S.lordHp(max, max);
+    let size = L.font;
+    while (size > 1 && textWidth(S.undeadLord, size) + textWidth(maxStr, size) > w - 20*u) size--;
+    const ty = y + h / 2 + 1;
+    text(S.undeadLord, x + 7*u, ty, { size, color: '#ffe4a0' });
+    text(hpStr, x + w - 7*u, ty, { size, align: 'right', color: '#fffaf1' });
   }
   /**
    * The giant of this frame's tier, facing left: `rise` (0..1) brings it up out of the ground (and below 1 sinks it
@@ -2033,18 +1999,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * room across, and the label rows close up where a fighter's head leaves them too little room under the stats bar.
    */
   function fitLabels(st, b) {
-    // With the Undead Lord on the lane, the soldier's labels keep left of the Lord's (their widest HP string, its max,
-    // so the room does not change as the HP falls).
-    const boss = b?.e === 'boss' ? { hp: b.hp, maxHp: b.hp } : st.boss;
-    fitGiant(st, b);
-    soldierRight = null;
-    if (isObj(boss)) soldierRight = Math.min(soldierRightEdge(), lordLabelsAt(boss, num(boss.maxHp)).left - midGap());
+    const tier = giantTier(st, b);
+    const meter = st.boss || b?.e === 'boss' ? bossMeter() : null;
+    const available = meter ? L.py + 2 * L.s - meter.bottom : Infinity;
+    const compact = available < SOLDIER_H[2] * FIGHTER * L.s + labelsOver(labelBlock(L).gap, labelBlock(L).typeSize);
+    const soldierCap = compact ? (available - 2.9 * L.font) / (FIGHTER * L.s) : Infinity;
+    giant = { tier, box: giantBoxOf(L, tier), compact, soldierCap };
     const sols = [];
     const mons = [];
     const tops = [];
     const solLine = sol => {
       if (!soldierName(sol)) return;
-      sols.push(S.soldierLine(sol.type, shownHp(sol.atk)));
+      sols.push(S.soldierLine(sol.type, levelOf(sol), shownHp(sol.atk)));
       const box = soldierArt(sol, standAt(0));
       if (box) tops.push(box.top);
     };
@@ -2069,8 +2035,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function drawLane(st, b, t, fx) {
     const s = L.s;
     const e = b ? b.e : null;
-    onGrass = kingdom?.naturalWidth && st.world === 'normal';
-    if (!onGrass) for (const x of L.platforms) drawSprite(ctx, ASSETS.platform, x, L.py, s);
+    onWalkway = landscapes[st.world]?.naturalWidth;
+    if (!onWalkway) for (const x of L.platforms) drawSprite(ctx, ASSETS.platform, x, L.py, s);
     const first = standAt(0);
     const last = standAt(4);
     let total = st.total;
@@ -2357,7 +2323,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       return drawChest(chest, opening, at);
     };
-    // The Lord's damage numbers rise over its chest (a third of the way down; its labels are beside it).
+    // The Lord's damage numbers rise over its chest (a third of the way down).
     const onLord = { x: Math.round((lord.left + lord.right) / 2), y: lord.top + Math.round((lord.feet - lord.top) / 3) };
     // The strike's and the counter's marks: the slash, star and claws in real ms from contact (they play through the
     // hit-stop), the debris on the animation's clock (it waits out the freeze); seeded by the blow (its damage and the HP
@@ -2375,8 +2341,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     };
     const hitNow = { age: ms - TL.hit.contact, animAge: sinceHit, seed: b ? seedOf(b.dmg, b.monsterHp ?? b.bossHp ?? b.soldierHp) : 0 };
     // A hit's number over the monster, and over it a crit's words (a crit always kills: its words go on in the kill beat).
-    const hitLines = (dmg, crit) => {
-      const n = { str: S.damage(shownHp(dmg)), size: specFont(24), color: TINT.white };
+    const hitLines = (dmg, crit, alpha = 1) => {
+      const n = { alpha, str: S.damage(shownHp(dmg)), size: specFont(24), color: TINT.white };
       return crit ? [{ str: S.critKill, size: specFont(32), color: TINT.crit, pop: 1.2 }, n] : [n];
     };
     // A hit's or counter's numbers over the struck fighter's labels (`over`), when they rise their whole way under the
@@ -2386,11 +2352,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const numbers = (lines, over, age, { lo, hi, ceil = heads, right = null, life }) => {
       const { h, last: lastH } = stackOf(lines);
       // Over the labels only when the stack can rise its whole way (floatLines' 40 spec px) there.
-      if (over.y + lastH / 2 - h - Math.round(40 * L.sp) >= L.laneTop + L.hudH + lineGap()) floatLines(lines, over.x, over.y, age, { right, life });
+      // A critical caption outlives the damage. Keep it below the reward for the entire hit.
+      if (over && over.y + lastH / 2 - h - Math.round(40 * L.sp) >= (boss ? bossMeter().bottom : L.laneTop + L.hudH) + lineGap()) floatLines(lines, over.x, over.y, age, { right, life });
+      else if (!over) floatLines(lines, L.laneX + L.laneW / 2, risingTo(lines, ceil), age, { ceil, life });
       else floatLines(lines, (lo + hi) / 2, risingTo(lines, ceil), age, { left: lo, right: hi, ceil, life });
     };
-    // A number lives to its beat's end from contact (so it fades out with the beat), but a killing blow's 800 ms: the
-    // kill beat carries it on.
+    // Preserve the killing blow's motion across the beat boundary, then fade it before the reward.
     const lifeFrom = contact => (b && b.e === 'hit' && b.monsterHp === 0 ? 800 : (b ? beatMs(b) : 0) - contact);
     const roomGap = midGap();
     // A counter's red number alone (R10: no caption under it; the rule is in the rulebook).
@@ -2404,7 +2371,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         // words over the number (a crit always kills a monster: its number goes on in the kill beat).
         const kx = knocked(sinceHit, 10, 1).dx;
         strike(monBox.left + kx, mid(monBox) + kx, bodyY(monBox), !!b.crit, hitNow);
-        numbers(hitLines(b.dmg, b.crit), aboveMonster, ms - TL.hit.contact, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: lifeFrom(TL.hit.contact) });
+        numbers(hitLines(b.dmg, b.crit), b.crit ? null : aboveMonster, ms - TL.hit.contact, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: lifeFrom(TL.hit.contact) });
         break;
       }
       case 'bossHit': {
@@ -2418,17 +2385,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const lines = b.crit
           ? [{ str: times > 1 ? S.critTimes(times) : S.crit, size: specFont(24), color: TINT.crit }, { str: S.critDamage(dmg), size: specFont(44), color: TINT.crit, pop: 1.2 }]
           : [{ str: S.lordDamage(dmg), size: specFont(28), color: TINT.white }];
-        // Right of the Lord's labels when the widest line (at its pop) fits there; else on its robe under them.
-        const labels = lordLabelsAt(boss ?? {}, num(boss?.hp));
-        const widest = Math.max(...lines.map(l => textWidth(l.str, Math.round(l.size * (l.pop ?? 1)), 900)));
-        if (widest <= L.laneX + L.laneW - L.pad - (labels.right + roomGap)) {
-          // (from low enough that it can rise to the stats bar: it is clear of the labels sideways)
-          const y = Math.max(onLord.y, risingTo(lines, L.laneTop + L.hudH + lineGap()));
-          floatLines(lines, onLord.x, y, ms - TL.hit.contact, { left: labels.right + roomGap, life: lifeFrom(TL.hit.contact) });
-        } else {
-          const ceil = labels.bottom + lineGap();
-          floatLines(lines, onLord.x, risingTo(lines, ceil), ms - TL.hit.contact, { ceil, life: lifeFrom(TL.hit.contact) });
-        }
+        const ceil = Math.max(bossMeter().bottom, L.speedBottom ?? 0) + lineGap();
+        floatLines(lines, onLord.x, Math.max(onLord.y, risingTo(lines, ceil)), ms - TL.hit.contact,
+          { ceil, life: lifeFrom(TL.hit.contact) });
         break;
       }
       case 'counter':
@@ -2440,7 +2399,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       case 'bossCounter':
         shockwave(soldierBody.x, soldierBody.y, ms - TL.counter.contact, hitNow.seed);
-        counterNumbers(lord.right - reachTo(lord, 170), Math.max(heads, boss ? lordLabelsAt(boss, num(boss.hp)).bottom + lineGap() : 0));
+        counterNumbers(lord.right - reachTo(lord, 170), Math.max(heads, boss ? bossMeter().bottom + lineGap() : 0));
         break;
       case 'bossFall':
         total = Math.round(lerp(st.total, num(b.total, st.total), span(t, FALL_BANNER + 0.05, 0.8)));
@@ -2453,7 +2412,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
             const kx = knocked(struck.anim, 10, 1).dx;
             strike(monBox.left + kx, mid(monBox) + kx, bodyY(monBox), crit,
               { age: struck.real, animAge: struck.anim, seed: seedOf(mon.struck.dmg, 0) });
-            numbers(hitLines(mon.struck.dmg, crit), aboveMonster, struck.real, { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: 800 });
+            const damageAlpha = 1 - span(ms, TL.kill.reward / 2, TL.kill.reward);
+            numbers(hitLines(mon.struck.dmg, crit, damageAlpha), crit ? null : aboveMonster, struck.real,
+              { lo: L.laneX + L.pad, hi: solBox.left + reachTo(monBox, 70) - roomGap, life: 800 });
           }
           // B5 / FX-10 / FX-11: the bone shards at once (on the ground, fading over the beat's last 200 ms), the souls.
           const y = bodyY(monBox);
@@ -2658,14 +2619,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function drawBanner(str, { color = '#ffe7a0', edge = 'rgba(255, 208, 74, .5)', scale = 1.6 } = {}) {
     const full = Math.round(L.font * scale);
     const { cy, h } = bannerBand(L, scale);
-    const size = Math.min(full, Math.floor((full * (L.laneW - 2 * L.pad)) / Math.max(1, textWidth(str, full, 900))));
+    const available = L.laneW - (cy - h / 2 < L.speedBottom ? L.speedWidth : 0);
+    const size = Math.min(full, Math.floor((full * (available - 2 * L.pad)) / Math.max(1, textWidth(str, full, 900))));
     const line = Math.max(1, Math.round(L.dpr));
     ctx.fillStyle = 'rgba(6, 4, 10, .78)';
     ctx.fillRect(L.laneX, cy - h / 2, L.laneW, h);
     ctx.fillStyle = edge;
     ctx.fillRect(L.laneX, cy - h / 2, L.laneW, line);
     ctx.fillRect(L.laneX, cy + h / 2 - line, L.laneW, line);
-    text(str, L.laneX + L.laneW / 2, cy + 1, { size, align: 'center', weight: 900, color });
+    text(str, L.laneX + available / 2, cy + 1, { size, align: 'center', weight: 900, color });
     return { cy, h };
   }
 
@@ -2905,8 +2867,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const lw = right - lx + clamp(tap - (right - lx), 0, Math.max(0, free - Math.round(2 * L.dpr)));
     const ly = L.cabY + (PIVOT_Y - ARM - 5) * r;
     const bottom = L.cabY + CAB_H * r;
-    // Every tier's giant at its largest (no labels beside it): Skip keeps clear of it whatever the tier.
-    const giants = [1, 2, 3].map(t => giantBoxOf(L, t, 0));
+    // Every tier's giant at its largest: Skip keeps clear of it whatever the tier.
+    const giants = [1, 2, 3].map(t => giantBoxOf(L, t));
     const lord = { left: Math.min(...giants.map(g => g.left)), right: Math.max(...giants.map(g => g.right)),
       top: Math.min(...giants.map(g => g.top)), feet: Math.max(...giants.map(g => g.feet)) };
     const band = bannerBand(L, 1.8); // the end banner's

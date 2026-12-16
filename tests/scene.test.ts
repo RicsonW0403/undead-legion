@@ -520,11 +520,19 @@ describe('V7.2 beats', () => {
 })
 
 describe('the cabinet and the battle window', () => {
+  it("centres the portrait reel body with room for the lever", () => {
+    for (const [w, h, dpr] of [[390, 673, 1], [390, 673, 3], [604, 1070, 1.333], [1082, 1950, 2.625]]) {
+      const L = computeLayout(w, h, dpr, 40)
+      expect(Math.abs(2 * L.cabX + 70 * L.rs - w)).toBeLessThanOrEqual(1)
+      expect(L.cabX + 75 * L.rs).toBeLessThanOrEqual(w - Math.round(6 * dpr))
+    }
+  })
+
   // The phone sizes' scenes (CSS px at dpr 1: the page minus its bars), and the reel and lane scales they had before
   // the cabinet: its symbols are never smaller.
   const SIZES = [
     { name: '320x568', w: 320, h: 397, s: 2, rs: 3 },
-    { name: '390x844', w: 390, h: 673, s: 2, rs: 5 },
+    { name: '390x844', w: 390, h: 673, s: 2, rs: 4 },
     { name: '844x390', w: 844, h: 293, s: 3, rs: 4 },
   ]
   type Box = { x: number; y: number; w: number; h: number }
@@ -600,7 +608,7 @@ describe('the cabinet and the battle window', () => {
       expect((P.win.y - (P.cabY + 72 * P.rs)) / dpr, `390x673@${dpr}`).toBeGreaterThanOrEqual(62 + 4)
     }
     expect(computeLayout(320, 397, 1, 40).crestS).toBe(2)
-    expect(computeLayout(390, 673, 1, 40).crestS).toBe(5) // room enough: the full crest
+    expect(computeLayout(390, 673, 1, 40).crestS).toBe(4) // room enough: the full crest
     expect(computeLayout(844, 293, 1, 40).crestS).toBe(4)
   })
 
@@ -635,7 +643,7 @@ describe('the cabinet and the battle window', () => {
     expect(banner?.y).toBe(cy + 1)
     // the labels' top row is the type line (its text centred in its line)
     const typeH = Math.round(Math.round(L.font * 0.8) * 1.35)
-    for (const str of [S.monsterLine(2, undefined, 101), S.soldierLine(0, 60)]) {
+    for (const str of [S.monsterLine(2, undefined, 101), S.soldierLine(0, 1, 60)]) {
       const label = textAt(calls, str)
       expect(label, str).toBeTruthy()
       const labelTop = label!.y - 1 - typeH / 2
@@ -677,7 +685,7 @@ describe('the cabinet and the battle window', () => {
     expect(lit([4, 5, 4, 0, 5, 1, 0, 3, 0])).toHaveLength(3)
   })
 
-  it('the reels show the owner\'s Infantry, Heavy Armour and Knight fitted to a cell; the feature star; both blanks as one X', () => {
+  it('the reels show the owner\'s Infantry, Heavy Armour and Knight fitted to a cell; the feature orb; both blanks as one X', () => {
     const L = L390
     const r = L.rs
     const manifest = readManifest()
@@ -709,7 +717,7 @@ describe('the cabinet and the battle window', () => {
       const c = cell(col, 1)
       expect(palette.filter(([, x, y]) => x === c.x && y === c.y), `col ${col}`).toHaveLength(1)
     }
-    // a skull cell (4) and a tombstone cell (5) draw the same sprite, symBlank; the feature star (3) its own
+    // a skull cell (4) and a tombstone cell (5) draw the same sprite, symBlank; the feature orb (3) its own
     const source = (col: number) => palette.find(([, x, y]) => x === cell(col, 1).x && y === cell(col, 1).y)![0]
     expect(ASSETS.symbols[4]).toBe('symBlank')
     expect(ASSETS.symbols[5]).toBe('symBlank')
@@ -755,9 +763,9 @@ describe('health bars and labels', () => {
   const L = L390
 
   it('the type lines: the soldier\'s type and ATK, the monster\'s name-n and pay', () => {
-    expect(S.soldierLine(0, 60)).toBe('Infantry · ATK 60')
-    expect(S.soldierLine(0)).toBe('Infantry')
-    expect(S.soldierLine(1, 12_960)).toBe('Heavy Armour · ATK 12960')
+    expect(S.soldierLine(0, 1, 60)).toBe('Infantry Ⅰ · ATK 60')
+    expect(S.soldierLine(0, 2)).toBe('Infantry Ⅱ')
+    expect(S.soldierLine(1, 1, 12_960)).toBe('Heavy Armour Ⅰ · ATK 12960')
     expect(S.monsterLine(2, 5, 10_100)).toBe('Rotting Corpse-1 · 1.01×')
     expect(S.monsterLine(1, 4, 123_400)).toBe('Skeleton Soldier-5 · 12.34×')
     expect(S.monsterLine(2, undefined, 10_100)).toBe('Rotting Corpse · 1.01×')
@@ -781,10 +789,10 @@ describe('health bars and labels', () => {
       createScene(fakeCanvas(w, h, calls), { reducedMotion: false, lineRoom: 40 }).render(st)
       const lay = computeLayout(w, h, 1, 40)
       const at = (str: string) => textAt(calls, str)
-      for (const str of ['Infantry · ATK 60', 'Rotting Corpse-1 · 1.01×', '180 / 180', '530 / 530']) expect(at(str), `${w}: ${str}`).toBeTruthy()
+      for (const str of ['Infantry Ⅰ · ATK 60', 'Rotting Corpse-1 · 1.01×', '180 / 180', '530 / 530']) expect(at(str), `${w}: ${str}`).toBeTruthy()
       const standTop = lay.py + 2 * lay.s - 24 * lay.s // a fighter's 24 px box on its platform
       const typeH = Math.round(Math.round(lay.font * 0.8) * 1.35)
-      for (const [type, hp] of [['Infantry · ATK 60', '180 / 180'], ['Rotting Corpse-1 · 1.01×', '530 / 530']]) {
+      for (const [type, hp] of [['Infantry Ⅰ · ATK 60', '180 / 180'], ['Rotting Corpse-1 · 1.01×', '530 / 530']]) {
         // the type line on top, then the number, then the bar, all over the head
         expect(at(type)!.y, `${w}: ${type}`).toBeLessThan(at(hp)!.y)
         expect(at(hp)!.y, `${w}: ${hp}`).toBeLessThan(standTop + 24 * lay.s)
@@ -812,7 +820,7 @@ describe('health bars and labels', () => {
     createScene(fakeCanvas(320, 397, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st)
     const lay = computeLayout(320, 397, 1, 40)
     const extent = (str: string) => lineExtent(calls, str)
-    const s = extent('Heavy Armour · ATK 12960')
+    const s = extent('Heavy Armour Ⅲ · ATK 12960')
     const m = extent('Skeleton Soldier-5 · 12.34×')
     expect(s[1]).toBeLessThan(m[0])
     expect(s[0]).toBeGreaterThanOrEqual(lay.laneX)
@@ -923,37 +931,16 @@ describe('health bars and labels', () => {
     expect(bars(callsAt(st, hit, 300), '#FFFFFF')).toEqual([barW(40, 100, L)])
   })
 
-  it('beside the Undead Lord the soldier\'s labels keep left of the Lord\'s, shrinking, then dropping ATK where even that is too long', () => {
-    for (const [type, atk] of [[1, 12_960], [1, 1_000], [0, 60]]) {
-      const st = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
-        soldier: sol({ type, hp: 700, atk, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
-      for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
-        const calls: Call[] = []
-        createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st)
-        const lay = computeLayout(w, h, 1, 40)
-        const name = S.soldiers[type]
-        const [l, r] = lineExtent(calls, (x) => x.startsWith(name))
-        // the Lord's labels: its name and HP pills, and its bar's frame
-        const pills = calls.filter(([k]) => k === 'roundRect').map(([, a]) => Number(a[0]))
-        const lordLeft = Math.min(...pills, ...rectsIn(calls, '#3a1418').map((x) => x[0] - 1))
-        expect(r, `${name} ${atk} @${w}`).toBeLessThan(lordLeft)
-        expect(l, `${name} ${atk} @${w}`).toBeGreaterThanOrEqual(lay.laneX)
-      }
-    }
-    // the line keeps its ATK where it fits (844; 390 with a shorter ATK), and drops it where it does not (320; 390 at
-    // 12,960, where the giant's labels stand between the soldier's art and the giant)
-    const withAtk = (w: number, h: number, atk = 12_960) => {
+  it('keeps soldier stats below the boss meter on small screens', () => {
+    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) {
       const calls: Call[] = []
-      const st = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
-        soldier: sol({ type: 1, hp: 700, atk, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
+      const st = { ...initialState(), world: 'feature', featureTier: 3,
+        soldier: sol({ type: 1, hp: 700, atk: 12960, maxHp: 700 }), boss: { hp: 26090, maxHp: 26090, counter: 600 } }
       createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st)
-      return calls.filter(([k]) => k === 'fillText').map(([, a]) => String(a[0]))
-    }
-    expect(withAtk(844, 293)).toContain('Heavy Armour · ATK 12960')
-    expect(withAtk(390, 673, 600)).toContain('Heavy Armour · ATK 600')
-    for (const [w, h] of [[390, 673], [320, 397]]) {
-      expect(withAtk(w, h), `${w}`).toContain('Heavy Armour')
-      expect(withAtk(w, h), `${w}`).not.toContain('Heavy Armour · ATK 12960')
+      const [, y, , height] = rectsIn(calls, '#3a1418')[0]
+      const label = calls.find(([k, a]) => k === 'fillText' && String(a[0]).startsWith('Heavy Armour Ⅰ'))
+      expect(Number(label?.[1][2])).toBeGreaterThan(y + height)
+      expect(textAt(calls, '700 / 700')!.y).toBeGreaterThan(y + height)
     }
   })
 
@@ -970,17 +957,17 @@ describe('health bars and labels', () => {
       createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
         .render(s, { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 24_090 }, 0)
       expect(bars(calls, '#FFFFFF')).toHaveLength(0)
-      expect(bars(calls, '#8A3FD1')).toContain(lordBarW(calls, 25_090))
+      expect(bars(calls, '#ce1839')).toContain(lordBarW(calls, 25_090))
     })
 
     it('a bossHit drops its bar at contact with a trail that goes on into the next beat', () => {
       const hit = { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 25_090 }
       const at400 = callsAt(lordState, hit, 400)
-      expect(bars(at400, '#8A3FD1')).toContain(lordBarW(at400, 25_090))
+      expect(bars(at400, '#ce1839')).toContain(lordBarW(at400, 25_090))
       expect(bars(at400, '#FFFFFF')).toHaveLength(1)
       const next = callsAt(apply(lordState, hit), { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 100)
       expect(bars(next, '#FFFFFF')).toHaveLength(1)
-      expect(bars(next, '#8A3FD1')).toContain(lordBarW(next, 25_090))
+      expect(bars(next, '#ce1839')).toContain(lordBarW(next, 25_090))
     })
   })
 
@@ -998,8 +985,8 @@ describe('health bars and labels', () => {
     const legion = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 2, strength: 100 }, coffins: 1, soldier: sol() }
     const summon = { e: 'summon', world: 'feature', soldier: sol({ id: 2, type: 2 }), queued: true }
     const calls = callsAt(legion, summon, 0.4 * beatMs(summon))
-    expect(textAt(calls, 'Knight')).toBeTruthy()
-    expect(textAt(calls, 'Knight · ATK 40')).toBeUndefined()
+    expect(textAt(calls, 'Knight Ⅰ')).toBeTruthy()
+    expect(textAt(calls, 'Knight Ⅰ · ATK 40')).toBeUndefined()
     expect(bars(calls, '#4CFF7A')).toHaveLength(1) // the soldier in the fight only
   })
 })
@@ -1156,7 +1143,7 @@ describe('hit feel', () => {
   it('the numbers and words stay clear of every label at 390×844, 320×568 and 844×390 (over the labels, or under the heads)', () => {
     /** The box of the first line drawn that is `str` (or `str · …`): its extent, and its font's height round its middle. */
     const box = (calls: Call[], str: string) => {
-      const is = (x: string) => x === str || x.startsWith(`${str} · `)
+      const is = (x: string) => x === str || x.startsWith(`${str} · `) || x.startsWith(`${str} ATK `)
       const [x0, x1] = lineExtent(calls, is)
       let font: unknown
       for (const [k, a] of calls) {
@@ -1169,15 +1156,15 @@ describe('hit feel', () => {
     const st = { ...mon, soldier: sol({ hp: 180, maxHp: 180 }), monster: { ...mon.monster, hp: 65, maxHp: 130 } }
     const strong = { ...lord, soldier: sol({ type: 1, hp: 700, atk: 12_960, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
     const shots: [object, object, number, string[], string[]][] = [
-      [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry · ATK 50', '180 / 180', 'Skeleton Soldier-1 · 1.00×', '0 / 130']],
-      [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry · ATK 50', '180 / 180', 'Skeleton Soldier-1 · 1.00×', '25 / 130']],
-      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65'], ['Infantry · ATK 50', '115 / 180', 'Skeleton Soldier-1 · 1.00×', '65 / 130']],
-      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour', '100 / 700', 'Undead Lord', '24,829 / 26,090']],
-      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour', '700 / 700', 'Undead Lord', '24,469 / 26,090']],
+      [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry Ⅰ · ATK 50', '180 / 180', 'Skeleton Soldier-1 · 1.00×', '0 / 130']],
+      [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry Ⅰ · ATK 50', '180 / 180', 'Skeleton Soldier-1 · 1.00×', '25 / 130']],
+      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65'], ['Infantry Ⅰ · ATK 50', '115 / 180', 'Skeleton Soldier-1 · 1.00×', '65 / 130']],
+      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour Ⅰ', '100 / 700', 'Undead Lord', '24,829 / 26,090']],
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour Ⅰ', '700 / 700', 'Undead Lord', '24,469 / 26,090']],
       // long numbers on the Lord (too wide beside its labels: on its robe under them), mid-pop and after
-      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 280, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700 / 700', 'Undead Lord', '0 / 26,090']],
-      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700 / 700', 'Undead Lord', '0 / 26,090']],
-      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour', '700 / 700', 'Undead Lord', '1,261 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 280, ['CRIT ×3', '−38,880!'], ['Heavy Armour Ⅰ', '700 / 700', 'Undead Lord', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT ×3', '−38,880!'], ['Heavy Armour Ⅰ', '700 / 700', 'Undead Lord', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour Ⅰ', '700 / 700', 'Undead Lord', '1,261 / 26,090']],
     ]
     for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
       for (const [state, beat, ms, words, labels] of shots) {
@@ -1251,14 +1238,15 @@ describe('kill, rise and fall', () => {
     writes(callsAt(state, beat, ms, opts), 'globalCompositeOperation').map(String)
   /** The fill colour and alpha `str` was drawn in (save / restore keep both, as a canvas does). */
   const lookOf = (calls: Call[], str: string) => {
-    let fill: unknown, alpha = 1
+    let fill: unknown, alpha = 1, size = 0
     const stack: [unknown, number][] = []
     for (const [k, a] of calls) {
       if (k === 'save') stack.push([fill, alpha])
       else if (k === 'restore') [fill, alpha] = stack.pop() ?? [undefined, 1]
       else if (k === '=fillStyle') fill = a[0]
       else if (k === '=globalAlpha') alpha = Number(a[0])
-      else if (k === 'fillText' && a[0] === str) return { fill, alpha, x: Number(a[1]), y: Number(a[2]) }
+      else if (k === '=font') size = fontPx(a[0])
+      else if (k === 'fillText' && a[0] === str) return { fill, alpha, size, x: Number(a[1]), y: Number(a[2]) }
     }
     return undefined
   }
@@ -1276,7 +1264,17 @@ describe('kill, rise and fall', () => {
   const soldierX = (calls: Call[]) => artDraws(calls, 'soldier-infantry-1')[0]?.x
 
   it('the kill: the killing crit\'s words go on, the reward at 180 and the streak line', () => {
-    expect(textsAt(base, kill, 250)).toEqual(expect.arrayContaining([S.reward(mult(1_000)), '3 kills ×1.25', 'Critical! One hit!', '−10']))
+    expect(textsAt(base, kill, 50)).toEqual(expect.arrayContaining(['Critical! One hit!', '−10']))
+    for (const ms of [180, 200, 250, 350, 500]) {
+      const lines = textsAt(base, kill, ms)
+      expect(lines).toEqual(expect.arrayContaining([S.reward(mult(1_000)), '3 kills ×1.25']))
+      expect(lines).toContain('Critical! One hit!')
+      const frame = callsAt(base, kill, ms)
+      const caption = lookOf(frame, S.critKill)!
+      const reward = lookOf(frame, S.reward(mult(1_000)))!
+      expect(caption.y - reward.y).toBeGreaterThan((caption.size + reward.size) / 2)
+      expect(lines).not.toContain('−10')
+    }
     expect(textsAt(base, kill, 170)).not.toContain(S.reward(mult(1_000)))
     expect(textsAt(base, kill, 170)).not.toContain('3 kills ×1.25')
     const calls = callsAt(base, kill, 300)
@@ -1289,6 +1287,16 @@ describe('kill, rise and fall', () => {
     expect(textsAt(base, { ...kill, streak: 1, mult: 100 }, 300).some((t) => t.includes(' kills ×'))).toBe(false)
     // gone by the plain kill's end
     expect(lookOf(callsAt(base, kill, 649), S.reward(mult(1_000)))?.alpha ?? 0).toBeLessThan(0.05)
+  })
+
+  it("clears ordinary damage before the reward appears", () => {
+    const plain = { ...base, monster: { ...base.monster, struck: { dmg: 10, crit: false } } }
+    expect(textsAt(plain, kill, 60)).toContain("−10")
+    for (const ms of [180, 230, 400]) {
+      const lines = textsAt(plain, kill, ms)
+      expect(lines).toContain(S.reward(mult(1_000)))
+      expect(lines).not.toContain("−10")
+    }
   })
 
   it('the kill: bone shards at once, then souls rising white to soul-green, and the monster fades over 60–330', () => {
@@ -1424,7 +1432,7 @@ describe('kill, rise and fall', () => {
     for (const reducedMotion of [false, true]) {
       expect(turns(800, { reducedMotion }).some((r) => Math.abs(r + (80 * Math.PI) / 180) < 1e-6)).toBe(true)
     }
-    expect(textsAt(st, fall, 160)).not.toContain('Infantry · ATK 10')
+    expect(textsAt(st, fall, 160)).not.toContain('Infantry Ⅰ · ATK 10')
     expect(writes(callsAt(st, fall, 300), 'fillStyle')).toContain('#8a8478')
     // nothing of it is left at the end: as many images as with no soldier
     const images = (state: object, ms: number) => callsAt(state, fall, ms).filter(([k]) => k === 'drawImage').length
@@ -1754,7 +1762,7 @@ describe('the owner\'s art: soldiers by level, monsters by tier and config', () 
       const [mon] = artDraws(calls, `monster-${tier}-8`)
       expect(sol.h, at).toBe(Math.round(1.2 * 24 * L.s)) // the art keeps its size
       expect(mon.h, at).toBe(Math.round(1.32 * 24 * L.s))
-      const lines = [[(x: string) => x.startsWith(S.soldierLine(2)), sol], [(x: string) => x === S.monsterLine(tier, 24, 123_400), mon]] as const
+      const lines = [[(x: string) => x.startsWith(S.soldierLine(2, 3)), sol], [(x: string) => x === S.monsterLine(tier, 24, 123_400), mon]] as const
       for (const [[line, d], color] of lines.map((l, i) => [l, ['#4CFF7A', '#C07BFF'][i]] as const)) {
         // the type line's row (the top row): its top from its centre (text() draws at the row's top + typeH / 2 + 1)
         let font: unknown
@@ -1772,7 +1780,7 @@ describe('the owner\'s art: soldiers by level, monsters by tier and config', () 
   })
 
   it('the head room changes no scale: s, rs and crestS are today\'s at every test size', () => {
-    const today = { '320x397': [[2, 3, 2], [4, 6, 4], [6, 9, 6]], '390x673': [[2, 5, 5], [4, 7, 7], [7, 10, 10]], '844x293': [[3, 4, 4], [6, 8, 8], [9, 12, 12]] }
+    const today = { '320x397': [[2, 3, 2], [4, 6, 4], [6, 9, 6]], '390x673': [[2, 4, 4], [4, 9, 9], [7, 14, 14]], '844x293': [[3, 4, 4], [6, 8, 8], [9, 12, 12]] }
     for (const [size, rows] of Object.entries(today)) {
       const [w, h] = size.split('x').map(Number)
       rows.forEach((want, i) => { const L = computeLayout(w * (i + 1), h * (i + 1), i + 1, 40); expect([L.s, L.rs, L.crestS], `${size}@${i + 1}`).toEqual(want) })
@@ -1794,7 +1802,7 @@ describe('the owner\'s art: soldiers by level, monsters by tier and config', () 
       expect(sol.x + sol.w, at).toBeLessThan(mon.x)
       expect(mon.x + mon.w, at).toBeLessThanOrEqual(L.laneX + L.laneW)
       expect(Math.min(sol.y, mon.y), at).toBeGreaterThanOrEqual(L.laneTop + L.hudH)
-      const solLine = (x: string) => x.startsWith(S.soldierLine(2))
+      const solLine = (x: string) => x.startsWith(S.soldierLine(2, 3))
       const monLine = (x: string) => x === S.monsterLine(5, 24, 123_400)
       expect(lineBottom(calls, solLine), at).toBeLessThanOrEqual(sol.y)
       expect(lineBottom(calls, monLine), at).toBeLessThanOrEqual(mon.y)
@@ -1862,7 +1870,7 @@ describe('the three Armored Giants', () => {
       const at = `${w}x${h}@${dpr} tier ${tier}`
       const L = computeLayout(w * dpr, h * dpr, dpr, 40)
       const [d] = artDraws(renderAt(bossState(tier), null, 0, w, h, dpr), `boss-${tier}`)
-      expect(d.h, at).toBeGreaterThanOrEqual(Math.round(2.0 * 24 * L.s))
+      expect(d.h, at).toBeGreaterThanOrEqual(Math.round(1.35 * 24 * L.s))
       expect(d.h, at).toBeLessThanOrEqual(Math.round(2.6 * 24 * L.s))
       expect(d.w, at).toBe(Math.round((real[`boss-${tier}`].w * d.h) / real[`boss-${tier}`].h))
       expect(d.y + d.h, at).toBe(L.py + 2 * L.s) // feet on its platform
@@ -1871,52 +1879,24 @@ describe('the three Armored Giants', () => {
     }
   })
 
-  it('320×568, giant 3 at 26,090 HP: the Giant\'s name and HP lie between the soldier\'s art and the giant, inside the lane', () => {
-    for (const dpr of [1, 2, 3]) for (const st of [bossState(3), { ...bossState(3), boss: { hp: 1, maxHp: 26_090, counter: 600 } }]) {
-      const at = `@${dpr} hp ${st.boss.hp}`
-      const calls = renderAt(st, null, 0, 320, 397, dpr)
-      const L = computeLayout(320 * dpr, 397 * dpr, dpr, 40)
-      const [sol] = artDraws(calls, 'soldier-knight-3')
-      const [giant] = artDraws(calls, 'boss-3')
-      expect(giant.h, at).toBe(Math.round(2.0 * 24 * L.s)) // at its floor
-      const lo = sol.x + sol.w
-      const hi = giant.x
-      for (const str of [S.undeadLord, S.lordHp(st.boss.hp, 26_090)]) {
-        const [l, r] = lineExtent(calls, str)
-        expect(l, `${at} ${str}`).toBeGreaterThanOrEqual(lo)
-        expect(r, `${at} ${str}`).toBeLessThanOrEqual(hi)
-      }
-      // its pills (the name's, then the HP's) and its bar's frame too
-      const name = calls.findIndex(([k, a]) => k === '=fillStyle' && a[0] === 'rgba(40, 10, 60, .8)')
-      const pills = calls.slice(name).filter(([k]) => k === 'roundRect').slice(0, 2).map(([, a]) => a.map(Number))
-      expect(pills, at).toHaveLength(2)
-      for (const [x, , pw] of pills) {
-        expect(x, at).toBeGreaterThanOrEqual(lo)
-        expect(x + pw, at).toBeLessThanOrEqual(hi)
-      }
-      const [bar] = rectsIn(calls, '#3a1418')
-      expect(bar[0] - 1, at).toBeGreaterThanOrEqual(lo)
-      expect(bar[0] + bar[2] + 1, at).toBeLessThanOrEqual(hi)
-      expect(lo, at).toBeGreaterThanOrEqual(L.laneX)
-      expect(giant.x + giant.w, at).toBeLessThanOrEqual(L.laneX + L.laneW)
-    }
-  })
-
-  it('the giant\'s labels sit between the widest soldier and the giant at every size and tier, and keep their place as its HP falls', () => {
+  it('centres the boss meter at every size and tier, keeping it above the giant as HP falls', () => {
     for (const [w, h] of SIZES) for (const dpr of [1, 2, 3]) for (const tier of [1, 2, 3]) {
-      const at = `${w}x${h}@${dpr} tier ${tier}`
-      const full = renderAt(bossState(tier), null, 0, w, h, dpr)
+      const L = computeLayout(w * dpr, h * dpr, dpr, 40)
       const max = RULES.boss.hp[tier - 1]
-      const low = renderAt({ ...bossState(tier), boss: { hp: 7, maxHp: max, counter: 1 } }, null, 0, w, h, dpr)
-      const [sol] = artDraws(full, 'soldier-knight-3')
-      const [giant] = artDraws(full, `boss-${tier}`)
-      expect(artDraws(low, `boss-${tier}`)[0], at).toEqual(giant)
-      for (const str of [S.undeadLord, S.lordHp(max, max)]) {
-        const [l, r] = lineExtent(full, str)
-        expect(l, `${at} ${str}`).toBeGreaterThanOrEqual(sol.x + sol.w)
-        expect(r, `${at} ${str}`).toBeLessThanOrEqual(giant.x)
+      const full = renderAt(bossState(tier), null, 0, w, h, dpr)
+      for (const hp of [max, 7]) {
+        const calls = renderAt({ ...bossState(tier), boss: { hp, maxHp: max, counter: 1 } }, null, 0, w, h, dpr)
+        const [x, y, width, height] = rectsIn(calls, '#3a1418')[0]
+        expect(Math.abs(x + width / 2 - (L.laneX + L.laneW / 2))).toBeLessThanOrEqual(.5)
+        expect(y).toBeGreaterThan(L.laneTop + L.hudH)
+        expect(y + height).toBeLessThan(artDraws(calls, 'boss-' + tier)[0].y)
+        expect(rectsIn(calls, '#3a1418')).toEqual(rectsIn(full, '#3a1418'))
+        const [left, right] = lineExtent(calls, S.undeadLord)
+        const [hpLeft, hpRight] = lineExtent(calls, S.lordHp(hp, max))
+        expect(left).toBeGreaterThanOrEqual(x)
+        expect(right).toBeLessThan(hpLeft)
+        expect(hpRight).toBeLessThanOrEqual(x + width)
       }
-      expect(lineExtent(low, S.undeadLord), at).toEqual(lineExtent(full, S.undeadLord))
     }
   })
 

@@ -15,7 +15,7 @@
 // page keeps Spin as Strike through the whole Manual fight, between holds too.
 
 /** How long the choice stays open before it is Auto Battle, in ms of visible time. */
-export const CHOICE_MS = 15000;
+export const CHOICE_MS = 10000;
 /** How long a Strike waits before it goes on by itself, in ms of visible time. */
 export const STRIKE_MS = 8000;
 

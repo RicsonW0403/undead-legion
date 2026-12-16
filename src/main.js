@@ -21,7 +21,7 @@
 //   ?speed=1|2|4        the playback speed (else the saved one);
 //   ?beat=N             each round that starts pauses on beat N at t = 0.5 instead of playing (for screenshots);
 //   window.__legion     the game's state and controls for tools/legion-test.mjs and tools/perf-check.mjs (with
-//                       advanceBattle(ms): the Boss fight's clock jumps ahead, for the 15 s choice).
+//                       advanceBattle(ms): the Boss fight's clock jumps ahead, for the 10 s choice).
 // Local mode also offers testers a trigger in the Auto menu: the next spin opens on Feature Spin tier 1, 2 or 3, or
 // its soldier's first kill drops a Feature Spin chest (game.js featureForce). It costs the bet like any spin.
 // Nothing spends coins on load: a round starts only from Spin or Auto (or replays the unseen one).
@@ -33,7 +33,7 @@
 // History replays a recent round watch-only: no balance change, no seen, no money.
 //
 // Auto / Manual Battle (src/battle.js): the player holds before each `boss` beat while the dialog over the lane is
-// open (15 s, then Auto Battle; either choice lets the Lord appear), and in Manual Battle before each bossHit until a
+// open (10 s, then Auto Battle; either choice lets the Lord appear), and in Manual Battle before each bossHit until a
 // Strike (Spin reads "Strike ⚔" with its seconds; Auto and Buy are off; Space, Enter and a tap on the canvas strike
 // too; 8 s, then it goes on). The holds are real time whatever the speed, and count only while the page is visible.
 // They pace the round; they never change it.
@@ -131,9 +131,11 @@ function startLocal() {
 
 const kingdom = new Image();
 kingdom.src = new URL('./art/kingdom.webp', import.meta.url).href;
+const hellfire = new Image();
+hellfire.src = new URL('./art/hellfire.webp', import.meta.url).href;
 
 async function boot() {
-  await Promise.all([loadArt(), kingdom.decode().catch(() => null)]);
+  await Promise.all([loadArt(), kingdom.decode().catch(() => null), hellfire.decode().catch(() => null)]);
   const launch = q.get('launch');
   const forceLocal = q.get('mode') === 'local';
   // meant for server mode: in an iframe (the hub's) or opened with a launch token
@@ -169,7 +171,7 @@ boot().catch((e) => {
 /** The static sample scene (local mode, ?scene=). */
 function showcase(state) {
   createUI(new Proxy({}, { get: () => () => {} }));
-  const scene = createScene(document.getElementById('scene'), { kingdom });
+  const scene = createScene(document.getElementById('scene'), { kingdom, hellfire });
   render({ balance: 100_000_000, local: true, bet: 100, win: coins(Math.trunc(state.total / 100)), speedText: S.speeds[0] });
   scene.resize();
   scene.setLever(true);
@@ -189,7 +191,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   const canvas = document.getElementById('scene');
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', S.sceneLabel);
-  const scene = createScene(canvas, { lineRoom: LINE_ROOM, kingdom });
+  const scene = createScene(canvas, { lineRoom: LINE_ROOM, kingdom, hellfire });
   let frame = [initialState(), null, 0]; // the last frame drawn, so a resize draws it again
   let frames = 0; // frames the player drew (for the test hook)
   const show = (state, beat = null, t = 0) => { frame = [state, beat, t]; scene.render(state, beat, t); };
@@ -198,6 +200,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   // The Boss fight's pacing. Its clock is real time (never the playback speed); `skew` moves it ahead (test hook only).
   let skew = 0;
   const battle = createBattle({ now: () => performance.now() + skew, hidden: () => document.hidden, paused: modalOpen });
+  let bossTier = 1;
   let battleDrawn = ''; // the battle's phase and seconds last drawn, so a held frame redraws the controls only on a change
   function drawBattle() {
     const { phase, mode, leftMs } = battle.view;
@@ -217,6 +220,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       void game.onDone(end);
     },
     holdBefore(i, ev) {
+      if (ev.e === 'boss') bossTier = ev.tier;
       const hold = battle.holdBefore(ev);
       if (hold) drawBattle();
       return hold;
@@ -281,7 +285,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       // ⌂: server mode only; in the hub's iframe it asks the hub to close the game, else it links to the games site
       home: !local && !!hubUrl,
       homeHref: hub.framed ? null : hubUrl,
-      battle: bv,
+      battle: bv, bossTier, bossRules: st.rules?.boss,
     });
     placeBattle(scene.layout());
     // The lever looks ready exactly when a pull would spin; nothing else redraws an idle scene.
@@ -398,6 +402,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   });
 
   addEventListener('keydown', (ev) => {
+    if (document.getElementById('game-drawer').open) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
     if (modalOpen()) { // Esc closes the panel and does nothing else
       if (ev.key === 'Escape') { ev.preventDefault(); closeModal(); }
