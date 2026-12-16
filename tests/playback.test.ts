@@ -490,6 +490,22 @@ describe('reading the board and the spin and summon beats', () => {
   it('readBoard: the nudge column breaks every row and diagonal line', () => {
     expect(readBoard([1, 1, 1, 0, 4, 5, 2, 0, 4]).nudge).toEqual({ dir: 'down', col: [5, 4, 5] })
   })
+  it('readBoard: the nudge slides up when sliding down would leave a line', () => {
+    // [0,0,0, 1,2,0, 1,2,3]: row 0 is the line; no skulls, so x = 4. Down gives column [c5, c8, x] = [0, 3, 4]: row 0 is
+    // still 0,0,0, so down is out. Up gives [x, c2, c5] = [4, 0, 0]: row 0 is 0,0,4, no row or diagonal line is left.
+    expect(readBoard([0, 0, 0, 1, 2, 0, 1, 2, 3])).toMatchObject({ win: 0, level: 1, order: [0, 1, 2, 5], nudge: { dir: 'up', col: [4, 0, 0] } })
+  })
+  it('readBoard: two row lines leave no nudge, and a level 2 board is level 2', () => {
+    // [0,0,0, 0,0,0, 1,2,3]: down column [0, 3, 4] keeps row 0; up column [4, 0, 0] keeps row 1. Six copies: level 2.
+    expect(readBoard([0, 0, 0, 0, 0, 0, 1, 2, 3])).toMatchObject({ win: 0, level: 2, order: [0, 1, 2, 3, 4, 5], nudge: null })
+  })
+  it('readBoard: all nine is level 3, and 3 / 4 / 5 crystals are tier 1 / 2 / 3', () => {
+    // Nine copies: down column [0, 0, 4] keeps row 0, up column [4, 0, 0] keeps row 1.
+    expect(readBoard([0, 0, 0, 0, 0, 0, 0, 0, 0])).toMatchObject({ win: 0, level: 3, order: [0, 1, 2, 3, 4, 5, 6, 7, 8], nudge: null })
+    expect(readBoard([3, 3, 3, 0, 1, 2, 4, 5, 0])).toMatchObject({ win: 3, level: 0, tier: 1, order: [0, 1, 2], nudge: null })
+    expect(readBoard([3, 3, 3, 3, 1, 2, 4, 5, 0])).toMatchObject({ win: 3, tier: 2, order: [0, 1, 2, 3] })
+    expect(readBoard([3, 3, 3, 3, 3, 0, 1, 2, 4])).toMatchObject({ win: 3, tier: 3, order: [0, 1, 2, 3, 4] })
+  })
   it('readBoard: near miss only on a blank with one crystal in each of the first two columns', () => {
     expect(readBoard([3, 3, 0, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(true)
     expect(readBoard([3, 0, 3, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(false)
