@@ -1,0 +1,100 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Undead Legion 士兵强化</title>
+<meta name="claude:search" content="Pixel-art power-up animation for an undead battle slot soldier: after the enhancement wheel, attack and health multipliers fly into a heavy armoured knight, his numbers roll up, his health bar stretches, and a legion power bonus finishes the buff before he marches into the lava battlefield.">
+<style>
+@font-face{font-family:J;src:url(Jersey10-Regular.ttf)}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;background:#050308;overflow:hidden;font-family:J,sans-serif;color:#efe6d2}
+#wrap{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center}
+#stage{position:relative;width:1920px;height:1080px;flex:none;overflow:hidden;background:#000}
+#bar{position:fixed;left:0;right:0;bottom:0;background:#120c1c;border-top:3px solid #3a2e52;display:flex;gap:8px;padding:10px;justify-content:center;align-items:center}
+#bar button{font-family:J;font-size:22px;padding:6px 16px 8px;background:#ffd04a;color:#07040a;border:3px solid #07040a;cursor:pointer;min-height:44px}
+#bar a{font-size:22px;color:#a89fb8}
+.bg{position:absolute;inset:0;background:url(art/hellfire.webp) center/cover;image-rendering:pixelated}
+.o5{text-shadow:5px 0 #07040a,-5px 0 #07040a,0 5px #07040a,0 -5px #07040a,5px 5px #07040a,-5px 5px #07040a,5px -5px #07040a,-5px -5px #07040a}
+#sol{position:absolute;left:520px;bottom:250px;width:240px;height:376px;transform-origin:50% 100%;transition:transform .35s}
+#sol img{width:100%;height:100%;image-rendering:pixelated;position:relative;z-index:2}
+#aura{position:absolute;left:-110px;top:-110px;width:460px;height:500px;z-index:1;image-rendering:pixelated}
+#lab{position:absolute;left:640px;bottom:720px;transform:translateX(-50%);text-align:center;white-space:nowrap;z-index:5}
+#lab .n{font-size:42px}
+#lab .n b{font-weight:normal;color:#ff8a2a}
+#hpbar{margin:6px auto 0;height:34px;width:220px;background:#2a0608;border:6px solid #07040a;position:relative;transition:width .7s cubic-bezier(.3,1.4,.5,1)}
+#hpfill{position:absolute;left:0;top:0;bottom:0;width:100%;background:repeating-linear-gradient(90deg,#5fd16a 0 22px,#3aa04a 22px 26px);box-shadow:inset 0 6px 0 #a8f0b0}
+#hpn{font-size:48px;margin-top:2px}
+.panel{position:absolute;right:120px;top:200px;width:620px;background:#1a0f2a;border:8px solid #07040a;box-shadow:0 0 0 6px #6a4a2a,0 0 0 12px #07040a;padding:24px 34px}
+.panel h3{font-weight:normal;font-size:52px;color:#ffd04a;margin-bottom:12px}
+.row{display:flex;align-items:center;justify-content:space-between;font-size:48px;padding:8px 0;border-bottom:4px dashed #3a2a50}
+.row .k{color:#a89fb8;width:120px}
+.row .eq{flex:1;text-align:right;color:#a89fb8;font-size:40px;padding-right:20px}
+.row .v{min-width:180px;text-align:right;font-variant-numeric:tabular-nums}
+.tok{position:absolute;z-index:20;font-size:64px;padding:0 22px 6px;border:7px solid #07040a;white-space:nowrap}
+.ban{position:absolute;left:0;right:0;margin:0 auto;width:fit-content;top:60px;font-size:90px;padding:0 40px 10px;background:#07040a;border:8px solid #ffd04a;box-shadow:0 0 50px rgba(255,208,74,.8);z-index:30;opacity:0;white-space:nowrap}
+.step{position:absolute;left:120px;top:60px;font-size:40px;color:#a89fb8;z-index:6}
+@keyframes pop{0%{transform:scale(.2);opacity:0}60%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}
+@keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes flash{0%{opacity:.8}100%{opacity:0}}
+@keyframes up{0%{transform:translateY(0);opacity:1}100%{transform:translateY(-120px);opacity:0}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<div id="wrap"><div id="stage">
+ <div class="bg"></div>
+ <div class="step" id="step"></div>
+ <div id="sol"><canvas id="aura" width="70" height="70"></canvas><img src="art/soldier-heavyArmour-1.png"></div>
+ <div id="lab" class="o5"><div class="n">HEAVY ARMOUR I · ATK <b id="atkL">110</b></div><div id="hpbar"><div id="hpfill"></div></div><div id="hpn">320 / 320</div></div>
+ <div class="panel"><h3>SOLDIER POWER-UP</h3>
+  <div class="row"><span class="k" style="color:#ff8a2a">ATK</span><span class="eq" id="atkE">110</span><span class="v" id="atkV">110</span></div>
+  <div class="row"><span class="k" style="color:#5fd16a">HP</span><span class="eq" id="hpE">320</span><span class="v" id="hpV">320</span></div>
+  <div style="font-size:30px;color:#a89fb8;margin-top:14px;line-height:1.35">Base stats × enhancement (from the wheel) × legion power (Tier III, 2 soldiers = ×1.20). Rounded to whole numbers.</div>
+ </div>
+ <div class="ban o5" id="ban">READY FOR BATTLE</div>
+</div></div>
+<div id="bar"><button id="go">PLAY AGAIN</button><a href="wheel.html">← 强化轮盘</a><a href="index.html">全部动画</a></div>
+<script>
+{
+const ST=document.getElementById('stage'),q=new URLSearchParams(location.search);
+const $=id=>document.getElementById(id);
+function fit(){const b=$('bar'),h=b.style.display=='none'?0:b.offsetHeight;$('wrap').style.bottom=h+'px';ST.style.transform=`scale(${Math.min(innerWidth/1920,(innerHeight-h)/1080)})`}
+addEventListener('resize',fit);
+const B={hp:320,atk:110},E={hp:6,atk:8},L=1.2;
+let RUN=0,auraCol=null,auraT=0;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const ax=$('aura').getContext('2d');
+const simg=document.querySelector('#sol img');(function aura(){auraT++;simg.style.filter=auraCol?`drop-shadow(0 0 10px ${auraCol[1]}) drop-shadow(0 0 28px ${auraCol[1]})`:'';ax.clearRect(0,0,70,70);if(auraCol){for(let i=0;i<70;i++){const h=46+Math.sin(i*.5+auraT*.3)*12+Math.sin(i*.17-auraT*.2)*9;const d=Math.abs(i-35)/35;if(d>.95)continue;
+  for(let y=0;y<h*(1-d*d);y++){const t=y/(h*(1-d*d));ax.fillStyle=t<.3?auraCol[2]:t<.7?auraCol[1]:auraCol[0];ax.globalAlpha=.85*(1-t*.5);ax.fillRect(i,70-y,1,1)}}ax.globalAlpha=1;
+  for(let k=0;k<6;k++){ax.fillStyle=auraCol[2];ax.fillRect(Math.random()*70|0,Math.random()*50|0,1,1)}}requestAnimationFrame(aura)})();
+function roll(el,a,b,ms,fmt=v=>Math.round(v).toLocaleString('en-US')){return new Promise(r=>{const t0=performance.now();const f=t=>{const k=Math.min(1,(t-t0)/ms);el.textContent=fmt(a+(b-a)*(1-Math.pow(1-k,3)));k<1?requestAnimationFrame(f):r()};requestAnimationFrame(f)})}
+function flash(c){const f=document.createElement('div');f.style.cssText=`position:absolute;inset:0;background:${c};z-index:40;animation:flash .35s forwards;pointer-events:none`;ST.appendChild(f);setTimeout(()=>f.remove(),400)}
+function sparks(c,n=40){for(let i=0;i<n;i++){const s=document.createElement('div');const a=Math.random()*Math.PI*2,r=60+Math.random()*200;s.style.cssText=`position:absolute;left:640px;top:${830-188}px;width:14px;height:14px;background:${c};z-index:25;transition:all .6s ease-out;box-shadow:0 0 0 3px #07040a`;ST.appendChild(s);
+ requestAnimationFrame(()=>{s.style.transform=`translate(${Math.cos(a)*r}px,${Math.sin(a)*r}px) scale(.3)`;s.style.opacity=0});setTimeout(()=>s.remove(),700)}}
+async function token(txt,bg,fg){const t=document.createElement('div');t.className='tok';t.textContent=txt;t.style.background=bg;t.style.color=fg;t.style.left='860px';t.style.top='-120px';t.style.transition='all .55s cubic-bezier(.5,-0.3,.7,1)';ST.appendChild(t);
+ await wait(30);t.style.top='160px';t.style.animation='pop .3s';await wait(500);t.style.left='560px';t.style.top='560px';t.style.transform='scale(.3)';t.style.opacity='.3';await wait(550);t.remove()}
+function step(s){$('step').textContent=s}
+function reset(){$('atkL').textContent=B.atk;$('atkV').textContent=B.atk;$('atkE').textContent=B.atk;$('hpV').textContent=B.hp;$('hpE').textContent=B.hp;$('hpn').textContent=`${B.hp} / ${B.hp}`;$('hpbar').style.width='220px';$('sol').style.transform='';$('sol').style.left='520px';$('sol').style.transition='transform .35s';auraCol=null;$('ban').style.opacity=0;$('ban').style.animation='none';$('lab').style.left='640px';step('')}
+async function play(){RUN++;const id=RUN;reset();await wait(800);if(id!==RUN)return;
+ // 1 ATK
+ step('STEP 1 · ATK ×8');await token('ATK ×8','#ff8a2a','#07040a');if(id!==RUN)return;
+ flash('rgba(255,138,42,.45)');sparks('#ff8a2a');auraCol=['#a8400a','#ff8a2a','#fff3b0'];$('sol').style.transform='scale(1.08)';
+ $('atkE').innerHTML=`110 × <span style="color:#ff8a2a">8</span>`;$('atkV').style.color='#ff8a2a';$('atkL').style.display='inline-block';$('atkL').style.animation='bump .5s';
+ await Promise.all([roll($('atkV'),110,880,800),roll($('atkL'),110,880,800)]);$('atkV').style.color='';await wait(450);if(id!==RUN)return;
+ // 2 HP
+ step('STEP 2 · HP ×6');await token('HP ×6','#5fd16a','#07040a');if(id!==RUN)return;
+ flash('rgba(95,209,106,.45)');sparks('#5fd16a');auraCol=['#1a6a2a','#5fd16a','#d8ffe0'];$('sol').style.transform='scale(1.14)';
+ $('hpE').innerHTML=`320 × <span style="color:#5fd16a">6</span>`;$('hpV').style.color='#5fd16a';$('hpbar').style.width='420px';
+ await Promise.all([roll($('hpV'),320,1920,900),roll($('hpn'),320,1920,900,v=>{const x=Math.round(v).toLocaleString('en-US');return x+' / '+x})]);$('hpV').style.color='';await wait(450);if(id!==RUN)return;
+ // 3 LEGION
+ step('STEP 3 · LEGION POWER ×1.20');await token('LEGION ×1.20','#b46aff','#fff');if(id!==RUN)return;
+ flash('rgba(180,106,255,.5)');sparks('#b46aff',60);sparks('#ffd04a',30);auraCol=['#5a2a9a','#b46aff','#fff3b0'];$('sol').style.transform='scale(1.2)';
+ $('atkE').innerHTML=`110 × 8 × <span style="color:#b46aff">1.2</span>`;$('hpE').innerHTML=`320 × 6 × <span style="color:#b46aff">1.2</span>`;$('hpbar').style.width='480px';
+ await Promise.all([roll($('atkV'),880,1056,700),roll($('atkL'),880,1056,700),roll($('hpV'),1920,2304,700),roll($('hpn'),1920,2304,700,v=>{const x=Math.round(v).toLocaleString('en-US');return x+' / '+x})]);
+ if(id!==RUN)return;flash('rgba(255,208,74,.5)');auraCol=['#a87a10','#ffd04a','#fff6c8'];
+ const b=$('ban');b.style.animation='pop .45s forwards';step('');await wait(1600);if(id!==RUN)return;
+ // march into battle
+ auraCol=null;$('sol').style.transition='left 1.2s linear, transform .3s';$('sol').style.transform='scale(1)';$('sol').style.left='760px';$('lab').style.transition='left 1.2s linear';$('lab').style.left='880px';
+}
+function staticView(){reset();$('atkV').textContent='1,056';$('atkL').textContent='1,056';$('hpV').textContent='2,304';$('hpn').textContent='2,304 / 2,304';$('hpbar').style.transition='none';$('hpbar').style.width='480px';
+ $('atkE').innerHTML=`110 × <span style="color:#ff8a2a">8</span> × <span style="color:#b46aff">1.2</span>`;$('hpE').innerHTML=`320 × <span style="color:#5fd16a">6</span> × <span style="color:#b46aff">1.2</span>`;
+ auraCol=['#a87a10','#ffd04a','#fff6c8'];$('sol').style.transition='none';$('sol').style.transform='scale(1.2)';$('ban').style.opacity=1;$('ban').style.animation='none'}
+$('go').onclick=play;if(q.get('rec'))$('bar').style.display='none';
+document.fonts.load('40px J').then(()=>{fit();q.get('static')?staticView():play()});
+}
+</script></body></html>

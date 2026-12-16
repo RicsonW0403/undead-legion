@@ -1,0 +1,144 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Undead Legion 强化轮盘</title>
+<meta name="claude:search" content="Pixel-art double ring wheel for an undead battle slot: the outer ring spins the soldier's attack multiplier and the inner ring spins the health multiplier. Wedge sizes match the real odds of each tier. Lava castle background, gold studs, skull hub, a soldier card that fills in when the wheel stops.">
+<style>
+@font-face{font-family:J;src:url(Jersey10-Regular.ttf)}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;background:#050308;overflow:hidden;font-family:J,sans-serif;color:#efe6d2}
+#wrap{position:absolute;left:0;right:0;top:0;bottom:var(--bar,70px);display:flex;align-items:center;justify-content:center}
+#stage{position:relative;width:1920px;height:1080px;flex:none;overflow:hidden;background:#000}
+#bar{position:fixed;left:0;right:0;bottom:0;background:#120c1c;border-top:3px solid #3a2e52;display:flex;flex-wrap:wrap;gap:8px;padding:10px;justify-content:center}
+#bar button{font-family:J;font-size:22px;padding:6px 16px 8px;background:#2a1f3d;color:#efe6d2;border:3px solid #07040a;box-shadow:0 0 0 2px #6a4a2a;cursor:pointer;min-height:44px}
+#bar button.on{background:#ffd04a;color:#07040a}
+.bg{position:absolute;inset:0;background:url(art/hellfire.webp) center/cover;image-rendering:pixelated}
+.dim{position:absolute;inset:0;background:radial-gradient(circle at 960px 560px,rgba(30,8,40,.55),rgba(0,0,0,.88) 60%)}
+.ring{position:absolute;left:490px;top:128px;width:940px;height:940px}
+.o6{text-shadow:5px 0 #07040a,-5px 0 #07040a,0 5px #07040a,0 -5px #07040a,5px 5px #07040a,-5px 5px #07040a,5px -5px #07040a,-5px -5px #07040a}
+.side{position:absolute;top:150px;width:380px;background:#1a0f2a;border:8px solid #07040a;box-shadow:0 0 0 6px #6a4a2a,0 0 0 12px #07040a;padding:20px 24px}
+.side h3{font-weight:normal;font-size:44px;line-height:1;margin-bottom:10px}
+.r{display:flex;justify-content:space-between;font-size:36px;padding:3px 0;border-bottom:3px dashed #3a2a50}
+.r span:first-child{color:#a89fb8}
+.chip{display:inline-block;font-size:40px;padding:0 14px 4px;border:5px solid #07040a}
+.ttl{position:absolute;top:18px;left:0;right:0;text-align:center;font-size:64px;letter-spacing:6px;color:#ffd04a}
+.res{position:absolute;left:0;right:0;margin:0 auto;width:fit-content;top:12px;font-size:84px;padding:0 40px 10px;background:#07040a;border:8px solid #ffd04a;box-shadow:0 0 50px rgba(255,208,74,.8);opacity:0;z-index:20;white-space:nowrap}
+@keyframes pop{0%{transform:scale(.2);opacity:0}60%{transform:scale(1.15);opacity:1}100%{transform:scale(1);opacity:1}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes flash{0%{opacity:.9}100%{opacity:0}}
+@keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<div id="wrap"><div id="stage">
+ <div class="bg"></div><div class="dim"></div>
+ <div class="ttl o6">SOLDIER ENHANCEMENT</div>
+ <div class="side" style="left:40px" id="card"></div>
+ <div class="side" style="right:40px" id="odds"></div>
+ <canvas class="ring" id="frame" width="1000" height="1000"></canvas>
+ <canvas class="ring" id="outer" width="1000" height="1000"></canvas>
+ <canvas class="ring" id="inner" width="1000" height="1000"></canvas>
+ <canvas class="ring" id="top" width="1000" height="1000"></canvas>
+ <div class="res o6" id="res"></div>
+</div></div>
+<div id="bar"></div>
+<script>
+{
+const ST=document.getElementById('stage');
+const q=new URLSearchParams(location.search);
+function fit(){const b=document.getElementById('bar');const h=b.style.display=='none'?0:b.offsetHeight;document.getElementById('wrap').style.bottom=h+'px';
+ const s=Math.min(innerWidth/1920,(innerHeight-h)/1080);ST.style.transform=`scale(${s})`}
+addEventListener('resize',fit);
+// V7.2 enhancement tables (HP and ATK drawn separately from the same table)
+const TAB={1:[[2,60],[4,25],[6,10],[8,5]],2:[[2,26],[4,40],[6,22],[8,9],[10,3]],3:[[4,11],[6,35],[8,30],[10,15],[12,9]]};
+// how many wedges each value is split into (visual variety; total angle stays = probability)
+const SPLIT={1:{2:4,4:2,6:1,8:1},2:{2:2,4:3,6:2,8:1,10:1},3:{4:1,6:3,8:3,10:2,12:1}};
+const ORDER_O={1:[2,4,2,6,2,4,2,8],2:[4,2,6,4,8,4,2,6,10],3:[6,8,4,10,6,8,12,6,10,8]};
+const ORDER_I={1:[2,6,4,2,8,2,4,2],2:[2,4,10,6,4,8,2,6,4],3:[8,6,10,6,12,8,4,6,10,8]};
+const COL={2:['#6a5a80','#3a2e52'],4:['#5fd16a','#2a7a3a'],6:['#3aa0ff','#1a4a9a'],8:['#b46aff','#5a2a9a'],10:['#ff8a2a','#a8400a'],12:['#ffd04a','#a87a10']};
+let tier=+(q.get('t')||3),RUN=0;
+function wedges(order){const tab=TAB[tier],p={};tab.forEach(([v,w])=>p[v]=w);let a=0;return order.map(v=>{const span=p[v]/100/SPLIT[tier][v]*Math.PI*2;const w={v,a0:a,a1:a+span};a+=span;return w})}
+let W_O,W_I;
+const C=500,RO=[300,418],RI=[152,292];
+function drawRing(cv,ws,r0,r1,hi){const x=cv.getContext('2d');x.clearRect(0,0,1000,1000);
+ ws.forEach((w,i)=>{const c=COL[w.v];x.beginPath();x.arc(C,C,r1,w.a0,w.a1);x.arc(C,C,r0,w.a1,w.a0,true);x.closePath();
+  const g=x.createRadialGradient(C,C,r0,C,C,r1);g.addColorStop(0,c[1]);g.addColorStop(.55,c[0]);g.addColorStop(1,c[1]);x.fillStyle=g;x.fill();
+  if(hi!=null&&hi!==i){x.fillStyle='rgba(0,0,0,.6)';x.fill()}
+  x.lineWidth=8;x.strokeStyle='#07040a';x.stroke();if(hi===i){x.lineWidth=10;x.strokeStyle='#ffd04a';x.shadowColor='#ffd04a';x.shadowBlur=30;x.stroke();x.shadowBlur=0}
+  // pixel inner bevel
+  x.lineWidth=4;x.strokeStyle='rgba(255,255,255,.18)';x.beginPath();x.arc(C,C,r1-8,w.a0+.02,w.a1-.02);x.stroke();
+  const m=(w.a0+w.a1)/2,rm=(r0+r1)/2;x.save();x.translate(C+Math.cos(m)*rm,C+Math.sin(m)*rm);x.rotate(m+Math.PI/2);
+  const big=w.v>=10;x.font=`${(r1-r0)*(big?.5:.44)}px J`;x.textAlign='center';x.textBaseline='middle';
+  x.lineWidth=10;x.strokeStyle='#07040a';x.lineJoin='round';x.strokeText('×'+w.v,0,0);x.fillStyle=w.v==12?'#fff6c8':'#fff';x.fillText('×'+w.v,0,0);x.restore()});
+ // ring label plates
+}
+function drawFrame(){const x=document.getElementById('frame').getContext('2d');x.clearRect(0,0,1000,1000);
+ // outer stone rim
+ x.beginPath();x.arc(C,C,458,0,7);x.fillStyle='#2a1f3d';x.fill();x.lineWidth=10;x.strokeStyle='#07040a';x.stroke();
+ x.beginPath();x.arc(C,C,438,0,7);x.lineWidth=14;x.strokeStyle='#6a4a2a';x.stroke();
+ x.beginPath();x.arc(C,C,426,0,7);x.lineWidth=8;x.strokeStyle='#07040a';x.stroke();
+ // divider ring between outer & inner
+ x.beginPath();x.arc(C,C,296,0,7);x.lineWidth=14;x.strokeStyle='#07040a';x.stroke();
+}
+const studs=[];
+function drawTop(on){const x=document.getElementById('top').getContext('2d');x.clearRect(0,0,1000,1000);x.imageSmoothingEnabled=false;
+ // studs (lights)
+ for(let i=0;i<32;i++){const a=i/32*Math.PI*2,px=C+Math.cos(a)*447,py=C+Math.sin(a)*447;const lit=(i+on)%2==0;
+  x.fillStyle='#07040a';x.fillRect(px-11,py-11,22,22);x.fillStyle=lit?'#fff3b0':'#a87a10';x.fillRect(px-7,py-7,14,14);if(lit){x.fillStyle='rgba(255,208,74,.35)';x.fillRect(px-15,py-15,30,30)}}
+ // divider studs between rings
+ for(let i=0;i<20;i++){const a=i/20*Math.PI*2,px=C+Math.cos(a)*296,py=C+Math.sin(a)*296;x.fillStyle='#07040a';x.fillRect(px-7,py-7,14,14);x.fillStyle='#ffd04a';x.fillRect(px-4,py-4,8,8)}
+ // hub: skull
+ x.beginPath();x.arc(C,C,150,0,7);x.fillStyle='#07040a';x.fill();x.beginPath();x.arc(C,C,136,0,7);const g=x.createRadialGradient(C,C-40,10,C,C,136);g.addColorStop(0,'#3a2a50');g.addColorStop(1,'#140c20');x.fillStyle=g;x.fill();
+ x.lineWidth=8;x.strokeStyle='#6a4a2a';x.stroke();
+ const SK=["....KKKKKKKK....","..KKWWWWWWWWKK..",".KWWWWWWWWWWWWK.","KWWWWWWWWWWWWWWK","KWWKKKKWWKKKKWWK","KWKKEEKWWKEEKKWK","KWKKEEKWWKEEKKWK","KWWKKKKWWKKKKWWK","KWWWWWWKKWWWWWWK",".KWWWWWKKWWWWWK.","..KWKWKWKWKWKK..","..KWWWWWWWWWWK..","...KKKKKKKKKK..."];
+ const P={K:'#07040a',W:'#ece4cc',E:'#ff3a2a'},s=8;SK.forEach((r,yy)=>[...r].forEach((ch,xx)=>{if(ch!='.'){x.fillStyle=P[ch];x.fillRect(C-64+xx*s,C-74+yy*s,s,s)}}));
+ x.font='40px J';x.textAlign='center';x.fillStyle='#ffd04a';x.fillText('TIER '+['','I','II','III'][tier],C,C+80);
+ // ring tags
+ tag(x,'ATK',C,C-RO[1]-2,'#ff8a2a');tag(x,'HP',C,C-RI[1]+8,'#5fd16a');
+ // pointer at bottom
+ const py=C+478;/*tip at C+386*/x.shadowColor='rgba(255,208,74,.9)';x.shadowBlur=30;x.fillStyle='#07040a';x.beginPath();x.moveTo(C,py-90);x.lineTo(C-56,py+18);x.lineTo(C+56,py+18);x.closePath();x.fill();
+ x.fillStyle='#ffd04a';x.beginPath();x.moveTo(C,py-72);x.lineTo(C-42,py+6);x.lineTo(C+42,py+6);x.closePath();x.fill();
+ x.shadowBlur=0;x.fillStyle='#fff3b0';x.beginPath();x.moveTo(C,py-72);x.lineTo(C-12,py-46);x.lineTo(C+6,py-46);x.closePath();x.fill();
+}
+function tag(x,t,cx,cy,c){x.font='38px J';const w=x.measureText(t).width+30;x.fillStyle='#07040a';x.fillRect(cx-w/2-6,cy-28,w+12,52);x.fillStyle=c;x.fillRect(cx-w/2,cy-22,w,40);x.fillStyle='#07040a';x.textAlign='center';x.textBaseline='middle';x.fillText(t,cx,cy-1)}
+function side(){const tab=TAB[tier];
+ document.getElementById('odds').innerHTML='<h3 style="color:#ffd04a">ODDS · TIER '+['','I','II','III'][tier]+'</h3>'+tab.map(([v,w])=>`<div class="r"><span><i style="display:inline-block;width:22px;height:22px;background:${COL[v][0]};border:4px solid #07040a;margin-right:10px;vertical-align:-2px"></i>×${v}</span><span>${w}%</span></div>`).join('')+
+ '<div style="font-size:26px;color:#a89fb8;margin-top:12px;line-height:1.3">HP and ATK are spun separately. Wedge size = real chance.</div>';
+ const sol={1:['soldier-infantry-1','INFANTRY I',180,60],2:['soldier-heavyArmour-2','HEAVY II',320,210],3:['soldier-knight-3','KNIGHT III',480,400]}[tier];
+ document.getElementById('card').innerHTML=`<h3>${sol[1]}</h3><div style="text-align:center"><img src="art/${sol[0]}.png" style="height:200px;image-rendering:pixelated"></div>
+ <div class="r"><span>HP</span><span id="hpv">${sol[2]} × <b id="hpm" style="font-weight:normal;color:#5fd16a">?</b></span></div>
+ <div class="r"><span>ATK</span><span id="atkv">${sol[3]} × <b id="atkm" style="font-weight:normal;color:#ff8a2a">?</b></span></div><div id="fin" style="font-size:40px;color:#ffd04a;margin-top:10px;text-align:center;min-height:48px"></div>`;
+ return sol}
+function pick(){const tab=TAB[tier];let r=Math.random()*100;for(const [v,w] of tab){if((r-=w)<0)return v}return tab[tab.length-1][0]}
+function targetRot(ws,v,cur,turns,dir){const cand=ws.map((w,i)=>[w,i]).filter(([w])=>w.v==v);const [w,i]=cand[Math.random()*cand.length|0];
+ const mid=(w.a0+w.a1)/2+(Math.random()-.5)*(w.a1-w.a0)*.7;// pointer at +90deg
+ let base=Math.PI/2-mid;const full=Math.PI*2;let t=cur+dir*turns*full;// land so that mid+rot ≡ PI/2
+ let k=Math.round((t-base)/full);let r=base+k*full;if(dir>0&&r<cur+turns*full-full)r+=full;if(dir<0&&r>cur-turns*full+full)r-=full;return [r,i]}
+const ease=t=>1-Math.pow(1-t,4);
+let rotO=0,rotI=0,on=0,lt=null;
+function setup(){RUN++;W_O=wedges(ORDER_O[tier]);W_I=wedges(ORDER_I[tier]);drawFrame();drawRing(document.getElementById('outer'),W_O,RO[0],RO[1]);drawRing(document.getElementById('inner'),W_I,RI[0],RI[1]);drawTop(0);
+ rotO=-.3;rotI=.5;apply();const rr=document.getElementById('res');rr.style.animation='none';rr.style.opacity=0;document.querySelector('.ttl').style.opacity=1;return side()}
+function apply(){document.getElementById('outer').style.transform=`rotate(${rotO}rad)`;document.getElementById('inner').style.transform=`rotate(${rotI}rad)`}
+function flashW(c){const f=document.createElement('div');f.style.cssText=`position:absolute;inset:0;background:${c};z-index:30;animation:flash .35s forwards;pointer-events:none`;ST.appendChild(f);setTimeout(()=>f.remove(),400)}
+async function spin(forceA,forceH){const sol=setup();const id=RUN;const A=forceA||pick(),H=forceH||pick();
+ ['frame','outer','inner','top'].forEach(k=>{const e=document.getElementById(k);e.style.animation='none';void e.offsetWidth;e.style.animation='pop .45s ease-out'});
+ await new Promise(r=>setTimeout(r,700));if(id!==RUN)return;
+ const [tO,iO]=targetRot(W_O,A,rotO,6,1),[tI,iI]=targetRot(W_I,H,rotI,7,-1);const sO=rotO,sI=rotI,t0=performance.now(),dO=3600,dI=4800;let doneO=false;
+ await new Promise(res=>{const f=t=>{if(id!==RUN)return;const e=t-t0;const kO=Math.min(1,e/dO),kI=Math.min(1,e/dI);rotO=sO+(tO-sO)*ease(kO);rotI=sI+(tI-sI)*ease(kI);apply();
+   if(((e/120)|0)!==on){on=(e/120)|0;drawTop(on)}
+   if(kO>=1&&!doneO){doneO=true;drawRing(document.getElementById('outer'),W_O,RO[0],RO[1],iO);flashW('rgba(255,138,42,.35)');const m=document.getElementById('atkm');m.textContent=A;m.style.display='inline-block';m.style.animation='bump .4s'}
+   if(kI>=1){drawRing(document.getElementById('inner'),W_I,RI[0],RI[1],iI);flashW('rgba(95,209,106,.35)');const m=document.getElementById('hpm');m.textContent=H;m.style.display='inline-block';m.style.animation='bump .4s';res();return}
+   requestAnimationFrame(f)};requestAnimationFrame(f)});
+ if(id!==RUN)return;await new Promise(r=>setTimeout(r,350));
+ const rs=document.getElementById('res');rs.innerHTML=`<span style="color:#ff8a2a">ATK ×${A}</span> &nbsp; <span style="color:#5fd16a">HP ×${H}</span>`;rs.style.animation='pop .4s forwards';document.querySelector('.ttl').style.opacity=0;
+ document.getElementById('fin').innerHTML=`HP ${(sol[2]*H).toLocaleString()} · ATK ${Math.max(100,sol[3]*A).toLocaleString()}`;
+ let k=0;const bl=setInterval(()=>{if(id!==RUN){clearInterval(bl);return}drawTop(k++);if(k>16)clearInterval(bl)},90)}
+const bar=document.getElementById('bar');
+[['SPIN TIER III',()=>{tier=3;spin()}],['SPIN TIER II',()=>{tier=2;spin()}],['SPIN TIER I',()=>{tier=1;spin()}]].forEach(([n,f])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{[...bar.children].forEach(x=>x.classList.remove('on'));b.classList.add('on');f()};bar.appendChild(b)});
+const back=document.createElement('a');back.href='index.html';back.textContent='← ALL ANIMATIONS';back.style.cssText='font-size:22px;color:#a89fb8;align-self:center;margin-left:12px';bar.appendChild(back);const nx=document.createElement('a');nx.href='soldier.html';nx.textContent='士兵强化 →';nx.style.cssText='font-size:22px;color:#ffd04a;align-self:center;margin-left:12px';bar.appendChild(nx);
+if(q.get('rec'))bar.style.display='none';
+document.fonts.load('40px J').then(()=>{fit();if(q.get('static')){tier=3;const sol=setup();
+  // static: show a finished result (ATK ×8, HP ×6)
+  const [tO,iO]=targetRot(W_O,8,0,0,1),[tI,iI]=targetRot(W_I,6,0,0,-1);rotO=tO;rotI=tI;apply();drawRing(document.getElementById('outer'),W_O,RO[0],RO[1],iO);drawRing(document.getElementById('inner'),W_I,RI[0],RI[1],iI);
+  document.getElementById('atkm').textContent=8;document.getElementById('hpm').textContent=6;document.getElementById('fin').textContent='HP 2,880 · ATK 3,200';
+  const rs=document.getElementById('res');rs.innerHTML='<span style="color:#ff8a2a">ATK ×8</span> &nbsp; <span style="color:#5fd16a">HP ×6</span>';rs.style.opacity=1;document.querySelector('.ttl').style.opacity=0}
+ else bar.children[0].click()});
+}
+</script></body></html>

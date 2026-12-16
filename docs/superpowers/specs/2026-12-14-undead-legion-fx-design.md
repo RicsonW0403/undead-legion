@@ -77,6 +77,72 @@ Three sources set what "finished" means:
 13. **The summon is a band of light from the reels** (added 2026-12-14; the spec's R6): the winning cells turn into
     light that flies to the battlefield and becomes the soldier. Part 2.
 
+### Added 2026-12-16: the owner's UI animation demo
+
+The owner's demo "Undead Legion UI 动画示范" is copied to `docs/superpowers/specs/2026-12-16-ui-demo/`
+(`index.html`, `wheel.html`, `soldier.html`; the art and the font they load are already in `src/art/` and `src/fonts/`).
+Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro).
+
+14. **The demo is final.** Where its timings, colours, sizes or texts differ from the V7.2 spec or an earlier decision,
+    the demo wins. The game stays English and keeps both layouts (decision 3). Levels and tiers stay "Lv1" and
+    "Tier 3" (not the demo's "I / III"); the new screens' titles and banners are in capitals, as in the demo.
+15. **Where the screens go.**
+    - Full-screen overlays (a dark veil over the whole game, not the demo's hellfire picture): the big win, MAX WIN, the
+      Feature result, Buy Feature and the enhancement wheel.
+    - Inside the battle window: the kill popups, the boss bar and crits, the stage banners and the soldier power-up.
+    - In place: the reels and the SPIN button.
+16. **Round length is 20 s (replaces decision 2's 15.5 s).** The owner chose clarity: "longer time allows players to see
+    clearer what they are getting". Effects hold the round instead of overlapping the next beat, so the kill popup and
+    the stage banner lengthen their beats. Part 2's spin and summon use the spec's full timings. The 90th percentile of
+    seeds 1–2000 at 1× must be at most 20 s. The 2× and 4× speeds stay for players who want it faster.
+17. **Part 2 also takes the demo's "转轴" (reels) and "SPIN 按钮" (SPIN button).**
+    - The reels: losing cells dim to 35 %; winning cells get a gold frame and bounce twice, 120 ms apart; then the
+      banner "INFANTRY LV1 SUMMONED!". This replaces R5's count label. A crystal near miss gives column 3 a pulsing
+      purple frame, slows it for 1.2 s, then shows "NO FEATURE · 2 CRYSTALS".
+    - The SPIN button: breathes a glow at idle (1.6 s), sinks 4 px when pressed (80 ms), and becomes STOP while a round
+      plays. STOP does what Skip does, and the floating Skip button goes. The WIN box glows and counts up as money comes
+      in. The control bar keeps its layout.
+18. **Part 3 is the owner's UI animations** (the old Part 3, the sprites, was done as Art A). It is built after Part 2
+    and planned once Part 2 is built. Where it overlaps Part 4's spec items, it replaces them.
+    - **Big win:** tiers BIG WIN 10× / MEGA WIN 50× / EPIC WIN 200× / LEGENDARY 1,000×, in the demo's colours, emblems,
+      rays, coin and gem rain, flashes, and shake from EPIC. The count lasts min(9 s, 2.5 s + 2 s · log₁₀ win). A tap or
+      STOP jumps to the result. It plays in place of the end banner on a round that wins ≥ 10×, and replaces the spec's
+      Big / Huge / Super Win (K9), boss wins included. At 2× it runs twice as fast; at 4× it shows the final number and
+      tier for 0.9 s. It has sounds: ticks while counting and a fanfare per tier-up.
+    - **One big win per round:** it plays before a Feature result, counting the Feature Spin's win when that is ≥ 10×.
+      At the round's end it plays again only if the round total reached a higher tier, counting on from the earlier
+      number.
+    - **MAX WIN at the 5,000× cap**, instead of the big win and today's "Max Win" banner: the screen turns red,
+      lightning and a shake, "MAX WIN" slams down, the number races to 5,000× in 1.6 s, coin rain and coin piles, "THE
+      LEGION CONQUERS" and "MAXIMUM WIN REACHED". It ends on a tap or after 10 s, so Auto never waits longer.
+    - **Kill popups, replacing Part 1's flying coins:** "+0.92×" pops over the monster with a chip above it ("STREAK 4
+      ×1.25", gold below streak 6 and red from 6; "GOLD CHEST ×10"). It holds 0.4 s, flies to TOTAL in the stats bar,
+      and TOTAL bumps to 112 %, flashes white and counts up.
+    - **Feature result:** "BOSS DEFEATED", then rows 0.35 s apart: MONSTERS SLAIN · n, BOSS REWARD, GIANT'S TREASURE
+      (flipping ×? → its value; this is now the treasure reveal), BOSS TOTAL. Then TOTAL WIN rolls up, and COLLECT
+      breathes, ending on a tap or after 3 s. The Giant's fall still plays before it, but the "Armored Giant falls!" and
+      "Clear Prize … · Giant's Treasure …" banners go. A failed Feature Spin gets "THE LEGION FALLS" in grey-red with
+      MONSTERS SLAIN, a dimmed "BOSS · hp / max HP LEFT" row (or "KILLS k / quota" when the Giant was never reached) and
+      TOTAL WIN. This replaces today's failure banner.
+    - **The Armored Giant's bar** replaces the owner's boss meter: full width at the top of the battle window,
+      "ARMORED GIANT · TIER n" and "hp / max". The red fill drops first; a white ghost catches up after 0.4 s over 0.5 s.
+      A crit shows "CRIT!", a slash, a big shake and a 60 ms pause; a normal hit shows a white number and a small shake.
+    - **Stage banners:** they sweep in from the left (0.3 s), hold 1 s, and sweep out right (0.3 s).
+      - Stages 2–5: "STAGE n · NEW STAGE · MORE TIER-k MONSTERS", where k is the highest monster tier the stage adds.
+      - From stage 6: "STAGE n · MONSTERS GROW STRONGER · REWARD ×m · HP ×m", in red, with m the stage multiplier.
+      - The boss: "BOSS · THE ARMORED GIANT AWAKENS · REWARD n× · TREASURE UP TO ×5", in purple, with a shake.
+    - **Buy Feature cards:** three cards pop in 0.12 s apart, each with the tier's Giant, SOLDIERS, KILLS TO BOSS, BOSS
+      REWARD and the price as a breathing button. The selected card grows to 105 % and glows. Keep today's warning and
+      show no RTP figure.
+    - **The enhancement wheel and the soldier power-up** replace the boost popups when a Feature Spin soldier enters the
+      fight.
+      - The wheel has two rings: outer ATK for 3.6 s, inner HP for 4.8 s, turning opposite ways, with wedges sized by
+        the real odds.
+      - In the power-up, the ATK, HP and LEGION tokens fly into the soldier one by one. Its numbers roll, its HP bar
+        stretches, then "READY FOR BATTLE" shows and it marches in.
+      - The first soldier of a Feature Spin gets the full show. Later ones get the wheel at double speed and a short
+        power-up.
+
 ## Goals
 
 - Every hit, counter, crit and kill carries all six of video 1's layers, at the spec's values where it has them
