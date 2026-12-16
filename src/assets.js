@@ -6,8 +6,10 @@ export const ASSETS = {
   monsters: [1, 2, 3, 4, 5].map(tier => [4, 5, 6, 7, 8].map(lv => `monster-${tier}-${lv}`)),
   boss: ['boss-1', 'boss-2', 'boss-3'], // [tier 1..3]: the owner's Armored Giants
   coffin: 'coffin',
-  symbols: ['symInfantry', 'symHeavyArmour', 'symKnight', 'symCrystal', 'symSkull', 'symTombstone'], // SYMBOLS order
-  chests: { heal: 'chestGreen', gold: 'chestGold', feature: 'chestPurple' },
+  // SYMBOLS order: the owner's pictures of the three soldiers' symbols, then the gold feature star and, for both blanks
+  // (skull and tombstone, which pay and summon nothing), one recessed charcoal X
+  symbols: ['sym-infantry', 'sym-heavyArmour', 'sym-knight', 'symCrystal', 'symBlank', 'symBlank'],
+  chests: { heal: 'chest-heal', gold: 'chest-gold', feature: 'chest-feature' }, // the original symbols, animated during reward beats
   platform: 'platform',
 };
 

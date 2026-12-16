@@ -97,7 +97,7 @@ export const BIG_BOOST = 1000;
  *
  * What outlives a beat: `bossTrail` { from, age } is the Lord's health-bar trail (age: 1× ms since its contact, as of the
  * end of the last applied beat); `payIn` { from, age } is the pay of the last kill flying in (`from`: the total before it,
- * age since that kill beat began), null once the roll is over. A soldier (and a queued one) carries `maxHp`: its HP when
+ * age since that kill beat began), null once the roll is over. A soldier (and a queued one) keeps its starting `initialHp` and `maxHp`: its HP when
  * it entered, raised by a heal past it. The monster keeps its `config`, and between a killing hit and its kill
  * `struck` { dmg, crit, from } (from: its HP before that hit).
  */
@@ -133,7 +133,7 @@ function bossHitTrail(state, ev) {
   return { from: Math.max(hp, top), age: beatMs(ev) - TL.hit.contact };
 }
 
-const withMax = (sol) => ({ ...sol, maxHp: sol.hp });
+const withMax = (sol) => ({ ...sol, initialHp: sol.hp, maxHp: sol.hp });
 
 function fold(state, ev) {
   switch (ev.e) {
@@ -172,7 +172,7 @@ function fold(state, ev) {
       return state.soldier ? { ...state, soldier: { ...state.soldier, hp: ev.soldierHp } } : state;
     case 'heal': {
       const s = state.soldier;
-      return s ? { ...state, soldier: { ...s, hp: ev.soldierHp, maxHp: Math.max(s.maxHp ?? s.hp, ev.soldierHp) } } : state;
+      return s ? { ...state, soldier: { ...s, initialHp: s.initialHp ?? s.maxHp ?? s.hp, hp: ev.soldierHp, maxHp: Math.max(s.maxHp ?? s.hp, ev.soldierHp) } } : state;
     }
     case 'kill':
       return { ...state, kills: state.kills + 1, streak: ev.streak ?? state.streak + 1, total: ev.total, monster: null,

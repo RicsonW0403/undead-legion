@@ -212,3 +212,110 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .more { margin: 10px auto 0; display: block; background: none; border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; }
 .empty { color: var(--muted); text-align: center; }
 .rules-text { margin: 12px 4px 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+/* Pixel cabinet controls. Keep the original touch targets and safe-area sizing. */
+@font-face {
+  font-family: Jersey;
+  src: url('./fonts/Jersey10-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+:root {
+  --ink: #fff1d2;
+  --muted: #cbb3ac;
+  --bone: #ffeac0;
+  --gold: #ffda74;
+  --line: #69505a;
+  --chip: #44303e;
+  --pixel: Jersey, Impact, sans-serif;
+}
+#topbar, #controls {
+  background: #2e202d;
+  border-color: #160f18;
+  box-shadow: inset 0 2px #765460, inset 0 -3px #1a131f;
+}
+#topbar { padding-inline: clamp(6px, 1.4vw, 26px); }
+.logo {
+  font: 400 clamp(23px, 3vw, 32px)/1 var(--pixel);
+  letter-spacing: .045em;
+  color: #ffe3a2;
+  text-shadow: 0 2px #8f4628, 2px 3px #160f1c;
+}
+.logo::before {
+  content: '';
+  display: inline-block;
+  width: 1.08em;
+  height: 1.08em;
+  background: url('./art/sym-heavyArmour.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  vertical-align: -.23em;
+  margin-right: .24em;
+}
+.icon-btn,.bet-step,#controls .ctl-acts > .act,#controls .auto-btn,.skip-btn,.battle-pick,.buy-go,.more,#controls .auto-menu button {
+  border-radius: 3px;
+  background: #513948;
+  color: #fbe9ce;
+  border: 2px solid #1a121d;
+  box-shadow: inset 0 2px #986e69, inset 2px 0 #765460, inset -2px -3px #342333, 0 1px #896260;
+  text-shadow: 1px 2px #251522;
+}
+.icon-btn:hover, .bet-step:hover, .act:hover, .auto-btn:hover, .buy-go:hover { filter: brightness(1.14); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outline-offset: 2px; }
+.speed-btn,.bet-step,.stat b,.act-name,.auto-btn,.skip-btn,.buy-go,.battle-pick,.modal-head h3,.battle-title {
+  font-family: var(--pixel);
+  font-weight: 400;
+}
+.speed-btn {font-size: 21px; color: var(--gold)}
+.bet-step {font-size: 26px}
+.stat {
+  background: #201722;
+  border-radius: 3px;
+  border: 2px solid #795660;
+  box-shadow: inset 2px 2px #130f19, 0 2px #19121a;
+}
+.stat-label { color:#d5bbb1; font-weight:700; letter-spacing:.1em; font-size:10px }
+.stat b {font-size:23px;line-height:1;letter-spacing:.025em}
+#balance b { color:#ffe0a0 }
+#win b { color:#b7f6af }
+#controls .ctl-acts > .spin-btn,.buy-go {
+  background: linear-gradient(#ffdf86 0 48%,#ffc458 48% 100%);
+  color: #452034;
+  text-shadow: 0 1px #fff59f;
+  box-shadow: inset 0 3px #fff1ae,inset 3px 0 #ffdc77,inset -3px -4px #bb6226,0 2px #170d17;
+}
+#controls .ctl-acts > .spin-btn.strike { background:#ff9453; }
+#controls .ctl-acts > .buy-btn {
+  background: linear-gradient(#794788 0 48%,#693977 48%);
+  box-shadow: inset 0 3px #ba80c4,inset 3px 0 #9961a8,inset -3px -4px #442451,0 2px #170d17;
+  color:#ffe7ab;
+}
+#controls .auto-btn.on {color:#ffce6a;font-size:16px}
+#controls .act-name,.auto-btn {font-size:21px;letter-spacing:.035em;line-height:.92}
+#controls .spin-btn .act-name {font-size:30px}
+.act-price {font-size:11px;line-height:1.15}
+#controls .auto-btn {font-weight:400}
+.line,.modal-card,.battle-dialog,.auto-menu,.buy-row,.chests li,.blocked-link {
+  border-radius:3px;
+  background:#30212f;
+  border-color:#ae8061;
+  box-shadow: inset 0 0 0 2px #201523,0 3px #140e17;
+}
+.line {padding:5px 12px}
+.modal-head,.history th,.pt th {background:#432d3b}
+.modal-head {border-bottom:2px solid #956d56}
+.modal-head h3,.battle-title {font-size:25px;color:#ffe1a1}
+.modal-body h4 {color:#ffce74}
+.buy-row,.chests li {background:#442e3e}
+.buy-go {font-size:19px}
+@media(max-width:420px) {
+  #controls .buy-btn .act-name {font-size:18px}
+  .stat b {font-size:20px}
+  .logo {font-size:22px}
+}
+@media(max-width:360px) {
+  .logo {font-size:19px;letter-spacing:.01em}
+  .logo::before {display:none}
+  .stat b {font-size:18px}
+  #controls .buy-btn .act-name {font-size:16px;letter-spacing:0}
+  .buy-btn .act-price {font-size:10px}
+}

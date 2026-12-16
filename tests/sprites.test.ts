@@ -57,7 +57,7 @@ describe('sprites', () => {
     expect(ASSETS.symbols.length).toBe(SYMBOLS.length)
   })
 
-  it('fighters are the owner\'s pictures (a soldier per type and level, a monster per tier and level), symbols and chests are 16×16, the platform 32×8', () => {
+  it('fighters, chests and the soldier symbols are the owner\'s pictures (a soldier per type and level, a monster per tier and level), the other symbols occupy 16×16 scene units, the platform 32×8', () => {
     const manifest = readManifest()
     expect(ASSETS.soldiers.map((l: string[]) => l.length)).toEqual([3, 3, 3])
     expect(ASSETS.monsters.map((l: string[]) => l.length)).toEqual([5, 5, 5, 5, 5])
@@ -65,13 +65,22 @@ describe('sprites', () => {
       expect(manifest, n).toHaveProperty(n)
       expect(SPRITES, n).not.toHaveProperty(n)
     }
-    for (const n of [...ASSETS.symbols, ...Object.values(ASSETS.chests) as string[]]) expect([SPRITES[n].w, SPRITES[n].h], n).toEqual([16, 16])
+    for (const n of [...ASSETS.symbols.slice(0, 3), ...Object.values(ASSETS.chests) as string[]]) {
+      expect(manifest, n).toHaveProperty(n)
+      expect(SPRITES, n).not.toHaveProperty(n)
+    }
+    expect(ASSETS.chests).toEqual({ heal: 'chest-heal', gold: 'chest-gold', feature: 'chest-feature' })
+    for (const n of ASSETS.symbols.slice(3)) {
+      const { w, h, res = 1 } = SPRITES[n]
+      expect([w / res, h / res], n).toEqual([16, 16])
+    }
     expect([SPRITES[ASSETS.platform].w, SPRITES[ASSETS.platform].h]).toEqual([32, 8])
   })
 
   it('keeps no sprite of the old roster, the old soldier and symbol names, or the palette fighters', () => {
     const old = ('slime wolf boar treant bear imp hellhound fiend wraith pitLord footman armoured symOrb symFootman symArmoured symDeathKnight ' +
-      'infantry heavyArmour knight skeletonSoldier rottingCorpse ghoul deathKnight lichKing').split(' ')
+      'infantry heavyArmour knight skeletonSoldier rottingCorpse ghoul deathKnight lichKing ' +
+      'symInfantry symHeavyArmour symKnight symSkull symTombstone chestGreen chestGold chestPurple').split(' ')
     for (const n of old) expect(SPRITES, n).not.toHaveProperty(n)
   })
 
@@ -92,7 +101,7 @@ describe('sprites', () => {
   it('names the soldiers by type and level, the monsters by tier and level (Lv4–8), and the V7.2 symbols', () => {
     expect(ASSETS.soldiers).toEqual(['infantry', 'heavyArmour', 'knight'].map((t) => [1, 2, 3].map((l) => `soldier-${t}-${l}`)))
     expect(ASSETS.monsters).toEqual([1, 2, 3, 4, 5].map((t) => [4, 5, 6, 7, 8].map((lv) => `monster-${t}-${lv}`)))
-    expect(ASSETS.symbols).toEqual(['symInfantry', 'symHeavyArmour', 'symKnight', 'symCrystal', 'symSkull', 'symTombstone'])
+    expect(ASSETS.symbols).toEqual(['sym-infantry', 'sym-heavyArmour', 'sym-knight', 'symCrystal', 'symBlank', 'symBlank'])
     expect(ASSETS.boss).toEqual(['boss-1', 'boss-2', 'boss-3'])
     expect(ASSETS.coffin).toBe('coffin')
   })
@@ -291,6 +300,16 @@ describe('image sprites', () => {
     expect(drawn[0].args.slice(3)).toEqual([101, 83])
   })
 
+  it('every reel symbol fills its reel cell: drawn in a cell\'s square, its longer side is the square\'s', () => {
+    for (const n of ASSETS.symbols) {
+      fresh()
+      drawInBox(ctx, n, 0, 0, 48)
+      const [w, h] = drawn[0].args.slice(3) as number[]
+      expect(Math.max(w, h), n).toBe(48)
+      expect(Math.min(w, h), n).toBeGreaterThan(0)
+    }
+  })
+
   it('drawInBox fits a picture in its square, centred, in whole px; a 16×16 palette sprite draws as drawSprite at size / 16', () => {
     fresh()
     const m = readManifest()['sym-knight']
@@ -300,8 +319,8 @@ describe('image sprites', () => {
     expect(drawn[0].args.slice(3)).toEqual([w, h])
     expect(translates[0]).toEqual([Math.round(100 + (48 - w) / 2), Math.round(200 + (48 - h) / 2)])
     const a: unknown[][] = []
-    fresh(); drawInBox(ctx, 'symSkull', 5, 6, 40, { flash: 0.5 }); a.push(drawn.map(d => d.args), translates)
-    fresh(); drawSprite(ctx, 'symSkull', 5, 6, 40 / 16, { flash: 0.5 }); a.push(drawn.map(d => d.args), translates)
+    fresh(); drawInBox(ctx, 'symCrystal', 5, 6, 40, { flash: 0.5 }); a.push(drawn.map(d => d.args), translates)
+    fresh(); drawSprite(ctx, 'symCrystal', 5, 6, 40 / 16, { flash: 0.5 }); a.push(drawn.map(d => d.args), translates)
     expect(a[0]).toEqual(a[2])
     expect(a[1]).toEqual(a[3])
   })

@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
+import { ASSETS } from '../src/assets.js'
+// @ts-expect-error plain JS module without types
 import { mult } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
@@ -639,8 +641,8 @@ describe('the cabinet and the battle window', () => {
       const labelTop = label!.y - 1 - typeH / 2
       expect(cy + h / 2, str).toBeLessThanOrEqual(labelTop - 4)
     }
-    expect(textAt(calls, '530')).toBeTruthy()
-    expect(textAt(calls, '180')).toBeTruthy()
+    expect(textAt(calls, '530 / 530')).toBeTruthy()
+    expect(textAt(calls, '180 / 180')).toBeTruthy()
   })
 
   it('at dpr 2 and 3, and on a desktop, the reel scale is never below what the reels had before the cabinet', () => {
@@ -667,6 +669,60 @@ describe('the cabinet and the battle window', () => {
     for (const b of [null, { e: 'hit' }, { e: 'summon' }, { e: 'end' }, 'reels']) for (const t of ts) expect(leverFx(b, t, false)).toEqual({ swing: 0, flash: 0 })
     for (const t of ts) expect(leverFx(reels, t, true).swing).toBe(0)
     expect(Math.max(...ts.map((t) => leverFx(reels, t, true).flash))).toBeGreaterThan(0)
+  })
+
+  it('four visible blanks stay unlit while a matching soldier trio lights up', () => {
+    const lit = (reels: number[]) => rectsIn(callsAt({ ...initialState(), reels }, null, 0), '#ffe39a')
+    expect(lit([4, 5, 4, 0, 5, 1, 2, 3, 0])).toHaveLength(0)
+    expect(lit([4, 5, 4, 0, 5, 1, 0, 3, 0])).toHaveLength(3)
+  })
+
+  it('the reels show the owner\'s Infantry, Heavy Armour and Knight fitted to a cell; the feature star; both blanks as one X', () => {
+    const L = L390
+    const r = L.rs
+    const manifest = readManifest()
+    // a cell's 16 px square (at the reel scale): column windows at 3, 25, 47, their rows from 11 + 2, 18 px apart
+    const cell = (col: number, row: number) => ({ x: L.cabX + ([3, 25, 47][col] + 2) * r, y: L.cabY + (13 + row * 18) * r })
+    /** The drawImage calls of 5 args at the translate drawSprite makes before each: [source, x, y, w, h]. */
+    const draws = (calls: Call[]) => calls.flatMap(([k, a], i) => {
+      if (k !== 'drawImage' || a.length !== 5) return []
+      let j = i - 1
+      while (j >= 0 && calls[j][0] !== 'translate') j--
+      return [[a[0], Number(calls[j][1][0]) + Number(a[1]), Number(calls[j][1][1]) + Number(a[2]), Number(a[3]), Number(a[4])] as [any, number, number, number, number]]
+    })
+    const calls = callsAt({ ...initialState(), reels: [0, 1, 2, 3, 4, 5, 0, 1, 2] }, null, 0)
+    const all = draws(calls)
+    for (const [k, name] of ['sym-infantry', 'sym-heavyArmour', 'sym-knight'].entries()) {
+      const got = all.filter(([img]) => String(img?.src).endsWith(`/${name}.png`))
+      const { w, h } = manifest[name]
+      const f = (16 * r) / Math.max(w, h)
+      const dw = Math.round(w * f), dh = Math.round(h * f)
+      expect(Math.max(dw, dh), name).toBe(16 * r)
+      expect(got.map(([, x, y, gw, gh]) => [x, y, gw, gh]), name).toEqual([0, 2].map((row) => {
+        const c = cell(k, row)
+        return [Math.round(c.x + (16 * r - dw) / 2), Math.round(c.y + (16 * r - dh) / 2), dw, dh]
+      }))
+    }
+    // the palette symbols: a 16·r square canvas in each of the middle row's cells
+    const palette = all.filter(([img, , , w, h]) => img?.src === undefined && w === 16 * r && h === 16 * r)
+    for (const col of [0, 1, 2]) {
+      const c = cell(col, 1)
+      expect(palette.filter(([, x, y]) => x === c.x && y === c.y), `col ${col}`).toHaveLength(1)
+    }
+    // a skull cell (4) and a tombstone cell (5) draw the same sprite, symBlank; the feature star (3) its own
+    const source = (col: number) => palette.find(([, x, y]) => x === cell(col, 1).x && y === cell(col, 1).y)![0]
+    expect(ASSETS.symbols[4]).toBe('symBlank')
+    expect(ASSETS.symbols[5]).toBe('symBlank')
+    expect(source(1)).toBe(source(2))
+    expect(source(0)).not.toBe(source(1))
+    const own: Call[] = []
+    drawSprite(fakeContext(own), 'symBlank', 0, 0, 1)
+    expect(own.find(([k]) => k === 'drawImage')![1][0]).toBe(source(1))
+    // spinning, the strip draws the pictures fitted to a cell too
+    const spin = draws(callsAt(initialState(), { e: 'reels', world: 'normal', cells: [0, 1, 2, 3, 4, 5, 0, 1, 2] }, 0.2 * beatMs({ e: 'reels', world: 'normal' })))
+      .filter(([img]) => /\/sym-[a-zA-Z]+\.png$/.test(String(img?.src)))
+    expect(spin.length).toBeGreaterThan(0)
+    for (const [img, , , w, h] of spin) expect(Math.max(w, h), String(img.src)).toBe(16 * r)
   })
 
   it("setLever says when the lever's look changed (the page draws again then), and every beat renders with it on or off", () => {
@@ -725,10 +781,10 @@ describe('health bars and labels', () => {
       createScene(fakeCanvas(w, h, calls), { reducedMotion: false, lineRoom: 40 }).render(st)
       const lay = computeLayout(w, h, 1, 40)
       const at = (str: string) => textAt(calls, str)
-      for (const str of ['Infantry · ATK 60', 'Rotting Corpse-1 · 1.01×', '180', '530']) expect(at(str), `${w}: ${str}`).toBeTruthy()
+      for (const str of ['Infantry · ATK 60', 'Rotting Corpse-1 · 1.01×', '180 / 180', '530 / 530']) expect(at(str), `${w}: ${str}`).toBeTruthy()
       const standTop = lay.py + 2 * lay.s - 24 * lay.s // a fighter's 24 px box on its platform
       const typeH = Math.round(Math.round(lay.font * 0.8) * 1.35)
-      for (const [type, hp] of [['Infantry · ATK 60', '180'], ['Rotting Corpse-1 · 1.01×', '530']]) {
+      for (const [type, hp] of [['Infantry · ATK 60', '180 / 180'], ['Rotting Corpse-1 · 1.01×', '530 / 530']]) {
         // the type line on top, then the number, then the bar, all over the head
         expect(at(type)!.y, `${w}: ${type}`).toBeLessThan(at(hp)!.y)
         expect(at(hp)!.y, `${w}: ${hp}`).toBeLessThan(standTop + 24 * lay.s)
@@ -740,7 +796,7 @@ describe('health bars and labels', () => {
       const fills = [...barRects(calls, '#4CFF7A'), ...barRects(calls, '#C07BFF')]
       expect(fills.map((r) => r[2]), `${w}`).toEqual([Math.round(120 * lay.sp), Math.round(120 * lay.sp)])
       for (const [, y] of fills) {
-        expect(y, `${w}`).toBeGreaterThan(at('180')!.y)
+        expect(y, `${w}`).toBeGreaterThan(at('180 / 180')!.y)
         expect(y, `${w}`).toBeLessThan(standTop + 24 * lay.s)
       }
       // no level pips are drawn (they were squares, gold for each level and dark for the rest)
@@ -768,11 +824,11 @@ describe('health bars and labels', () => {
     const hit = { e: 'hit', dmg: 40, crit: false, monsterHp: 60 }
     expect(bars(callsAt(st, hit, 200), '#C07BFF')).toContain(barW(100, 100, L)) // before contact
     expect(bars(callsAt(st, hit, 200), '#FFFFFF')).toHaveLength(0)
-    expect(textsAt(st, hit, 200)).toContain('100')
+    expect(textsAt(st, hit, 200)).toContain('100 / 100')
     // sampled at 450: the trail is draining (held to 340) and Task 4's white slash and glow are over
     expect(bars(callsAt(st, hit, 450), '#C07BFF')).toContain(barW(60, 100, L))
     expect(bars(callsAt(st, hit, 450), '#FFFFFF')).toEqual([barW(trailValue(100, 60, 230, TRAIL.fighter), 100, L) - barW(60, 100, L)])
-    expect(textsAt(st, hit, 450)).toContain('60')
+    expect(textsAt(st, hit, 450)).toContain('60 / 100')
     expect(bars(callsAt(st, hit, 599), '#FFFFFF')).toHaveLength(0)
   })
 
@@ -803,7 +859,7 @@ describe('health bars and labels', () => {
     expect(bars(callsAt(st, heal, 300), '#B8FFC8')).toHaveLength(0)
     expect(bars(callsAt(st, heal, 340), '#B8FFC8')).toEqual([barW(160, 180, L) - barW(100, 180, L)])
     expect(bars(callsAt(st, heal, 340), '#4CFF7A')).toContain(barW(100, 180, L))
-    expect(textsAt(st, heal, 340)).toContain('160')
+    expect(textsAt(st, heal, 340)).toContain('160 / 180')
     expect(bars(callsAt(st, heal, 700), '#4CFF7A')).toContain(barW(160, 180, L))
     expect(bars(callsAt(st, heal, 700), '#B8FFC8')).toHaveLength(0)
     // a chest its kill did not drop drops first (500 ms): the gain comes 500 ms later
@@ -828,7 +884,11 @@ describe('health bars and labels', () => {
     // the beat's last frame and the next beat's first (the state applied) draw the same full bar
     expect(fill(callsAt(st, heal, 700))).toBe(full)
     expect(fill(callsAt(apply(st, heal), null, 0))).toBe(full)
-    expect(textsAt(apply(st, heal), null, 0)).toContain('480')
+    const boosted = apply(st, heal)
+    expect(textsAt(boosted, null, 0)).toContain('480 / 180')
+    const damaged = apply(boosted, { e: 'counter', dmg: 390, soldierHp: 90 })
+    expect(textsAt(damaged, null, 0)).toContain('90 / 180')
+    expect(fill(callsAt(damaged, null, 0))).toBe(barW(90, 180, L))
   })
 
   it('bars at their edges: a heal past the starting HP, a negative HP and an overkill stay inside the bar', () => {
@@ -853,7 +913,7 @@ describe('health bars and labels', () => {
     for (const ms of [0, 300, 450, 639]) inside(callsAt(fighting(), counter, ms))
     expect(bars(callsAt(fighting(), counter, 300), '#4CFF7A').filter((w) => w > 0)).toEqual([])
     expect(bars(callsAt(fighting(), counter, 300), '#FFFFFF')).toEqual([full])
-    expect(textsAt(fighting(), counter, 300)).toContain('0')
+    expect(textsAt(fighting(), counter, 300)).toContain('0 / 100')
     expect(textsAt(fighting(), counter, 300)).not.toContain('-35')
     // an overkill: no fill, the trail from the HP before the hit
     const st = fighting({}, { hp: 40 })
@@ -1109,15 +1169,15 @@ describe('hit feel', () => {
     const st = { ...mon, soldier: sol({ hp: 180, maxHp: 180 }), monster: { ...mon.monster, hp: 65, maxHp: 130 } }
     const strong = { ...lord, soldier: sol({ type: 1, hp: 700, atk: 12_960, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
     const shots: [object, object, number, string[], string[]][] = [
-      [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry · ATK 50', '180', 'Skeleton Soldier-1 · 1.00×', '0']],
-      [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry · ATK 50', '180', 'Skeleton Soldier-1 · 1.00×', '25']],
-      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65'], ['Infantry · ATK 50', '115', 'Skeleton Soldier-1 · 1.00×', '65']],
-      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour', '100', 'Undead Lord', '24,829 / 26,090']],
-      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour', '700', 'Undead Lord', '24,469 / 26,090']],
+      [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry · ATK 50', '180 / 180', 'Skeleton Soldier-1 · 1.00×', '0 / 130']],
+      [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry · ATK 50', '180 / 180', 'Skeleton Soldier-1 · 1.00×', '25 / 130']],
+      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65'], ['Infantry · ATK 50', '115 / 180', 'Skeleton Soldier-1 · 1.00×', '65 / 130']],
+      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour', '100 / 700', 'Undead Lord', '24,829 / 26,090']],
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour', '700 / 700', 'Undead Lord', '24,469 / 26,090']],
       // long numbers on the Lord (too wide beside its labels: on its robe under them), mid-pop and after
-      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 280, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700', 'Undead Lord', '0 / 26,090']],
-      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700', 'Undead Lord', '0 / 26,090']],
-      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour', '700', 'Undead Lord', '1,261 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 280, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700 / 700', 'Undead Lord', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT ×3', '−38,880!'], ['Heavy Armour', '700 / 700', 'Undead Lord', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour', '700 / 700', 'Undead Lord', '1,261 / 26,090']],
     ]
     for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
       for (const [state, beat, ms, words, labels] of shots) {
@@ -1393,17 +1453,22 @@ describe('the chest drop', () => {
   const st = { ...initialState(), soldier: sol(), kills: 4, total: 1_000,
     monster: { tier: 1, config: 0, hp: 0, maxHp: 10, pay: 1_000, struck: { dmg: 10, crit: false, from: 10 } } }
   const kill = { e: 'kill', pay: 1_000, total: 2_000, streak: 1, mult: 100, ahead: { chests: ['heal', 'gold'], stage: null } }
+  const after = apply(st, kill)
+  const heal = { e: 'heal', amount: 60, soldierHp: 160, dropped: true }
+  /** A chest picture's drawn size (device px): 16 art px wide, its height in proportion. */
+  const chestH = (kind: string) => { const m = readManifest()[`chest-${kind}`]; return Math.round(m.h * 16 * L.s / m.w) }
   const landedX = L.platforms[2] + ((32 - 16) / 2) * L.s
-  const landedY = L.py + 2 * L.s - 16 * L.s
+  /** Where a landed chest of `kind` is drawn: centred on platform 2, its feet on the platform's top. */
+  const landed = (kind: string) => ({ x: landedX, y: L.py + 2 * L.s - chestH(kind), w: 16 * L.s, h: chestH(kind) })
+  const landedY = landed('heal').y
   /**
-   * The device position (the top-left corner, through the transforms in effect) of each 16·s × 16·s image drawn inside
-   * the lane: the chests (the reels' symbols are 16 px at the reel scale, which differs).
+   * The device box (the top-left corner through the transforms in effect, and the drawn size) of each chest picture
+   * (its src is /chest-….png) drawn inside the lane.
    */
-  const chestDraws = (state: object, beat: any, ms: number, opts: object = {}): { x: number; y: number }[] => {
+  const chestDraws = (state: object, beat: any, ms: number, opts: object = {}): { x: number; y: number; w: number; h: number }[] => {
     let m = [1, 0, 0, 1, 0, 0]
     const stack: number[][] = []
-    const out: { x: number; y: number }[] = []
-    const size = 16 * L.s
+    const out: { x: number; y: number; w: number; h: number }[] = []
     for (const [k, a] of callsAt(state, beat, ms, opts)) {
       const [p, q, r, s, e, f] = m
       if (k === 'save') stack.push(m)
@@ -1413,10 +1478,11 @@ describe('the chest drop', () => {
       else if (k === 'rotate') {
         const c = Math.cos(Number(a[0])), n = Math.sin(Number(a[0]))
         m = [p * c + r * n, q * c + s * n, -p * n + r * c, -q * n + s * c, e, f]
-      } else if (k === 'drawImage' && a.length === 5 && a[3] === size && a[4] === size) {
+      } else if (k === 'drawImage' && a.length === 5 && /\/chest-[a-z]+\.png$/.test(String((a[0] as any)?.src))) {
         const dx = Number(a[1]), dy = Number(a[2])
         const x = p * dx + r * dy + e, y = q * dx + s * dy + f
-        if (x >= L.laneX && x < L.laneX + L.laneW && y >= L.laneTop && y < L.laneBottom) out.push({ x, y })
+        const w = Number(a[3]) * Math.hypot(p, q), h = Number(a[4]) * Math.hypot(r, s)
+        if (x >= L.laneX && x < L.laneX + L.laneW && y >= L.laneTop && y < L.laneBottom) out.push({ x, y, w, h })
       }
     }
     return out
@@ -1445,7 +1511,6 @@ describe('the chest drop', () => {
   })
 
   it('the first chest bursts out of the breaking monster in the kill beat, flies alone and lands mid-lane', () => {
-    expect(L.rs).not.toBe(L.s) // the reels' 16 px symbols are not counted as chests
     expect(chestDraws(st, kill, 100)).toHaveLength(0)
     const mid = chestDraws(st, kill, 300)
     expect(mid).toHaveLength(1)
@@ -1454,13 +1519,13 @@ describe('the chest drop', () => {
     // it rises over its start before it falls to the lane (the apex a fighter's height over the monster's body)
     expect(mid[0].y).toBeLessThan(landedY - 16 * L.s)
     // landed by 450 and settled by 650: there to the kill beat's end, alone
-    expect(chestDraws(st, kill, 700)).toEqual([{ x: landedX, y: landedY }])
-    expect(chestDraws(st, kill, 849)).toEqual([{ x: landedX, y: landedY }])
+    expect(chestDraws(st, kill, 700)).toEqual([landed('heal')])
+    expect(chestDraws(st, kill, 849)).toEqual([landed('heal')])
     // no chest ahead: none drawn
     expect(chestDraws(st, { ...kill, ahead: { chests: [], stage: null } }, 300)).toHaveLength(0)
     expect(chestDraws(st, { ...kill, ahead: { chests: [], stage: null } }, 600)).toHaveLength(0)
     // with a stage rise ahead (1100 ms) it sits there to the end too
-    expect(chestDraws(st, { ...kill, ahead: { chests: ['gold'], stage: 4 } }, 1099)).toEqual([{ x: landedX, y: landedY }])
+    expect(chestDraws(st, { ...kill, ahead: { chests: ['gold'], stage: 4 } }, 1099)).toEqual([landed('gold')])
   })
 
   it('the landing: a squash, a ring of the chest\'s colour at its feet, and the window shakes (SHAKE.land, not under reduced motion)', () => {
@@ -1491,16 +1556,14 @@ describe('the chest drop', () => {
   })
 
   it('a dropped chest starts landed; a further chest drops at the head of its own beat; one chest at a time', () => {
-    const after = apply(st, kill)
-    const heal = { e: 'heal', amount: 60, soldierHp: 160, dropped: true }
-    expect(chestDraws(after, heal, 0)).toEqual([{ x: L.platforms[2] + 8 * L.s, y: landedY }])
+    expect(chestDraws(after, heal, 0)).toEqual([landed('heal')])
     const gold = { e: 'gold', mult: 300, extra: 2_000, total: 5_000, dropped: false }
     const healed = apply(after, heal)
     expect(chestDraws(healed, gold, 30)).toHaveLength(0) // bursting out where the monster stood
     const flying = chestDraws(healed, gold, 200)
     expect(flying).toHaveLength(1)
     expect(flying[0].x).toBeGreaterThan(L.platforms[2])
-    expect(chestDraws(healed, gold, 500)).toEqual([{ x: L.platforms[2] + 8 * L.s, y: landedY }])
+    expect(chestDraws(healed, gold, 500)).toEqual([landed('gold')])
     expect(beatFx(gold, 370 / beatMs(gold), false).shake).toBeGreaterThan(3)
     expect(beatFx(gold, 370 / beatMs(gold), true).shake).toBe(0)
     expect(beatFx(heal, 50 / beatMs(heal), false).shake).toBe(0)
@@ -1520,6 +1583,73 @@ describe('the chest drop', () => {
     expect(textsAt(healed, gold, 500 + 0.81 * 800)).toContain(mult(5_000))
   })
 
+  it('a landed chest is its picture, 16 art px wide, resting on platform 2', () => {
+    const m = readManifest()['chest-heal']
+    const w = 16 * L.s, h = Math.round(m.h * w / m.w)
+    expect(chestDraws(after, heal, 0)).toEqual([{ x: L.platforms[2] + 8 * L.s, y: L.py + 2 * L.s - h, w, h }])
+    // each kind its own picture, in its own proportion, on the same spot
+    const gold = { e: 'gold', mult: 300, extra: 2_000, total: 5_000, dropped: true }
+    const feature = { e: 'featureChest', dropped: true }
+    expect(chestDraws(after, gold, 0)).toEqual([landed('gold')])
+    expect(chestDraws(after, feature, 0)).toEqual([landed('feature')])
+    for (const k of ['heal', 'gold', 'feature']) expect(chestH(k), k).toBeLessThan(16 * L.s)
+  })
+
+  it('the opening keeps the landed box (the owner\'s frames play inside it): nothing scales or lifts it, no beam or halo; it fades out over .86–1; the popups keep their timing', () => {
+    const feature = { e: 'featureChest', dropped: true }
+    const gold = { e: 'gold', mult: 300, extra: 2_000, total: 5_000, dropped: true }
+    for (const [kind, beat] of [['heal', heal], ['gold', gold], ['feature', feature]] as const) {
+      const color = { heal: '#4CFF7A', gold: '#FFCF4A', feature: '#C07BFF' }[kind]
+      for (const t of [0, 0.05, 0.15, 0.3, 0.33, 0.5, 0.8, 0.9]) {
+        const ms = t * beatMs(beat)
+        expect(chestDraws(after, beat, ms), `${kind} ${t}`).toEqual([landed(kind)])
+        // no beam: no tall rect in its colour over the chest
+        const tall = rectsIn(callsAt(after, beat, ms), color).filter(([x, , w, h]) => h > 16 * L.s && x >= landedX && x + w <= landedX + 16 * L.s)
+        expect(tall, `${kind} ${t}`).toHaveLength(0)
+      }
+      expect(chestDraws(after, beat, beatMs(beat)), kind).toHaveLength(0) // faded out
+    }
+    // it fades: drawn at α < 1 near the end
+    const alphaAt = (t: number) => {
+      const calls = callsAt(after, heal, t * beatMs(heal))
+      let a = 1
+      const stack: number[] = []
+      for (const [k, x] of calls) {
+        if (k === 'save') stack.push(a)
+        else if (k === 'restore') a = stack.pop() ?? 1
+        else if (k === '=globalAlpha') a = Number(x[0])
+        else if (k === 'drawImage' && String((x[0] as any)?.src).endsWith('/chest-heal.png')) return a
+      }
+      return NaN
+    }
+    expect(alphaAt(0.5)).toBe(1)
+    expect(alphaAt(0.93)).toBeLessThan(0.6)
+    // no halo of discs in its colour (the heal's own glow on the soldier comes from .35)
+    const discs = (t: number) => {
+      let fill: unknown
+      const stack: unknown[] = []
+      let n = 0
+      for (const [k, a] of callsAt(after, heal, t * beatMs(heal))) {
+        if (k === '=fillStyle') fill = a[0]
+        else if (k === 'save') stack.push(fill)
+        else if (k === 'restore') fill = stack.pop()
+        else if (k === 'arc' && fill === '#4CFF7A') n++
+      }
+      return n
+    }
+    for (const t of [0.05, 0.15, 0.3]) expect(discs(t), String(t)).toBe(0)
+    // the popups at their fractions of the opening: the heal's +n from .4, the gold's multiplier from .38 and its reward
+    // from .5, the feature chest's line from .38
+    expect(textsAt(after, heal, 0.39 * beatMs(heal))).not.toContain('+60')
+    expect(textsAt(after, heal, 0.45 * beatMs(heal))).toContain('+60')
+    expect(textsAt(after, gold, 0.37 * beatMs(gold))).not.toContain(mult(30_000))
+    expect(textsAt(after, gold, 0.4 * beatMs(gold))).toContain(mult(30_000))
+    expect(textsAt(after, gold, 0.49 * beatMs(gold))).not.toContain(S.reward(mult(2_000)))
+    expect(textsAt(after, gold, 0.55 * beatMs(gold))).toContain(S.reward(mult(2_000)))
+    expect(textsAt(after, feature, 0.37 * beatMs(feature))).not.toContain(S.featureChest)
+    expect(textsAt(after, feature, 0.4 * beatMs(feature))).toContain(S.featureChest)
+  })
+
   it('the drop is drawn in the chest\'s colour', () => {
     const k = (kind: string) => ({ ...kill, ahead: { chests: [kind], stage: null } })
     expect(fillStyles(st, k('gold'), 300)).toContain('#FFCF4A')
@@ -1536,8 +1666,7 @@ describe('the chest drop', () => {
   it('R11: the flying chest passes in front of the kill\'s reward and streak text', () => {
     const k = { ...kill, streak: 3, mult: 110 }
     const calls = callsAt(st, k, 250)
-    const size = 16 * L.s
-    const chest = calls.findIndex(([n, a]) => n === 'drawImage' && a.length === 5 && a[3] === size && a[4] === size)
+    const chest = calls.findIndex(([n, a]) => n === 'drawImage' && String((a[0] as any)?.src).endsWith('/chest-heal.png'))
     const reward = calls.findIndex(([n, a]) => n === 'fillText' && a[0] === S.reward(mult(1_000)))
     const streak = calls.findIndex(([n, a]) => n === 'fillText' && a[0] === '3 kills ×1.10')
     expect(chestDraws(st, k, 250)).toHaveLength(1)

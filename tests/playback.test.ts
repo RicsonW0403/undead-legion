@@ -456,6 +456,7 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(s.soldier.maxHp).toBe(180)
     s = apply(s, { e: 'counter', dmg: 50, soldierHp: 130 }); expect(s.soldier.maxHp).toBe(180)
     s = apply(s, { e: 'heal', amount: 400, soldierHp: 530 }); expect(s.soldier.maxHp).toBe(530)
+    expect(s.soldier.initialHp).toBe(180)
   })
   it('monster keeps its config; a killing hit leaves { dmg, crit, from } on it for the kill beat', () => {
     let s = apply(initialState(), { e: 'monster', world: 'normal', stage: 1, tier: 2, config: 7, hp: 50, pay: 1_000, protected: false })

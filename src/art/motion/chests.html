@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Undead Legion · Chest openings</title>
+<style>
+body{background:#181422;color:#fff5dd;font:16px system-ui;max-width:1100px;margin:6vh auto;padding:18px}
+header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:24px;margin-right:auto}
+button,select{font:inherit;color:inherit;background:#39304d;border:0;border-radius:6px;padding:10px 15px;cursor:pointer}
+#play{background:#ffcd79;color:#26182a;min-width:90px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:16px;margin:20px 0}
+figure{background:radial-gradient(ellipse at 50% 72%,#433550,#272234 72%);border:1px solid #493952;border-radius:12px;margin:0;text-align:center;padding:0 0 22px}
+canvas{width:100%;image-rendering:pixelated}
+input{flex:1;accent-color:#ffcd79} output{font-variant-numeric:tabular-nums}
+</style>
+<header><h1>Chest openings</h1><button id="play">Pause</button><button id="next">Next frame</button>
+<select aria-label="Speed"><option value="65">Normal speed</option><option value="160">Slow motion</option></select></header>
+<main></main>
+<nav><input type="range" min="0" max="11" value="0" aria-label="Opening frame"><output></output></nav>
+<script>
+const actors=[],slider=document.querySelector('input'),play=document.querySelector('#play');
+let tick=0, paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function paint(){
+  const frame=Math.min(11,Math.max(0,tick));
+  play.textContent=paused?'Play':'Pause';
+  slider.value=frame;
+  document.querySelector('output').value='Frame '+(frame+1)+' / 12';
+  for(const {img,g} of actors){
+    const w=img.width/6,h=img.height/2;
+    g.clearRect(0,0,144,110);
+    g.drawImage(img,frame%6*w,Math.floor(frame/6)*h,w,h,Math.round(72-w/2),110-h,w,h);
+  }
+}
+for(const [kind,label] of [['heal','Healing'],['gold','Gold'],['feature','Legendary']]){
+  const fig=document.createElement('figure');
+  fig.innerHTML='<canvas width="144" height="110"></canvas><figcaption>'+label+'</figcaption>';
+  document.querySelector('main').append(fig);
+  const img=new Image(),g=fig.firstChild.getContext('2d');
+  img.onload=()=>{actors.push({img,g});paint()};
+  img.src='chest-'+kind+'.png';
+}
+play.onclick=()=>{paused=!paused;paint()};
+document.querySelector('#next').onclick=()=>{paused=true;tick=(Number(slider.value)+1)%12;paint()};
+slider.oninput=()=>{paused=true;tick=Number(slider.value);paint()};
+function advance(){
+  if(!paused){tick=tick>=19?-6:tick+1;paint()}
+  setTimeout(advance,Number(document.querySelector('select').value));
+}
+paint();advance();
+</script>

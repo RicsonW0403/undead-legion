@@ -38,7 +38,7 @@
 // cabinet above the window. The wall, the cabinet's body and the frame are painted once per size and world into an
 // offscreen canvas; the reels, the lever, the stats and everything inside the window are drawn each frame, the
 // window's contents clipped to its inside (only they shake). The lever is pulled by each reels beat (leverFx) and
-// looks ready (a green knob) while setLever(true) says a spin could start.
+// looks ready (a ruby knob) while setLever(true) says a spin could start.
 // The lane has 5 stone platforms: the soldier stands on the leftmost with the queue behind it, the monster on the
 // rightmost, and the middle ones are walking room. Each fighter's labels are a health bar (a hit leaves a white "just
 // lost" trail that drains; a heal shows its gain in pale green, then the bar fills to it), the HP number and a type
@@ -47,7 +47,7 @@ import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
 import { BIG_BOOST, TL, TRAIL, beatClock, beatMs } from './playback.js';
-import { SPRITES, drawSprite, spriteInfo } from './sprites.js';
+import { SPRITES, drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
 // The slot cabinet, in art px at the reel scale: a crest standing on the body's top, three column windows (each a
@@ -216,7 +216,7 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
  */
 function labelBlock(L) {
   const barW = Math.round(120 * L.sp);
-  const barH = Math.max(3, Math.round(10 * L.sp));
+  const barH = Math.max(5, Math.round(14 * L.sp));
   const gap = Math.max(2, Math.round(L.font * 0.2));
   const numH = Math.round(L.font * 1.35);
   const typeSize = Math.round(L.font * 0.8);
@@ -304,7 +304,7 @@ const SKY = {
 const insideOf = L => ({ x: L.laneX, y: L.laneTop + L.hudH, w: L.laneW, h: L.laneBottom - L.laneTop - L.hudH });
 
 /** The world's backdrop, the size of the battle window's inside (drawn at its top-left corner). */
-function paintBackdrop(world, L) {
+function paintBackdrop(world, L, kingdom) {
   const inside = insideOf(L);
   const c = document.createElement('canvas');
   c.width = Math.max(1, inside.w);
@@ -315,6 +315,18 @@ function paintBackdrop(world, L) {
   const gh = Math.ceil(inside.h / s) + 1;
   const ground = Math.floor((L.groundY - inside.y) / s);
   const px = (x, y, w, h, color) => { g.fillStyle = color; g.fillRect(x * s, y * s, w * s, h * s); };
+
+  if (world === 'normal' && kingdom?.naturalWidth) {
+    // Keep the meadow under the fighters across wide and tall battle windows.
+    const split = Math.round(kingdom.naturalHeight * .66);
+    const horizon = Math.max(1, Math.min(Math.round(c.height*.6), L.py - inside.y - 5*s));
+    const sw = Math.min(kingdom.naturalWidth, Math.round(c.width * split / horizon * 1.25));
+    const sx = Math.round((kingdom.naturalWidth-sw)*.72);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(kingdom,sx,0,sw,split,0,0,c.width,horizon);
+    g.drawImage(kingdom,sx,split,sw,kingdom.naturalHeight-split,0,horizon,c.width,c.height-horizon);
+    return c;
+  }
 
   // Sky in bands, dithered where one band meets the next.
   const sky = SKY[world];
@@ -415,11 +427,11 @@ function rocks(px, gw, base, maxH, color, edge, seed) {
 
 // ---------- the room, the cabinet and the battle window's frame, painted once per size and world ----------
 
-const IRON = { edge: '#07050b', shade: '#17131e', body: '#2a2434', lit: '#463e56', rivet: '#7a7088', glint: '#d0c8dc' };
-const STONE = { body: '#3a3444', lit: '#5c546a', shade: '#231e2a', fleck: '#2e2838', band: '#130e1b', bandLit: '#261e31' };
+const IRON = { edge: '#1b1420', shade: '#382533', body: '#583948', lit: '#94635d', rivet: '#cf9b61', glint: '#ffe2a3' };
+const STONE = { body: '#c1a074', lit: '#ffe5a3', shade: '#79503f', fleck: '#a7825e', band: '#322433', bandLit: '#745360' };
 const BONE = { hi: '#ece4cc', mid: '#bdb197', lo: '#7a6f5c' };
-const FRAME_GLOW = '#a050f0'; // the window's purple edge
-const CAB_GLOW = { normal: [110, 230, 110], feature: [255, 120, 40] }; // the cabinet's accent: sickly green, ember in hell
+const FRAME_GLOW = '#634332';
+const CAB_GLOW = { normal: [231, 169, 78], feature: [255, 104, 54] };
 
 /** Rings of `rgb` fading outwards around a box: a glow, painted once (no per-frame blur). */
 function glowAround(g, x, y, w, h, unit, rgb, rings = 4, strength = 0.07) {
@@ -437,15 +449,15 @@ function paintChrome(world, L) {
   g.imageSmoothingEnabled = false;
   const s = L.s;
   // The room: a dark wall of faint stone courses.
-  g.fillStyle = '#0c0a12';
+  g.fillStyle = '#2b202e';
   g.fillRect(0, 0, L.W, L.H);
   const course = 8 * s;
   for (let y = 0, row = 0; y < L.H; y += course, row++) {
-    g.fillStyle = '#08070d';
+    g.fillStyle = '#201822';
     g.fillRect(0, y, L.W, s);
     for (let x = (row % 2) * 8 * s, k = 0; x < L.W; x += 16 * s, k++) {
       g.fillRect(x, y, s, course);
-      if (hash(row * 131 + k * 7) > 0.7) { g.fillStyle = '#100e18'; g.fillRect(x + s, y + s, 15 * s, course - s); g.fillStyle = '#08070d'; }
+      if (hash(row * 131 + k * 7) > 0.7) { g.fillStyle = '#322333'; g.fillRect(x + s, y + s, 15 * s, course - s); g.fillStyle = '#201822'; }
     }
   }
   paintFrame(g, L);
@@ -453,12 +465,12 @@ function paintChrome(world, L) {
   return c;
 }
 
-/** The battle window: a thick stone frame with a purple edge, its top the stats bar's dark plate. */
+/** The battle window: a carved parchment frame with a bronze edge, its top the stats bar's dark plate. */
 function paintFrame(g, L) {
   const s = L.s;
   const { x, y, w, h } = L.win;
   const P = (px, py, pw, ph, color) => { g.fillStyle = color; g.fillRect(px, py, pw, ph); };
-  glowAround(g, x, y, w, h, s, [150, 70, 230], 4, 0.06);
+  glowAround(g, x, y, w, h, s, [225, 151, 68], 3, 0.04);
   P(x, y, w, h, IRON.edge);
   P(x + s, y + s, w - 2 * s, h - 2 * s, STONE.body);
   for (let py = y + s; py < y + h - s; py += s) {
@@ -472,16 +484,26 @@ function paintFrame(g, L) {
   P(x + s, y + s, s, h - 2 * s, STONE.lit);
   P(x + s, y + h - 2 * s, w - 2 * s, s, STONE.shade);
   P(x + w - 2 * s, y + s, s, h - 2 * s, STONE.shade);
-  // The purple edge around the inside, and the stats bar's plate over the top.
+  // The bronze edge around the inside, and the stats bar's plate over the top.
   const top = L.laneTop + L.hudH;
   P(L.laneX - s, top - s, L.laneW + 2 * s, L.laneBottom - top + 2 * s, FRAME_GLOW);
   P(L.laneX, y + s, L.laneW, top - y - 2 * s, STONE.band);
   P(L.laneX, y + s, L.laneW, s, STONE.bandLit);
   // Bone studs down the sides: on the stats bar's level, then every 32 px, then at the bottom corners.
   const stud = (px, py) => { P(px, py, 2 * s, 2 * s, BONE.mid); P(px, py, s, s, BONE.hi); P(px + s, py + s, s, s, BONE.lo); };
-  const ys = [y + Math.round(L.hudH / 2) - s];
+  // Gold corner clasps and inset garnets.
+  for (const x0 of [x, x+w-4*s]) {
+    for (const y0 of [y,y+h-4*s]) {
+      P(x0,y0,4*s,4*s,IRON.edge);
+      P(x0+s,y0,2*s,4*s,'#c88c42');
+      P(x0,y0+s,4*s,2*s,'#ffe1a1');
+      P(x0+s,y0+s,2*s,2*s,'#882e39');
+      P(x0+s,y0+s,s,s,'#ff9863');
+    }
+  }
+  const ys = [];
   for (let py = top + 20 * s; py < L.laneBottom - 16 * s; py += 32 * s) ys.push(py);
-  ys.push(L.laneBottom - 2 * s);
+
   for (const py of ys) { stud(x + s, py); stud(x + w - 3 * s, py); }
 }
 
@@ -511,10 +533,10 @@ function paintCabinet(g, L, glowRgb) {
   for (const x of COL_X) {
     P(x - 1, COL_Y - 1, COL_W + 2, COL_H + 2, IRON.edge);
     P(x, COL_Y, COL_W, COL_H, '#0e0b13');
-    P(x, COL_Y + COL_H - 1, COL_W, 1, '#6a6078');
-    P(x + COL_W - 1, COL_Y, 1, COL_H, '#6a6078');
+    P(x, COL_Y + COL_H - 1, COL_W, 1, '#b88b72');
+    P(x + COL_W - 1, COL_Y, 1, COL_H, '#b88b72');
     // The win marker under the column, unlit.
-    markerAt(P, x, '#3e3648', IRON.edge);
+    markerAt(P, x, '#ae7660', IRON.edge);
   }
   // Rivets.
   const rivet = (x, y) => { P(x, y, 2, 2, IRON.rivet); P(x, y, 1, 1, IRON.glint); P(x + 1, y + 1, 1, 1, IRON.shade); };
@@ -528,6 +550,14 @@ function paintCabinet(g, L, glowRgb) {
   P(LEVER_X + 2, PIVOT_Y - 5, 4, 10, IRON.edge);
   rivet(LEVER_X + 3, PIVOT_Y - 8);
   rivet(LEVER_X + 3, PIVOT_Y + 6);
+  // Twin brass rails and red enamel bosses on the cabinet shoulders.
+  for (const u of [2,51]) {
+    P(u, BODY_Y+1, 17, 1, '#d39251');
+    P(u+1, BODY_Y, 15, 1, '#ffe29f');
+    P(u+5, BODY_Y-1, 7, 1, '#a56c42');
+    P(u+7, BODY_Y-2, 3, 4, '#5f302c');
+    P(u+8, BODY_Y-2, 1, 3, '#ec7444');
+  }
   // The crest, standing on the top (at its own scale, centred, its foot on the windows' top), with its candles' glow.
   const c = L.crestS;
   const cx0 = ox + CREST_X * r + (CREST_W * (r - c)) / 2;
@@ -568,21 +598,20 @@ const isObj = v => v != null && typeof v === 'object';
 
 // The reel drums: light inside, like a physical machine's; a spinning strip is blurred by the drum's colour; the
 // drum darkens towards its top and bottom edges (it curves away).
-const DRUM = { normal: '#d3c9b1', hell: '#dac2ac', blur: 'rgba(214, 202, 178, .4)',
+const DRUM = { normal: '#e2d3b8', hell: '#dac2ac', blur: 'rgba(214, 202, 178, .4)',
   curve: ['rgba(40, 28, 20, .42)', 'rgba(40, 28, 20, .24)', 'rgba(40, 28, 20, .1)'] };
 const PULL = [0.12, 0.16, 0.34]; // a reels beat: the lever is down by PULL[0], held, and back up by PULL[2]
 
 // Fractions of a beat (a hit's and a counter's timelines are TL's ms, src/playback.js).
 const REEL_STOP = [0.5, 0.67, 0.84]; // the reel columns stop, left to right
-const CHEST_OPEN = [0.28, 0.38];
+const CHEST_POPUP = 0.38; // a chest's opening: its popups (the gold's multiplier, the feature chest's line) rise from here
 const BURN = [0.05, 0.8]; // the forest burns into hell, bottom to top (the fire line is mid-screen at 0.5)
 const GLOW = ['#f0dca0', '#86b8ff', '#5cf2ff']; // summon glow by soldier type
 const CHEST_GLOW = { heal: '#4CFF7A', gold: '#FFCF4A', feature: '#C07BFF' }; // a chest's colour: its drop, trail and beam
 const CHEST_KINDS = ['heal', 'gold', 'feature'];
 const CHEST_OF = { heal: 'heal', gold: 'gold', featureChest: 'feature' }; // a chest beat's kind
 const isChestKind = k => typeof k === 'string' && Object.hasOwn(CHEST_GLOW, k);
-const CHEST = 16;
-const LID_ROWS = 9; // chest rows 0..8 are the lid
+const CHEST = 16; // a chest picture's width, art px (its height in its own proportion)
 const LORD_RISE = [0.05, 0.4]; // the Undead Lord rises out of the ground
 const FALL_BANNER = 0.4; // bossFall: "Undead Lord falls!" until here, then the Clear Prize
 const FAIL_HOLD = 0.4; // a failed exitFeature (2400 ms): its banner alone for this part, then the world returns under it
@@ -767,7 +796,7 @@ export function leverHit(layout, x, y) {
  * `reducedMotion`: true or false, or left out to follow prefers-reduced-motion. `now`: a clock for the ambient
  * embers only; every beat is drawn from (state, beat, t) alone, so the same arguments draw the same frame.
  */
-export function createScene(canvas, { reducedMotion, now = () => globalThis.performance?.now() ?? 0, lineRoom = 0 } = {}) {
+export function createScene(canvas, { reducedMotion, now = () => globalThis.performance?.now() ?? 0, lineRoom = 0, kingdom = null } = {}) {
   const ctx = canvas.getContext('2d');
   let L = null;
   const backdrops = new Map();
@@ -790,7 +819,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   function backdrop(world) {
-    if (!backdrops.has(world)) backdrops.set(world, paintBackdrop(world, L));
+    if (!backdrops.has(world)) backdrops.set(world, paintBackdrop(world, L, kingdom));
     return backdrops.get(world);
   }
   function chrome(world) {
@@ -1245,7 +1274,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const off = Math.round((pos - base) * CELL);
         for (let k = -1; k < 3; k++) {
           const sym = Math.floor(hash((base - k) * 7 + col * 101) * ASSETS.symbols.length);
-          drawSprite(ctx, ASSETS.symbols[sym], ox + (x + 1) * r, oy + (y + k * CELL + off + 1) * r, r, { alpha: 0.8 });
+          drawInBox(ctx, ASSETS.symbols[sym], ox + (x + 1) * r, oy + (y + k * CELL + off + 1) * r, CHEST * r, { alpha: 0.8 });
         }
         P(x, y, CELL, 3 * CELL, DRUM.blur);
       } else {
@@ -1258,7 +1287,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
             P(x, y + row * CELL, CELL, CELL, '#d0901e');
             P(x + 1, y + row * CELL + 1, CELL - 2, CELL - 2, '#ffe39a');
           }
-          if (sym !== null) drawSprite(ctx, ASSETS.symbols[sym], ox + (x + 1) * r, oy + (y + row * CELL + 1 + settle) * r, r);
+          if (sym !== null) drawInBox(ctx, ASSETS.symbols[sym], ox + (x + 1) * r, oy + (y + row * CELL + 1 + settle) * r, CHEST * r);
         }
       }
       // The drum curves away at its top and bottom.
@@ -1275,7 +1304,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * The lever: `enabled` (a spin could start now) shows a green knob, else a stone one. `swing` (0..1) pulls it down
+   * The lever: `enabled` (a spin could start now) shows a ruby knob, else a stone one. `swing` (0..1) pulls it down
    * and back up: its knob passes the pivot (the arm foreshortened) to below it. `flash` lights the knob.
    */
   function drawLever(enabled, swing, flash) {
@@ -1300,8 +1329,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (enabled) {
       ctx.save();
       ctx.globalAlpha = 0.22;
-      P(LEVER_X, knobTop - 1, 8, 10, '#8cff6a');
-      P(LEVER_X - 1, knobTop, 10, 8, '#8cff6a');
+      P(LEVER_X, knobTop - 1, 8, 10, '#fa7644');
+      P(LEVER_X - 1, knobTop, 10, 8, '#ff806a');
       ctx.restore();
     }
     drawSprite(ctx, enabled ? 'leverKnob' : 'leverKnobOff', ox + LEVER_X * r, oy + knobTop * r, r, { flash });
@@ -1424,14 +1453,37 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const width = v => Math.round((bw * clamp(num(v), 0, m)) / m);
     const bx = Math.round(cx - bw / 2);
     const by = Math.round(y);
-    ctx.fillStyle = '#06040a';
-    ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+    // Stepped metal end caps, a dark lower lip and a recessed track.
+    const rim = Math.max(1, Math.round(bh / 6));
+    const band = (x, y, w, h, tint) => {
+      ctx.fillStyle = tint;
+      ctx.fillRect(bx + x, by + y, w, h);
+    };
+    band(-rim, -rim, bw + 2 * rim, bh + 2 * rim, '#110e19');
+    band(-2 * rim, 0, bw + 4 * rim, bh, '#110e19');
+    band(0, -rim, bw, rim, '#82768c');
+    band(0, bh, bw, rim, '#17111f');
+    for (const x of [-2 * rim, bw + rim]) {
+      band(x, 0, rim, bh, '#716477');
+      band(x, 0, rim, rim, '#ddd2be');
+      band(x, bh - rim, rim, rim, '#403747');
+    }
     ctx.fillStyle = empty;
     ctx.fillRect(bx, by, bw, bh);
     const fw = width(hp);
     if (fw > 0) {
       ctx.fillStyle = color;
       ctx.fillRect(bx, by, fw, bh);
+      // Light catches the upper ridge and fades into the rounded underside.
+      band(0, 0, fw, rim, 'rgba(255,255,255,.52)');
+      band(0, rim, fw, rim, 'rgba(255,255,255,.18)');
+      band(0, bh - 2 * rim, fw, rim, 'rgba(18,5,32,.24)');
+      band(0, bh - rim, fw, rim, 'rgba(18,5,32,.53)');
+      if (fw > 2 * rim) band(fw - rim, rim, rim, bh - 2 * rim, 'rgba(255,255,255,.35)');
+    }
+    if (fw < bw) {
+      band(fw, 0, bw - fw, rim, 'rgba(0,0,0,.48)');
+      band(fw, bh - rim, bw - fw, rim, 'rgba(255,255,255,.13)');
     }
     const gw = gain == null ? 0 : width(gain);
     if (gw > fw) {
@@ -1456,7 +1508,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function drawLabels(box, side, { bar, number, type }) {
     const B = labelBlock(L);
     const size = typeSize ?? B.typeSize;
-    const w = Math.max(bar ? (bar.w ?? B.barW) : 0, number == null ? 0 : textWidth(number), textWidth(type, size));
+    const room = side === 'left' ? soldierRoom() : L.laneW / 2 - 2 * midGap();
+    let hpSize = L.font;
+    if (number != null) {
+      if (textWidth(number, hpSize) > room) number = number.replaceAll(' ', '').replaceAll(',', '');
+      while (hpSize > 1 && textWidth(number, hpSize) > room) hpSize--;
+    }
+    const w = Math.max(bar ? (bar.w ?? B.barW) : 0, number == null ? 0 : textWidth(number, hpSize), textWidth(type, size));
     const gap = midGap();
     const half = Math.floor(L.laneW / 2);
     const lo = (side === 'right' ? L.laneX + half + gap : L.laneX + gap) + w / 2;
@@ -1467,7 +1525,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const typeH = Math.round(size * 1.35);
     const gapH = labelGap ?? B.gap;
     const rows = [{ h: typeH, draw: y => text(type, cx, y + typeH / 2 + 1, { size, color: '#b8b0c8', align: 'center' }) }];
-    if (number != null) rows.push({ h: B.numH, draw: y => text(number, cx, y + B.numH / 2 + 1, { size: L.font, color: '#efe6d2', align: 'center' }) });
+    if (number != null) rows.push({ h: B.numH, draw: y => text(number, cx, y + B.numH / 2 + 1, { size: hpSize, color: '#efe6d2', align: 'center' }) });
     if (bar) rows.push({ h: B.barH, draw: y => drawBar(cx, y, bar) });
     const blockH = rows.reduce((sum, r) => sum + r.h, 0) + (rows.length - 1) * gapH;
     let y = box.top - gapH - blockH;
@@ -1479,8 +1537,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   /**
    * The soldier's labels: its bar (fill `hp`, with `trail` or `gain`), the HP shown (the gain while it shows), and
-   * "type · ATK n". `typeOnly` (a soldier out of its coffin, not yet in the fight) shows its type alone. Its max is
-   * its maxHp, or more when its fill is past it.
+   * "type · ATK n". A soldier emerging from its coffin shows its type alone.
    */
   function drawSoldierLabels(sol, box, at, { hp = sol.hp, trail = null, gain = null, typeOnly = false } = {}) {
     const side = at.x === standAt(0).x ? 'left' : 'lane';
@@ -1489,15 +1546,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       return;
     }
     const shown = gain ?? hp;
-    // The max follows the filling value, never the gain: a heal past it shows the gain to the bar's end, then the fill
-    // grows into it (never shrinking first); apply() raises maxHp to the new HP for the next beat.
-    const max = Math.max(1, num(sol.maxHp, num(sol.hp)), num(sol.hp), num(hp));
+    // Overhealing can raise maxHp, but the displayed baseline stays at summon HP.
+    const max = Math.max(1, num(sol.initialHp, num(sol.maxHp, num(sol.hp, 1))));
     // A line too long for its room even at the least size (beside the Undead Lord's labels at 320×568) drops its ATK.
     const full = S.soldierLine(sol.type, shownHp(sol.atk));
     const type = side === 'left' && textWidth(full, typeSize ?? labelBlock(L).typeSize) > soldierRoom() ? S.soldierLine(sol.type) : full;
     drawLabels(box, side, {
       bar: { hp, max, color: '#4CFF7A', trail, gain },
-      number: shownHp(shown),
+      number: S.lordHp(Math.max(0, Math.round(num(shown))), max),
       type,
     });
   }
@@ -1507,7 +1563,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const max = Math.max(1, num(monster.maxHp, num(monster.hp, 1)));
     drawLabels(box, 'right', {
       bar: { hp, max, color: '#C07BFF', trail },
-      number: shownHp(hp),
+      number: S.lordHp(Math.max(0, Math.round(num(hp))), max),
       type: S.monsterLine(monster.tier, monster.config, num(monster.pay)),
     });
   }
@@ -1550,10 +1606,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * A fighter's picture `name` in its box at rest (`rest`, artAt's) moved by (dx, dy): `rise` (0..1) brings it up out
    * of the ground at its feet, else it is posed about its feet (`back`: its back foot's side), then `labels()` draws.
    */
+  let onGrass = false;
   function drawFighter(name, rest, back, { frame, dx, dy, alpha, flash, tint, sx, sy, rot, rise }, labels) {
     const box = moved(rest, dx, dy);
     const look = { frame: reduced() || rise < 1 ? null : frame ?? Math.floor(now() / 180 + box.x) % 6, flip: box.flip, flash, tint, size: [box.w, box.h] };
     faded(alpha, () => {
+      if (onGrass) {
+        const s = L.s, x = Math.round(box.x + box.w / 2), r = Math.min(14*s, Math.round(box.w*.42));
+        ctx.fillStyle = 'rgba(35,54,29,.32)';
+        ctx.fillRect(x-r, rest.feet-s, r*2, 2*s);
+        ctx.fillRect(x-r+3*s, rest.feet, Math.max(0, r*2-6*s), s);
+      }
       if (rise < 1) {
         ctx.save();
         ctx.beginPath();
@@ -1602,66 +1665,33 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
   }
 
-  /** Where a chest lands and opens: its top-left, in the middle of the lane (resting on platform 2). */
-  function chestAt() {
-    return { x: L.platforms[2] + ((PLATFORM_W - CHEST) / 2) * L.s, y: L.py + 2 * L.s - CHEST * L.s };
+  /**
+   * A chest picture's drawn size: CHEST art px wide (w device px), its height in the picture's proportion (h), and its
+   * scale (k device px per image px). A picture missing from the manifest is square.
+   */
+  function chestSize(kind) {
+    const info = spriteInfo(ASSETS.chests[kind]);
+    const w = CHEST * L.s;
+    return info ? { w, h: Math.round((info.h * w) / info.w), k: w / info.w } : { w, h: w, k: L.s };
+  }
+
+  /** Where a chest lands and opens: its top-left, in the middle of the lane, its feet on platform 2. */
+  function chestAt(kind) {
+    return { x: L.platforms[2] + ((PLATFORM_W - CHEST) / 2) * L.s, y: L.py + 2 * L.s - chestSize(kind).h };
   }
 
   /**
-   * A landed chest at `at` (its top-left) opening at `t` (0..1 of its opening: the beat after its drop), with a beam of
-   * its colour; it fades out at the end. Closed, it is one image.
+   * Open the landed chest before its reward popup, then hold and fade the last pose.
+   * The box stays anchored to the platform while the lid moves within the sheet.
    */
   function drawChest(kind, t, at) {
-    const name = ASSETS.chests[kind];
-    const s = L.s;
+    const { w, h, k } = chestSize(kind);
     const { x, y } = at;
-    const open = span(t, CHEST_OPEN[0], CHEST_OPEN[1]);
-    const color = CHEST_GLOW[kind];
     faded(1 - span(t, 0.86, 1), () => {
-      if (open > 0) {
-        // The beam, behind the lid.
-        const k = open * (1 - span(t, 0.7, 1));
-        ctx.save();
-        ctx.fillStyle = color;
-        for (const [w, a] of [[14, 0.18], [8, 0.24], [3, 0.35]]) {
-          ctx.globalAlpha = a * k;
-          ctx.fillRect(x + ((CHEST - w) / 2) * s, y - 40 * s, w * s, 44 * s + 6 * s);
-        }
-        ctx.globalAlpha = k;
-        for (let i = 0; i < 6; i++) {
-          const sx = x + Math.round(hash(i * 5 + 3) * CHEST) * s;
-          const sy = y + 6 * s - Math.round(((hash(i * 5 + 4) * 20 + t * 60) % 36) * s);
-          ctx.fillRect(sx, sy, s, s);
-        }
-        ctx.restore();
-      }
-      // Body, then the lid lifted by up to 4 px.
-      const lift = Math.round(open * 4) * s;
-      if (lift === 0) {
-        drawSprite(ctx, name, x, y, s);
-        return;
-      }
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y + LID_ROWS * s, CHEST * s, (CHEST - LID_ROWS) * s);
-      ctx.clip();
-      drawSprite(ctx, name, x, y, s);
-      ctx.restore();
-      ctx.fillStyle = '#05040a';
-      ctx.fillRect(x + s, y + (LID_ROWS - 1) * s - lift + s, (CHEST - 2) * s, lift);
-      const base = ctx.globalAlpha; // (fading out at the end)
-      ctx.fillStyle = color;
-      ctx.globalAlpha = base * 0.8;
-      ctx.fillRect(x + 2 * s, y + LID_ROWS * s - lift, (CHEST - 4) * s, Math.min(lift, s));
-      ctx.globalAlpha = base;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y - lift, CHEST * s, LID_ROWS * s);
-      ctx.clip();
-      drawSprite(ctx, name, x, y - lift, s);
-      ctx.restore();
+      const frame = reduced() ? (t > 0 ? 11 : 0) : Math.min(11, Math.floor(t * 15));
+      drawSprite(ctx, ASSETS.chests[kind], x, y, k, { size: [w, h], frame });
     });
-    return { cx: x + (CHEST * s) / 2, y };
+    return { cx: x + w / 2, y };
   }
 
   /**
@@ -1692,10 +1722,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
     ctx.restore();
     // The arc of its centre: from `from`, H over it at the apex, down to where it lands (y = y0 − 2Hw·u + Hw²·u²).
-    const at = chestAt();
-    const to = { x: at.x + (CHEST * s) / 2, y: at.y + (CHEST * s) / 2 };
+    const at = chestAt(kind);
+    const { w: cw, h: ch, k: ck } = chestSize(kind);
+    const to = { x: at.x + cw / 2, y: at.y + ch / 2 };
     const flight = down - out;
-    const H = clamp(from.y - (CHEST * s) / 2 - (L.laneTop + L.hudH + 2 * s), 0, FIGHTER * s);
+    const H = clamp(from.y - ch / 2 - (L.laneTop + L.hudH + 2 * s), 0, FIGHTER * s);
     const w = 1 + Math.sqrt(Math.max(0, 1 + (to.y - from.y) / Math.max(H, 1)));
     const path = g => {
       const u = clamp01(g / flight);
@@ -1741,13 +1772,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.translate(Math.round(p.x), Math.round(p.y));
       ctx.rotate((-15 * (1 - f / flight) * Math.PI) / 180);
       ctx.scale(pop, pop);
-      drawSprite(ctx, name, (-CHEST * s) / 2, (-CHEST * s) / 2, s);
+      drawSprite(ctx, name, -cw / 2, -ch / 2, ck, { size: [cw, ch], frame: 0 });
       ctx.restore();
       return false;
     }
     // Landed: the ring at its feet, and its squash.
     const g = f - flight;
-    const feet = { x: to.x, y: at.y + CHEST * s };
+    const feet = { x: to.x, y: at.y + ch };
     if (g < 300) {
       const k = g / 300;
       const r = 60 * L.sp * easeOut(k);
@@ -1765,7 +1796,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.save();
     ctx.translate(feet.x, feet.y);
     ctx.scale(sq.sx, sq.sy);
-    drawSprite(ctx, name, (-CHEST * s) / 2, -CHEST * s, s);
+    drawSprite(ctx, name, -cw / 2, -ch, ck, { size: [cw, ch], frame: 0 });
     ctx.restore();
     return false;
   }
@@ -1878,7 +1909,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const size = giant?.size ?? L.font;
     const lineH = Math.round(size * 1.35);
     const gap = Math.max(2, Math.round(size * 0.15));
-    const barH = Math.max(3, Math.round(size * 0.35));
+    const barH = Math.max(5, Math.round(size * 0.5));
     const roomL = soldierRoomOf(L);
     const cx = Math.round((roomL + box.left) / 2);
     const max = Math.max(1, num(boss.maxHp, 1));
@@ -2038,7 +2069,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function drawLane(st, b, t, fx) {
     const s = L.s;
     const e = b ? b.e : null;
-    for (const x of L.platforms) drawSprite(ctx, ASSETS.platform, x, L.py, s);
+    onGrass = kingdom?.naturalWidth && st.world === 'normal';
+    if (!onGrass) for (const x of L.platforms) drawSprite(ctx, ASSETS.platform, x, L.py, s);
     const first = standAt(0);
     const last = standAt(4);
     let total = st.total;
@@ -2316,12 +2348,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // A chest beat's chest: unless its kill dropped it, it bursts out where the monster stood with 8 bone shards and
     // drops (TL.drop); then it opens at chestAt(). Its centre and top, for the popups.
     const openChest = () => {
-      const at = chestAt();
+      const at = chestAt(chest);
       if (b.dropped !== true) {
         const seed = st.kills * 3 + CHEST_KINDS.indexOf(chest);
         const from = stood();
         boneShards(seed, from.x, from.y, L.py + 2 * s, anim, 1 - span(anim, TL.drop.end, TL.drop.end + 300), 8);
-        if (!chestDrop(chest, anim, TL.drop, from, seed)) return { cx: at.x + (CHEST * s) / 2, y: at.y };
+        if (!chestDrop(chest, anim, TL.drop, from, seed)) return { cx: at.x + chestSize(chest).w / 2, y: at.y };
       }
       return drawChest(chest, opening, at);
     };
@@ -2441,7 +2473,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const kind = b.ahead?.chests?.[0];
         if (isChestKind(kind)) {
           const from = mon ? { x: mid(monBox), y: bodyY(monBox) } : stood();
-          if (chestDrop(kind, anim, TL.kill.chest, from, (st.kills + 1) * 3 + CHEST_KINDS.indexOf(kind))) drawChest(kind, 0, chestAt());
+          if (chestDrop(kind, anim, TL.kill.chest, from, (st.kills + 1) * 3 + CHEST_KINDS.indexOf(kind))) drawChest(kind, 0, chestAt(kind));
         }
         break;
       }
@@ -2454,14 +2486,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       case 'gold': {
         const c = openChest();
-        popup(mult(num(b.mult) * 100), c.cx, c.y - 4 * s, opening, CHEST_OPEN[1], { size: Math.round(L.font * 1.9), color: '#ffd04a', rise: 20 });
+        popup(mult(num(b.mult) * 100), c.cx, c.y - 4 * s, opening, CHEST_POPUP, { size: Math.round(L.font * 1.9), color: '#ffd04a', rise: 20 });
         popup(S.reward(mult(num(b.extra))), c.cx, c.y + Math.round(L.font * 0.6), opening, 0.5, { color: '#ffe7a0', rise: 12 });
         total = Math.round(lerp(st.total, num(b.total, st.total), span(opening, 0.45, 0.8)));
         break;
       }
       case 'featureChest': {
         const c = openChest();
-        popup(st.world === 'feature' ? S.reinforcement : S.featureChest, c.cx, c.y - 4 * s, opening, CHEST_OPEN[1],
+        popup(st.world === 'feature' ? S.reinforcement : S.featureChest, c.cx, c.y - 4 * s, opening, CHEST_POPUP,
           { size: Math.round(L.font * 1.4), color: '#e0a8ff', rise: 18 });
         break;
       }
@@ -2743,6 +2775,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       if (st.world === 'feature') drawEmbers();
     }
     const total = drawLane(st, b, k, fx);
+    // Display artwork only. These units and reel faces never enter a round or replay.
+    const welcome = kingdom?.naturalWidth && !b && !st.reels && !st.monster && !st.soldier && !hell && !st.total;
+    if (welcome) {
+      drawSoldier({type:0, level:2}, standAt(0), {labels:0});
+      drawSoldier({type:1, level:2}, standAt(1), {labels:0});
+      drawMonster({tier:2, config:1}, standAt(3), {labels:0, dx:-10*L.s});
+      drawMonster({tier:3, config:0}, standAt(4), {labels:0});
+    }
     if (e === 'enterFeature' && k >= 0.62) {
       const tier = pick([1, 2, 3], num(b.tier) - 1);
       faded(span(k, 0.62, 0.72), () => drawBanner(tier ? S.tierBanner(tier) : S.feature,
@@ -2765,7 +2805,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
     // The cabinet: the reels in their windows, and the lever (pulled by a reels beat).
     const cells = e === 'reels' ? b.cells : hell && !back ? st.featureReels ?? st.reels : st.reels;
-    drawReels(cells, hell, e === 'reels' ? k : null);
+    drawReels(welcome ? [0,2,1, 1,3,0, 4,2,5] : cells, hell, e === 'reels' ? k : null);
     const pull = leverFx(b, raw, reduced());
     drawLever(leverOn || pull.swing > 0, pull.swing, pull.flash); // in hand while it swings
 

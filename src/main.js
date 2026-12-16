@@ -129,8 +129,11 @@ function startLocal() {
   window.__legion = startGame(backend, { local: true, forceNext, test: { pauseAt: beat, speed: SPEEDS.includes(speed) ? speed : null } });
 }
 
+const kingdom = new Image();
+kingdom.src = new URL('./art/kingdom.webp', import.meta.url).href;
+
 async function boot() {
-  await loadArt();
+  await Promise.all([loadArt(), kingdom.decode().catch(() => null)]);
   const launch = q.get('launch');
   const forceLocal = q.get('mode') === 'local';
   // meant for server mode: in an iframe (the hub's) or opened with a launch token
@@ -166,7 +169,7 @@ boot().catch((e) => {
 /** The static sample scene (local mode, ?scene=). */
 function showcase(state) {
   createUI(new Proxy({}, { get: () => () => {} }));
-  const scene = createScene(document.getElementById('scene'));
+  const scene = createScene(document.getElementById('scene'), { kingdom });
   render({ balance: 100_000_000, local: true, bet: 100, win: coins(Math.trunc(state.total / 100)), speedText: S.speeds[0] });
   scene.resize();
   scene.setLever(true);
@@ -186,7 +189,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   const canvas = document.getElementById('scene');
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', S.sceneLabel);
-  const scene = createScene(canvas, { lineRoom: LINE_ROOM });
+  const scene = createScene(canvas, { lineRoom: LINE_ROOM, kingdom });
   let frame = [initialState(), null, 0]; // the last frame drawn, so a resize draws it again
   let frames = 0; // frames the player drew (for the test hook)
   const show = (state, beat = null, t = 0) => { frame = [state, beat, t]; scene.render(state, beat, t); };
