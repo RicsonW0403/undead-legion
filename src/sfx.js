@@ -240,3 +240,64 @@ export function chestLand(o) {
   else if (o?.kind === 'feature') { t(55, 55, 0.5, o, { vol: 0.3 }); nz(0.4, 150, 150, o, { type: 'lowpass', vol: 0.2 }); }
   else { t(300, 120, 0.15, o, { vol: 0.15 }); nz(0.08, 300, 300, o, { type: 'lowpass', vol: 0.1 }); }
 }
+
+// Spin and summon sounds (L-01 to L-12), same { at, pitch } options.
+/** L-01 the lever: a short square click and a falling square. */
+export function leverPull(o) { t(1200, 1200, 0.02, o, { type: 'square', vol: 0.06 }); t(320, 110, 0.15, o, { type: 'square', vol: 0.07 }); }
+/** L-02 the reels' drone: a quiet low square hum through a 900 Hz low-pass, `o.sec` seconds; hush() cuts it. */
+export function reelDrone(o) {
+  if (!ready()) return;
+  const sec = Math.max(0.05, o?.sec ?? 1);
+  const p = o?.pitch ?? 1, at = ctx.currentTime + (o?.at ?? 0);
+  const osc = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  osc.type = 'square';
+  osc.frequency.value = 70 * p;
+  f.type = 'lowpass';
+  f.frequency.value = 900;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(0.05, at + 0.05);
+  g.gain.setValueAtTime(0.05, at + Math.max(0.05, sec - 0.08));
+  g.gain.exponentialRampToValueAtTime(0.0001, at + sec);
+  osc.connect(f).connect(g).connect(master);
+  track(osc);
+  osc.start(at);
+  osc.stop(at + sec + 0.05);
+}
+/** L-03 a column stops (`o.col` 0-2): C3 / E3 / G3 and a low-pass noise thud. */
+export function reelStop(o) {
+  const f = [130.81, 164.81, 196][Math.min(2, Math.max(0, o?.col ?? 0))];
+  t(f, f, 0.2, o, { type: 'triangle', vol: 0.22 });
+  nz(0.1, 400, 400, o, { type: 'lowpass', vol: 0.2 });
+}
+/** L-04 an empty spin: a low square puff. */
+export function emptySpin(o) { t(110, 90, 0.15, o, { type: 'square', vol: 0.07 }); }
+/** L-05 the near miss's riser: a square 150 to 600 Hz over 0.7 s and two 55 Hz heartbeat drums. */
+export function nearMissRiser(o) {
+  t(150, 600, 0.7, o, { type: 'square', vol: 0.06 });
+  [0, 0.3].forEach((d) => t(55, 55, 0.14, { ...o, at: (o?.at ?? 0) + d }, { vol: 0.3 }));
+}
+/** L-06 the near miss fails: a triangle D5 to G#4. */
+export function nearMissFail(o) { t(587.33, 415.3, 0.5, o, { type: 'triangle', vol: 0.15 }); }
+/** L-07 a framed cell counts (`o.k`): a short square, C5 up two semitones for each. */
+export function countTick(o) { const f = 523.25 * 2 ** ((2 * (o?.k ?? 0)) / 12); t(f, f, 0.08, o, { type: 'square', vol: 0.06 }); }
+/** L-08 the orbs leave: noise swept 400 to 2000 Hz over 0.3 s. */
+export function orbWhoosh(o) { nz(0.3, 400, 2000, o, { q: 1.2, vol: 0.14 }); }
+/** L-09 the merged orb flies: a sine 500 to 1400 Hz. */
+export function orbFly(o) { t(500, 1400, 0.45, o, { vol: 0.1 }); }
+/** L-10 the soldier lands (`o.level` 1-3): a square arpeggio of 2 / 3 / 4 notes and a low boom. */
+export function summonLand(o) {
+  const level = Math.min(3, Math.max(1, o?.level ?? 1));
+  [523.25, 659.25, 783.99, 1046.5].slice(0, level + 1).forEach((f, k) => t(f, f, 0.14, { ...o, at: (o?.at ?? 0) + k * 0.07 }, { type: 'square', vol: 0.07 }));
+  t(80, 40, 0.35, o, { vol: 0.3 });
+  nz(0.25, 200, 200, o, { type: 'lowpass', vol: 0.15 });
+}
+/** L-11 level 3: a 7-note rising arpeggio over 1.2 s and a sawtooth chord. */
+export function levelThree(o) {
+  [261.63, 329.63, 392, 523.25, 659.25, 783.99, 1046.5].forEach((f, k) => t(f, f, 0.2, { ...o, at: (o?.at ?? 0) + k * 0.1 }, { type: 'triangle', vol: 0.1 }));
+  [130.81, 196, 261.63].forEach((f) => t(f, f, 1.2, o, { type: 'sawtooth', vol: 0.05 }));
+}
+/** L-12 a crystal win's banner: 55 Hz for 1 s and three slightly detuned sawtooth notes in a dark chord. */
+export function crystalFeature(o) {
+  t(55, 55, 1, o, { vol: 0.3 });
+  [[110, 0.99], [130.81, 1.01], [164.81, 1]].forEach(([f, d]) => t(f * d, f * d, 1, o, { type: 'sawtooth', vol: 0.06 }));
+}

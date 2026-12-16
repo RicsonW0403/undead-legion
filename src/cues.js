@@ -3,9 +3,10 @@
 // 0.9–1.1 by beat and layer (seeded, so a replay sounds the same). The times are the 1× ms of the beat's visuals.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, TL } from './playback.js';
+import { beatMs, BIG_BOOST, readBoard, TL } from './playback.js';
 
 const K = TL.kill;
+const hasFrom = (ev) => Array.isArray(ev?.from) && ev.from.length > 0;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
 
 /** The cues of beat `i` (event `ev`, played from state `before`) at `speed`: [{ sfx, args }]. */
@@ -25,9 +26,38 @@ export function beatCues(ev, before, { i, speed }) {
     cues.push({ sfx: 'chest', args: [kind, { at: TL.drop.end / 1000 / speed }] });
   };
   switch (ev?.e) {
-    case 'reels': old('reels', sec); break;
+    case 'reels': {
+      // The spin (L-01 to L-07, L-12). A feature-world reels beat (a stored V6.1 round) plays no near miss and no R7.
+      const T = TL.spin;
+      let read = readBoard(ev.cells);
+      if (ev.world === 'feature') read = read.win === 3 ? { ...read, win: null, order: [], nearMiss: false } : { ...read, nearMiss: false };
+      const stops = [T.stops[0], T.stops[1], read.nearMiss ? T.nearMiss.stop3 : T.stops[2]];
+      const verdict = read.win != null && read.win !== 3 && read.nudge ? T.nudge[1] + T.verdict : stops[2] + T.verdict;
+      add('leverPull', 0);
+      add('reelDrone', T.spin, { sec: s(verdict - T.spin) });
+      stops.forEach((ms, col) => add('reelStop', ms, { col }));
+      if (read.nearMiss) { add('nearMissRiser', stops[1]); add('nearMissFail', stops[2]); } // L-06 is its verdict sound
+      else if (read.win == null) add('emptySpin', verdict);
+      else if (read.win === 3) {
+        read.order.forEach((_, k) => add('countTick', verdict + k * T.frame, { k }));
+        add('crystalFeature', verdict + (read.order.length - 1) * T.frame + 700);
+      }
+      break;
+    }
     case 'summon':
-      if (!legion) old(big(ev.soldier) ? 'boostBig' : 'summon');
+      if (hasFrom(ev)) {
+        // The normal world's opening summon (R6): a tick per framed cell, the orbs leave, the flight, the landing.
+        const T = TL.summon;
+        const level = ev.soldier?.level === 3 ? 3 : ev.soldier?.level === 2 ? 2 : 1;
+        const head = (ev.from.length - 1) * T.frame + 700;
+        const fly = head + T.toCentre + (level === 3 ? T.l3Hold : 0);
+        const land = fly + (level === 3 ? 1000 : T.flight);
+        ev.from.forEach((_, k) => add('countTick', k * T.frame, { k }));
+        add('orbWhoosh', head);
+        add('orbFly', fly);
+        add('summonLand', land, { level });
+        if (level === 3) add('levelThree', land);
+      } else if (!legion) old(big(ev.soldier) ? 'boostBig' : 'summon');
       else {
         if (before.coffins > 0) old('coffin');
         if (!ev.queued) old(big(ev.soldier) ? 'boostBig' : 'summon'); // into the fight
