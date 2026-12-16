@@ -76,6 +76,7 @@ const FIGHTER = 24; // a fighter's height (art px) at 1.0: the platforms' box, a
 const SOLDIER_H = [1.0, 1.1, 1.2]; // a soldier's picture by level (fighter heights)
 const MONSTER_H = [1.0, 1.08, 1.16, 1.24, 1.32]; // a monster's by config % 5 (Lv4..Lv8)
 const TALLEST = 32; // art px: the tallest fighter, Math.ceil(1.32 × FIGHTER)
+const SMALL_PHONE = 340; // CSS px: a scene at most this wide keeps the speed button in the top bar (createScene's placeSpeed)
 const PLATFORM_W = 32;
 const PLATFORM_H = 8;
 const QUEUE_MARGIN = 8; // art px left of the first platform, where the queue stands (at least)
@@ -791,16 +792,48 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.imageSmoothingEnabled = false; // resizing the backing store resets it
     const area = canvas.closest?.('.play-area');
     L = computeLayout(W, H, dpr, lineRoom);
-    if (area) {
-      const speed = area.querySelector('#speed-btn');
-      L.speedWidth = (speed.offsetWidth + 8) * dpr;
-      L.speedHeight = (speed.offsetHeight + 6) * dpr;
-      L.speedBottom = L.laneTop + L.hudH + L.speedHeight;
-      area.style.setProperty('--speed-top', (L.laneTop + L.hudH) / dpr + 'px');
-      area.style.setProperty('--speed-right', (W - L.laneX - L.laneW) / dpr + 'px');
-    }
+    if (area) placeSpeed(area, dpr);
     backdrops.clear();
     chromes.clear();
+  }
+
+  /**
+   * The speed button: in the battle window's top-right corner (the owner's place: the labels, the banners and the boss
+   * meter keep clear of it), or, on a small phone (at most SMALL_PHONE CSS px wide) or wherever it would reach down into
+   * the fighters' labels, in the top bar before the mute button (as it was before), the window keeping no room for it.
+   * Moved only when its place changes; its size in the window is measured there (remembered while it is out).
+   */
+  let speedInWindow = null; // [w, h] CSS px
+  function placeSpeed(area, dpr) {
+    const doc = canvas.ownerDocument ?? globalThis.document;
+    const speed = doc?.getElementById?.('speed-btn');
+    const mute = doc?.getElementById?.('mute-btn');
+    const home = canvas.parentElement;
+    if (!speed || !home) return;
+    if (speed.parentElement === home || !speedInWindow) {
+      if (speed.parentElement !== home) home.append(speed);
+      speedInWindow = [speed.offsetWidth, speed.offsetHeight];
+    }
+    // Over the tallest monster, its type line can step aside from the button (drawLabels), its HP number and bar cannot.
+    const B = labelBlock(L);
+    const numberTop = labelsTopOf(L) + B.typeH + B.gap;
+    const monsterRight = L.platforms[4] + (PLATFORM_W / 2) * L.s + B.barW / 2;
+    const covers = L.laneTop + L.hudH + (speedInWindow[1] + 3) * dpr > numberTop && L.laneX + L.laneW - (speedInWindow[0] + 4) * dpr < monsterRight;
+    const out = !!mute && (L.W / dpr <= SMALL_PHONE || covers);
+    if (out) {
+      if (speed.parentElement === home) mute.before(speed);
+      L.speedOut = true;
+      return;
+    }
+    if (speed.parentElement !== home) {
+      home.append(speed);
+      speedInWindow = [speed.offsetWidth, speed.offsetHeight];
+    }
+    L.speedWidth = (speedInWindow[0] + 8) * dpr;
+    L.speedHeight = (speedInWindow[1] + 6) * dpr;
+    L.speedBottom = L.laneTop + L.hudH + L.speedHeight;
+    area.style.setProperty('--speed-top', (L.laneTop + L.hudH) / dpr + 'px');
+    area.style.setProperty('--speed-right', (L.W - L.laneX - L.laneW) / dpr + 'px');
   }
 
   const landscapes = { normal: kingdom, feature: inferno };
@@ -1883,7 +1916,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function bossMeter() {
     const unit = Math.max(1, Math.round(L.dpr));
     const cx = L.laneX + L.laneW / 2;
-    const barW = Math.max(0, Math.floor(Math.min(.67 * L.laneW, L.laneW - 2 * ((L.speedWidth || 64 * L.dpr) + 9 * unit))));
+    const speed = L.speedOut ? 0 : L.speedWidth || 64 * L.dpr; // no room kept once the button is in the top bar
+    const barW = Math.max(0, Math.floor(Math.min(.67 * L.laneW, L.laneW - 2 * (speed + 9 * unit))));
     const barH = Math.round(L.font * 1.45);
     const y = L.laneTop + L.hudH + 6 * unit;
     return { unit, cx, barW, barH, y, bottom: y + barH + 4 * unit };
@@ -2888,7 +2922,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * read it); `lever`: where a tap pulls
    * the lever (at least 44×44);
    * `lord`: where the Armored Giant stands, any tier's (its art, head to feet); `side`: in portrait, the free wall right of the
-   * cabinet's body under the lever (to the scene's edge), or null (only the unit tests read it now).
+   * cabinet's body under the lever (to the scene's edge), or null (only the unit tests read it now); `speed`: the speed
+   * button in the window's corner (as style.css places it), or null when it is in the top bar.
    */
   function layout() {
     if (!L) return null;
@@ -2921,6 +2956,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       lord: { x: c(lord.left), y: c(lord.top), w: c(lord.right - lord.left), h: c(lord.feet - lord.top) },
       banner: { x: c(L.laneX), y: c(band.cy - band.h / 2), w: c(L.laneW), h: c(band.h) },
       side: L.landscape ? null : { x: c(sideX), y: c(sideY), w: c(L.W - sideX), h: c(bottom - sideY) },
+      speed: L.speedWidth && speedInWindow ? { x: c(L.laneX + L.laneW) - 4 - speedInWindow[0], y: c(L.laneTop + L.hudH) + 3, w: speedInWindow[0], h: speedInWindow[1] } : null,
     };
   }
 

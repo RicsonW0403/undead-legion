@@ -115,9 +115,11 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   never end), the spin stores no events and the bet (a buy's cost) is credited back, marked `refunded`. A spin refused for balance is
   `void` and costs nothing. If the wallet is down, a spin waits (`debiting` or `paying`) and is retried by the next
   request and every minute, with the same transaction ids, so nothing is charged or paid twice.
-- **Playback.** The page shows the stored events one beat at a time at 1×, 2× or 4×; **Skip** jumps to the end and
-  shows the total. **Auto** plays 10, 25, 50 or 100 spins and stops early when a round entered Feature Spin (the stop
-  comes after that round has played, Feature Spin included), when the balance is below the bet, when a round wins
+- **Playback.** The page shows the stored events one beat at a time at 1×, 2× or 4× (the speed button sits in the battle
+  window's top-right corner, or in the top bar on a phone up to 340 px wide or wherever it would cover the monster's
+  HP); **Skip** jumps to the end and shows the total. **Auto** plays 10, 25, 50 or 100 spins and stops early when
+  a round entered Feature Spin (the stop comes after that round has played, Feature Spin included), when the balance
+  is below the bet, when a round wins
   100× the bet or more, on an error (a spin that failed, or a round that couldn't be saved as shown), on a refunded
   round, and when Stop is pressed. The balance and the win are held back until the round has been shown, and the
   next spin waits until it has been saved as shown. After a reload an unseen round replays from the start, with no new spin.

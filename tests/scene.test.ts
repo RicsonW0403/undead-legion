@@ -2045,3 +2045,90 @@ describe('the final review\'s fixes', () => {
     expect(rectsIn(callsAt(lord, null, 0), '#3a1418')).toHaveLength(1)
   })
 })
+
+describe('the speed button on small phones', () => {
+  /**
+   * A page round a w×h CSS px scene at `dpr`: the play area, #main holding the canvas and the speed button (in the
+   * window's style `inWindow` [w, h] CSS px, in the top bar's [42, 34]), and the top bar's mute button.
+   */
+  function page(w: number, h: number, dpr: number, calls: Call[], inWindow: [number, number]) {
+    const canvas: any = fakeCanvas(w, h, calls, { em: 0.6 })
+    const topbar: any = { id: 'topbar' }
+    const main: any = { id: 'main', append(e: any) { e.parentElement = main } }
+    const mute: any = { id: 'mute-btn', parentElement: topbar, before(e: any) { e.parentElement = topbar } }
+    const speed: any = {
+      id: 'speed-btn', parentElement: main,
+      get offsetWidth() { return speed.parentElement === main ? inWindow[0] : 42 },
+      get offsetHeight() { return speed.parentElement === main ? inWindow[1] : 34 },
+    }
+    const props: Record<string, string> = {}
+    const area: any = { style: { setProperty: (k: string, v: string) => { props[k] = v } }, querySelector: (s: string) => (s === '#speed-btn' ? speed : null) }
+    canvas.parentElement = main
+    canvas.closest = (s: string) => (s === '.play-area' ? area : null)
+    canvas.ownerDocument = { getElementById: (id: string) => ({ 'speed-btn': speed, 'mute-btn': mute, topbar, main } as Record<string, unknown>)[id] ?? null }
+    ;(globalThis as any).devicePixelRatio = dpr
+    try {
+      return { sc: createScene(canvas, { reducedMotion: false, lineRoom: 40 }), speed, topbar, main, props }
+    } finally { delete (globalThis as any).devicePixelRatio }
+  }
+  /** A normal-world fight: a soldier of `type` at `level` against the monster of `config`, as the art shots draw it. */
+  const fight = (type: number, level: number, config: number) => {
+    const m = (RULES.monsters as any).normal[config]
+    return {
+      ...initialState(),
+      soldier: { id: 1, type, level, hp: RULES.soldiers[type].hp, atk: RULES.soldiers[type].atk[level - 1], maxHp: RULES.soldiers[type].hp, initialHp: RULES.soldiers[type].hp },
+      monster: { tier: m.tier, config, hp: m.hp, maxHp: m.hp, pay: m.pay * 100, protected: false },
+    }
+  }
+  /** The [left, top, right, bottom] of the first line drawn that is `str` (em 0.6), or of the first rect in `color`. */
+  const lineBox = (calls: Call[], str: string): number[] => {
+    const [l, r] = lineExtent(calls, str)
+    let font: unknown
+    for (const [k, a] of calls) {
+      if (k === '=font') font = a[0]
+      else if (k === 'fillText' && a[0] === str) { const y = Number(a[2]); return [l, y - fontPx(font) / 2, r, y + fontPx(font) / 2] }
+    }
+    throw new Error(`${str} not drawn`)
+  }
+  const meets = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+  const SHOTS = [[1, 1, 20], [1, 3, 24]] // tier 5 (Death Knight) Lv4 and Lv8 against Heavy Armour I and III
+
+  it('at 320×397 it goes to the top bar, before mute: the monster\'s type line, HP and bar keep clear of the soldier\'s type line', () => {
+    for (const [type, level, config] of SHOTS) {
+      const calls: Call[] = []
+      const { sc, speed, topbar, props } = page(320, 397, 3, calls, [56, 30])
+      const st = fight(type, level, config)
+      ;(globalThis as any).devicePixelRatio = 3
+      try { sc.render(st) } finally { delete (globalThis as any).devicePixelRatio }
+      const at = `config ${config}`
+      expect(speed.parentElement, at).toBe(topbar)
+      expect(sc.layout().speed, at).toBeNull()
+      expect(props['--speed-top'], at).toBeUndefined()
+      const m = st.monster
+      const soldierType = lineBox(calls, S.soldierLine(type, level, st.soldier.atk))
+      const monsterRows = [lineBox(calls, S.monsterLine(m.tier, m.config, m.pay)), lineBox(calls, S.lordHp(m.hp, m.maxHp)),
+        ...rectsIn(calls, '#C07BFF').map(([x, y, w, h]) => [x, y, x + w, y + h])]
+      for (const r of monsterRows) expect(meets(r, soldierType), `${at}: ${r}`).toBe(false)
+    }
+  })
+
+  it('at 390×673 it stays in the window\'s corner, where the owner put it, and the monster\'s labels keep clear of it', () => {
+    for (const [type, level, config] of SHOTS) {
+      const calls: Call[] = []
+      const { sc, speed, main, props } = page(390, 673, 3, calls, [56, 40])
+      const st = fight(type, level, config)
+      ;(globalThis as any).devicePixelRatio = 3
+      try { sc.render(st) } finally { delete (globalThis as any).devicePixelRatio }
+      const at = `config ${config}`
+      expect(speed.parentElement, at).toBe(main)
+      const lay = sc.layout()
+      expect(lay.speed, at).not.toBeNull()
+      expect(props['--speed-top'], at).toBe(`${lay.lane.top + lay.bar.h}px`)
+      const b = [lay.speed.x, lay.speed.y, lay.speed.x + lay.speed.w, lay.speed.y + lay.speed.h].map((v: number) => v * 3)
+      const m = st.monster
+      const monsterRows = [lineBox(calls, S.monsterLine(m.tier, m.config, m.pay)), lineBox(calls, S.lordHp(m.hp, m.maxHp)),
+        ...rectsIn(calls, '#C07BFF').map(([x, y, w, h]) => [x, y, x + w, y + h])]
+      for (const r of monsterRows) expect(meets(r, b), `${at}: ${r} under the button ${b}`).toBe(false)
+    }
+  })
+})

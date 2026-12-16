@@ -308,7 +308,8 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
 #topbar .logo { text-align: center; }
 #topbar .logo { padding-left: 40px; }
 #home-btn[hidden] + .logo { padding-left: min(80px, 20vw); }
-#speed-btn {
+/* The speed button: in the battle window's corner, or on a small phone in the top bar (the scene moves it: placeSpeed). */
+#main > #speed-btn {
   position: absolute;
   top: calc(var(--speed-top) + 3px);
   right: calc(var(--speed-right) + 4px);
@@ -321,7 +322,8 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
   border-color: #281528;
   box-shadow: inset 0 0 0 1px #cd985c, 0 2px #201328;
 }
-#speed-btn::before { content: ''; position: absolute; inset: -3px -2px -7px; }
+#main > #speed-btn::before { content: ''; position: absolute; inset: -3px -2px -7px; }
+#topbar > #speed-btn { flex: none; }
 #game-drawer {
   position: fixed;
   inset: 0 0 0 auto;

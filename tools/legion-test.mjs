@@ -1269,6 +1269,30 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
   await group(`art ${sz}`, 'mode=local', async ({ page }) => {
     await page.evaluate(() => document.fonts.ready);
     check(`art ${sz}: drawn at a device pixel ratio of 3`, await page.evaluate(() => devicePixelRatio) === 3);
+    // The speed button: on a small phone in the top bar before mute, clear of the battle window; else in the window's
+    // top-right corner, where the owner put it (layout().speed), inside the window under its stats bar.
+    const sp = await page.evaluate(() => {
+      const el = document.getElementById('speed-btn'), r = el.getBoundingClientRect(), c = document.getElementById('scene').getBoundingClientRect();
+      const L = window.__legion.layout;
+      const win = { x: c.x + L.window.x, y: c.y + L.window.y, w: L.window.w, h: L.window.h };
+      return { parent: el.parentElement.id, next: el.nextElementSibling?.id, r: { x: r.x, y: r.y, w: r.width, h: r.height }, win,
+        lane: { x: c.x + L.lane.x, y: c.y + L.lane.top + L.bar.h, right: c.x + L.lane.x + L.lane.w }, at: L.speed && { x: c.x + L.speed.x, y: c.y + L.speed.y, w: L.speed.w, h: L.speed.h },
+        label: el.getAttribute('aria-label'), text: el.textContent };
+    });
+    const apart = (a, b) => a.x + a.w <= b.x + 0.5 || b.x + b.w <= a.x + 0.5 || a.y + a.h <= b.y + 0.5 || b.y + b.h <= a.y + 0.5;
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    if (sz === '320x568') {
+      check(`art ${sz}: the speed button sits in the top bar before mute, clear of the battle window`,
+        sp.parent === 'topbar' && sp.next === 'mute-btn' && !sp.at && apart(sp.r, sp.win), JSON.stringify(sp));
+      const cycle = [];
+      for (let i = 0; i < 3; i++) { await page.click('#speed-btn'); cycle.push(await page.textContent('#speed-btn')); }
+      check(`art ${sz}: a tap on it in the top bar cycles the speed`, cycle.join(' ') === [S.speeds[1], S.speeds[2], S.speeds[0]].join(' '), cycle.join(' '));
+    } else {
+      check(`art ${sz}: the speed button stays in the battle window's top-right corner (layout().speed), under the stats bar`,
+        sp.parent === 'main' && !!sp.at && near(sp.r.x, sp.at.x) && near(sp.r.y, sp.at.y) && near(sp.r.x + sp.r.w, sp.lane.right - 4)
+        && near(sp.r.y, sp.lane.y + 3), JSON.stringify(sp));
+    }
+    check(`art ${sz}: the speed button keeps its label and text`, sp.label === S.speed && S.speeds.includes(sp.text), `${sp.label} ${sp.text}`);
     // Every picture of src/art drawn on the canvas, with its drawImage's height (and an animation sheet's frame height).
     await page.evaluate(() => {
       const drawImage = CanvasRenderingContext2D.prototype.drawImage;
@@ -1307,7 +1331,7 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
         // its head is no more than the meter's band can take (its font at the 16 px cap, or the speed button's height,
         // and the gap), and never under 1.8 (the least measured is 1.866).
         const { bar, meter } = await page.evaluate(() => {
-          const b = window.__legion.layout.bar, d = devicePixelRatio, speed = document.getElementById('speed-btn');
+          const b = window.__legion.layout.bar, d = devicePixelRatio, speed = document.querySelector('#main > #speed-btn');
           const font = 16 * d;
           const band = Math.max(Math.round(font * 1.45) + 10 * Math.round(d), speed ? (speed.offsetHeight + 6) * d : 0);
           return { bar: (b.y + b.h) * d, meter: band + Math.max(2, Math.round(font * 0.15)) + 1 };
