@@ -38,7 +38,8 @@
 //   [0, 1, 2, 0, 1, 2, 3, 4, 5]: per monster tier T, its Lv4 (soldier type (T − 1) % 3 at level 1, config (T − 1)·5)
 //   and Lv8 (level 3, config (T − 1)·5 + 4) with their pictures and the monster's line; the three Armored Giants
 //   (feature world, featureTier T, a Knight L3, the giant at half its HP) with S.undeadLord and its "hp / max", their
-//   heights printed in fighter heights (at most 2.6, under the stats bar); each chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
+//   heights printed in fighter heights (at most 2.6, under the stats bar, 2.0 unless pressed up under the boss meter,
+//   never under 1.8); each chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
 //   shots/art-<name>-<size>.png (tier<T>-lv4, tier<T>-lv8, giant<T>, chest-heal, chest-gold, chest-feature).
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
@@ -1301,11 +1302,19 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
         const s = knight && Math.round(pictureH(knight) / (1.2 * FIGHTER));
         const f = knight && giant ? pictureH(giant) / (FIGHTER * s) : NaN;
         giantHeights.push({ size: sz, name: shot.giant, h: giant && pictureH(giant), f });
-        // At most 2.6 fighter heights; 2.0 where the window's height allows, else as tall as fits under the stats bar
-        // (src/scene.js giantBoxOf: the stats bar wins over the 2.0 floor).
-        const bar = await page.evaluate(() => { const b = window.__legion.layout.bar; return (b.y + b.h) * devicePixelRatio; });
-        check(`${label}: the giant stands at most 2.6 fighter heights tall (${f.toFixed(3)}), under the stats bar`,
-          f > 0 && f <= 2.6 + 1e-9 && giant.top >= bar - 0.5, `${f}; top ${giant?.top} vs the bar's bottom ${bar}`);
+        // src/scene.js giantBoxOf: min(the room under the stats bar and boss meter, 2.6, max(2.0, its width's)). So at most
+        // 2.6 and under the stats bar; at least 2.0 unless it is pressed up under the boss meter: then the room left over
+        // its head is no more than the meter's band can take (its font at the 16 px cap, or the speed button's height,
+        // and the gap), and never under 1.8 (the least measured is 1.866).
+        const { bar, meter } = await page.evaluate(() => {
+          const b = window.__legion.layout.bar, d = devicePixelRatio, speed = document.getElementById('speed-btn');
+          const font = 16 * d;
+          const band = Math.max(Math.round(font * 1.45) + 10 * Math.round(d), speed ? (speed.offsetHeight + 6) * d : 0);
+          return { bar: (b.y + b.h) * d, meter: band + Math.max(2, Math.round(font * 0.15)) + 1 };
+        });
+        const room = giant ? giant.top - bar : NaN;
+        check(`${label}: the giant stands ${f.toFixed(3)} fighter heights tall: at most 2.6, under the stats bar, 2.0 or pressed up under the boss meter, never under 1.8`,
+          f <= 2.6 + 1e-9 && room >= -0.5 && f >= 1.8 && (f >= 2 - 1e-9 || room <= meter), `${f}; ${room} px over its head (the meter's band at most ${meter})`);
       }
       await page.screenshot({ path: `shots/art-${shot.name}-${sz}.png` });
     }
