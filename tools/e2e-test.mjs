@@ -208,7 +208,7 @@ try {
   // 1. A forced winning spin: the server pays at spin; the page and the hub hear of it only when the round has played.
   {
     draw = forced(WIN);
-    await frame.click('#spin-btn');
+    await frame.click('#spin-btn:not(.settling)');
     await waitPlaying(frame);
     const during = [];
     for (let i = 0; i < 4 && (await playingNow(frame)); i++) {
@@ -237,7 +237,7 @@ try {
   {
     draw = forced(WIN);
     const movesBefore = platform.moves.length;
-    await frame.click('#spin-btn');
+    await frame.click('#spin-btn:not(.settling)');
     await waitPlaying(frame);
     await sleep(600);
     const id = (await spinsRows()).at(-1).id;
@@ -270,7 +270,7 @@ try {
     const movesBefore = platform.moves.length;
     const n = (await msgs()).length;
     const before = platform.balance(player);
-    await frame.click('#spin-btn');
+    await frame.click('#spin-btn:not(.settling)');
     await frame.waitForFunction((t) => document.querySelector('#line .line-text')?.textContent === t, S.refunded);
     await page.waitForFunction((n) => window.__msgs.length > n, n, { timeout: 5000 }).catch(() => {});
     await sleep(500);
@@ -290,7 +290,7 @@ try {
     draw = forced(WIN);
     const n = (await msgs()).length;
     seenDelayMs = 4000;
-    await frame.click('#spin-btn');
+    await frame.click('#spin-btn:not(.settling)');
     await waitPlaying(frame);
     await waitEnded(frame);
     const spinsBefore = (await spinsRows()).length;
@@ -313,7 +313,7 @@ try {
     check('6. once seen settles: exactly one hub:balance, the result line back, Spin enabled',
       (await msgs()).length === n + 1 && (await msgs()).at(-1) === 'hub:balance' && (await lineText(frame)) === (PAY >= BET ? S.won : S.wonBack)(coins(PAY)) && await frame.isEnabled('#spin-btn'),
       `${JSON.stringify(await msgs())} ${await lineText(frame)}`);
-    await frame.click('#spin-btn');
+    await frame.click('#spin-btn:not(.settling)');
     await waitPlaying(frame);
     const during = [];
     for (let i = 0; i < 4 && (await playingNow(frame)); i++) {
@@ -362,7 +362,7 @@ try {
     frame = await openGame(`&force=opening:${PPM - 1}&beat=1&speed=4&mode=server`);
     const hookless = await frame.evaluate(() => window.__legion === undefined);
     const speed = await text(frame, '#speed-btn');
-    await frame.click('#spin-btn');
+    await frame.click('#spin-btn:not(.settling)');
     await waitPlaying(frame);
     await waitEnded(frame);
     await page.waitForFunction((n) => window.__msgs.length > n, n, { timeout: 5000 }).catch(() => {});

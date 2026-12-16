@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain JS module without types
-import { ROLL_MS, rollsWin, rollWin, spinFace } from '../src/ui.js'
+import { pressCounts, ROLE_GUARD_MS, ROLL_MS, rollsWin, rollWin, SPIN_PALETTES, spinFace, spinPixel } from '../src/ui.js'
 // @ts-expect-error plain JS module without types
 import { coins } from '../src/format.js'
 // @ts-expect-error plain JS module without types
@@ -27,6 +27,53 @@ describe('the Spin button', () => {
     // between two Strikes: Strike, disabled and bare (never STOP)
     const between = spinFace({ playing: true, canSpin: false, bet: 100, battle: { phase: 'none', mode: 'manual', leftMs: 0 } })
     expect(between).toEqual({ state: 'strike', name: S.strike, price: '', disabled: true, press: 'spin' })
+  })
+})
+
+describe('the Spin button guard', () => {
+  it('ignores presses for 400 ms after the button changes role, so a tap never changes meaning under the finger', () => {
+    expect(ROLE_GUARD_MS).toBe(400)
+    expect(pressCounts(null, 5)).toBe(true) // no change yet (the page just loaded)
+    expect(pressCounts(1000, 1000)).toBe(false)
+    expect(pressCounts(1000, 1399)).toBe(false) // a double tap on SPIN lands on STOP: ignored
+    expect(pressCounts(1000, 1400)).toBe(true)
+    expect(pressCounts(1000, 9000)).toBe(true)
+  })
+})
+
+describe('the Spin button look (the demo\'s btnCanvas)', () => {
+  const [gold, grey] = [SPIN_PALETTES.gold, SPIN_PALETTES.grey]
+  it('uses the demo\'s gold and grey palettes', () => {
+    expect(gold).toEqual(['#ffd04a', '#ff9a2a', '#d8601a', '#fff3b0'])
+    expect(grey).toEqual(['#a89fb8', '#6a5a80', '#3a2e52', '#d8d0e8'])
+  })
+  it('a round pixel button: a dark outline, two-step shading, the light on its upper rim, a stepped glow outside', () => {
+    const W = 80, H = 28, cx = 40
+    const at = (x: number, y: number, c = gold, down = false) => spinPixel(x, y, W, H, c, down)
+    // down the middle column: glow, outline, rim light, top band, middle band, bottom band, outline, glow
+    const column = Array.from({ length: H }, (_, y) => at(cx, y))
+    expect(column[0]).toEqual({ glow: 0.35 })
+    expect(column[1]).toEqual({ glow: 0.7 })
+    expect(column.slice(2, 4).every((p) => p?.color === '#07040a')).toBe(true)
+    expect(column[4]).toEqual({ color: gold[3] }) // the rim's light
+    expect(column[9]).toEqual({ color: gold[0] })
+    expect(column[16]).toEqual({ color: gold[1] })
+    expect(column[22]).toEqual({ color: gold[2] })
+    expect(column.slice(24, 26).every((p) => p?.color === '#07040a')).toBe(true)
+    expect(column[27]).toEqual({ glow: 0.35 })
+    // the round ends: the corners are empty, pixel-stepped (no partial alpha on the face)
+    expect(at(0, 0)).toBe(null)
+    expect(at(W - 1, H - 1)).toBe(null)
+    expect(at(2, 14)?.color).toBe('#07040a') // the left end's outline at mid-height
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const p = at(x, y)
+      if (p && 'color' in p) expect([...gold, '#07040a']).toContain(p.color)
+    }
+    // pressed: two steps of the darker colours, no rim light; STOP in grey
+    expect(at(cx, 9, gold, true)).toEqual({ color: gold[1] })
+    expect(at(cx, 4, gold, true)).toEqual({ color: gold[1] })
+    expect(at(cx, 18, gold, true)).toEqual({ color: gold[2] })
+    expect(at(cx, 9, grey)).toEqual({ color: grey[0] })
   })
 })
 

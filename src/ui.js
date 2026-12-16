@@ -54,18 +54,37 @@ export function createUI(on) {
   const wire = (sel, fn) => $(sel).addEventListener('click', (e) => { on.tap?.(); fn(e); });
   wire('#bet-down', () => on.betDown());
   wire('#bet-up', () => on.betUp());
-  // Spin, STOP while a round plays (render's spinFace), or Strike. Spin and STOP sink as they are pressed (80 ms).
+  // Spin, STOP while a round plays (render's spinFace), or Strike. A press within ROLE_GUARD_MS of a change of role
+  // does nothing. Spin and STOP sink as they are pressed (80 ms), drawn in their pressed colours.
   const spin = $('#spin-btn');
+  const canvas = (cls) => {
+    const el = document.createElement('canvas');
+    el.className = cls;
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+  };
+  spin.prepend(canvas('spin-glow'), canvas('spin-face'));
   wire('#spin-btn', () => {
+    if (!pressCounts(role.at, performance.now())) return;
     if (!spin.classList.contains('strike')) {
       spin.classList.remove('pressed');
       void spin.offsetWidth; // a press during the last one's sink starts it again
       spin.classList.add('pressed');
+      drawSpin();
     }
     if (spin.dataset.press === 'skip') on.skip();
     else on.spin();
   });
-  spin.addEventListener('animationend', (e) => { if (e.animationName === 'sink') spin.classList.remove('pressed'); });
+  spin.addEventListener('animationend', (e) => {
+    if (e.animationName !== 'sink') return;
+    spin.classList.remove('pressed');
+    drawSpin();
+  });
+  new ResizeObserver(() => {
+    look.w = spin.clientWidth;
+    look.h = spin.clientHeight;
+    drawSpin();
+  }).observe(spin);
   wire('#auto-btn', () => on.auto());
   wire('#speed-btn', () => on.speed());
   wire('#topup-btn', () => on.topUp());
@@ -117,6 +136,80 @@ export function spinFace(v) {
   }
   if (v.playing) return { state: 'stop', name: S.stopMark, price: S.stop, disabled: false, press: 'skip' };
   return { state: 'spin', name: S.spin, price: S.spinCost(coins(v.bet)), disabled: !v.canSpin, press: 'spin' };
+}
+
+/** After the Spin button changes role (Spin, STOP, Strike) it ignores presses this long (ms): a tap never changes meaning under the finger. */
+export const ROLE_GUARD_MS = 400;
+/** Whether a press at `now` counts, the button's role having last changed at `changedAt` (null: not since the page loaded). */
+export const pressCounts = (changedAt, now) => changedAt == null || now - changedAt >= ROLE_GUARD_MS;
+/** The Spin button's role (spinFace's state), when it last changed (performance.now()), and the timer that ends its `settling` class. */
+const role = { state: null, at: null, timer: 0 };
+
+/** The demo's palettes (spinBtn): [top band, middle band, bottom band, the light on the upper rim]. Gold idle, grey as STOP. */
+export const SPIN_PALETTES = { gold: ['#ffd04a', '#ff9a2a', '#d8601a', '#fff3b0'], grey: ['#a89fb8', '#6a5a80', '#3a2e52', '#d8d0e8'] };
+const OUTLINE = '#07040a';
+const SPIN_PX = 2; // CSS px per art pixel
+/**
+ * Art pixel (x, y) of the Spin button, after the demo's btnCanvas, stretched to a `w`×`h` art px box: a round button
+ * (a circle of radius h/2 − 3 drawn out to the box's width) with a 2 px dark outline; inside it the palette `c` in
+ * bands (top 45 % c[0], to 80 % c[1], then c[2]; pressed (`down`): c[1] over c[2] at half), the light c[3] on its
+ * upper rim when not pressed; outside it a 2 px glow (alpha 0.7, then 0.35). Returns { color }, { glow } (its alpha)
+ * or null (empty).
+ */
+export function spinPixel(x, y, w, h, c, down) {
+  const r = Math.min(w, h) / 2 - 3;
+  const cy = h / 2;
+  const x0 = 3 + r, x1 = Math.max(x0, w - 3 - r); // the round ends' centres
+  const px = x + 0.5;
+  const d = Math.hypot(px < x0 ? px - x0 : px > x1 ? px - x1 : 0, y + 0.5 - cy);
+  if (d <= r + 1 && d > r - 1) return { color: OUTLINE };
+  if (d <= r - 1) {
+    const t = (y - (cy - r)) / (2 * r);
+    if (down) return { color: t < 0.5 ? c[1] : c[2] };
+    if (d > r - 3 && y < cy) return { color: c[3] };
+    return { color: t < 0.45 ? c[0] : t < 0.8 ? c[1] : c[2] };
+  }
+  if (d <= r + 3) return { glow: d < r + 2 ? 0.7 : 0.35 };
+  return null;
+}
+/** The Spin button's box (CSS px, from its ResizeObserver) and what its canvases last showed. */
+const look = { w: 0, h: 0, key: '' };
+/**
+ * Draws the Spin button's face and glow (two canvases, image-rendering pixelated) in its palette: grey while it is
+ * STOP, else gold; pressed while it sinks. The canvases reach SPIN_PX·2 px past the button on each side, for the glow.
+ */
+function drawSpin() {
+  const spin = $('#spin-btn');
+  if (!look.w || spin.classList.contains('strike')) return;
+  const w = Math.floor(look.w / SPIN_PX) + 4, h = Math.floor(look.h / SPIN_PX) + 4;
+  const palette = spin.classList.contains('stop') ? 'grey' : 'gold';
+  const down = spin.classList.contains('pressed');
+  const key = `${w}x${h} ${palette} ${down}`;
+  if (key === look.key) return;
+  look.key = key;
+  const c = SPIN_PALETTES[palette];
+  const [glow, face] = [spin.querySelector('.spin-glow'), spin.querySelector('.spin-face')];
+  for (const cv of [glow, face]) {
+    cv.width = w;
+    cv.height = h;
+    Object.assign(cv.style, { width: `${w * SPIN_PX}px`, height: `${h * SPIN_PX}px`,
+      left: `${Math.round((look.w - w * SPIN_PX) / 2)}px`, top: `${Math.round((look.h - h * SPIN_PX) / 2)}px` });
+  }
+  const f = face.getContext('2d'), g = glow.getContext('2d');
+  g.fillStyle = SPIN_PALETTES.gold[0];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = spinPixel(x, y, w, h, c, down);
+      if (!p) continue;
+      if (p.color) {
+        f.fillStyle = p.color;
+        f.fillRect(x, y, 1, 1);
+      } else {
+        g.globalAlpha = p.glow;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+  }
 }
 
 /** How long the WIN box rolls from 0 up to a round's win (ms). */
@@ -210,6 +303,14 @@ export function render(v) {
   $('#bet-up').disabled = !v.betUp;
   const spin = $('#spin-btn');
   const face = spinFace(v);
+  // A change of role starts the guard: presses are ignored for ROLE_GUARD_MS, the button marked settling until then.
+  if (role.state !== null && face.state !== role.state) {
+    role.at = performance.now();
+    spin.classList.add('settling');
+    clearTimeout(role.timer);
+    role.timer = setTimeout(() => spin.classList.remove('settling'), ROLE_GUARD_MS + 20);
+  }
+  role.state = face.state;
   spin.disabled = face.disabled;
   spin.dataset.press = face.press;
   spin.classList.toggle('strike', face.state === 'strike');
@@ -218,6 +319,7 @@ export function render(v) {
   spin.querySelector('.act-price').textContent = face.price;
   if (face.state === 'stop') label(spin, S.stop);
   else { spin.removeAttribute('title'); spin.removeAttribute('aria-label'); }
+  drawSpin();
   const dialog = $('#battle-dialog');
   dialog.hidden = v.battle?.phase !== 'choosing';
   if (!dialog.hidden) {

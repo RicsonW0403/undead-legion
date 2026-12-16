@@ -3519,15 +3519,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * Where things are, in CSS px, so the page can place its line, dialog and Skip and find the lever; null before
+   * Where things are, in CSS px, so the page can place its line and dialog and find the lever; null before
    * resize(). `reels`: the whole cabinet (crest and lever too); `art`: the cabinet's art origin and px size (art px
    * (x, y) is at art.x + x·art.r, art.y + y·art.r); `symbols`: the three column windows; `lane`: the battle window's
    * inside (`top` is the window's top, over its stats bar; `ground` the platforms' bottom, `bottom` the inside's);
    * `bar`: the stats bar; `banner`: the end banner's band; `window`: the framed window (placeLine and the browser check
    * read it); `lever`: where a tap pulls
    * the lever (at least 44×44);
-   * `lord`: where the Armored Giant stands, any tier's (its art, head to feet); `side`: in portrait, the free wall right of the
-   * cabinet's body under the lever (to the scene's edge), or null (only the unit tests read it now); `speed`: the speed
+   * `lord`: where the Armored Giant stands, any tier's (its art, head to feet); `speed`: the speed
    * button in the window's corner (as style.css places it), or null when it is in the top bar.
    */
   function layout() {
@@ -3542,13 +3541,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const lw = right - lx + clamp(tap - (right - lx), 0, Math.max(0, free - Math.round(2 * L.dpr)));
     const ly = L.cabY + (PIVOT_Y - ARM - 5) * r;
     const bottom = L.cabY + CAB_H * r;
-    // Every tier's giant at its largest: Skip keeps clear of it whatever the tier.
+    // Every tier's giant at its largest, whatever the tier.
     const giants = [1, 2, 3].map(t => giantBoxOf(L, t));
     const lord = { left: Math.min(...giants.map(g => g.left)), right: Math.max(...giants.map(g => g.right)),
       top: Math.min(...giants.map(g => g.top)), feet: Math.max(...giants.map(g => g.feet)) };
     const band = bannerBand(L, 1.8); // the end banner's
-    const sideX = L.cabX + BODY_W * r;
-    const sideY = L.cabY + (PIVOT_Y + 9) * r; // under the lever's plate
     return {
       landscape: L.landscape, width: c(L.W), height: c(L.H),
       reels: { x: c(L.cabX), y: c(L.cabTop), w: c(CAB_W * r), h: c(bottom - L.cabTop) },
@@ -3560,7 +3557,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       lever: { x: c(lx), y: c(ly), w: c(lw), h: c(L.cabY + (PIVOT_Y + 8) * r - ly) },
       lord: { x: c(lord.left), y: c(lord.top), w: c(lord.right - lord.left), h: c(lord.feet - lord.top) },
       banner: { x: c(L.laneX), y: c(band.cy - band.h / 2), w: c(L.laneW), h: c(band.h) },
-      side: L.landscape ? null : { x: c(sideX), y: c(sideY), w: c(L.W - sideX), h: c(bottom - sideY) },
       speed: L.speedWidth && speedInWindow ? { x: c(L.laneX + L.laneW) - 4 - speedInWindow[0], y: c(L.laneTop + L.hudH) + 3, w: speedInWindow[0], h: speedInWindow[1] } : null,
     };
   }

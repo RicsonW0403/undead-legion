@@ -815,25 +815,6 @@ describe('the cabinet and the battle window', () => {
     expect(computeLayout(844, 293, 1, 40).crestS).toBe(4)
   })
 
-  it('320x568: where Skip would stand in the corner the Lord stands; the wall right of the cabinet holds a 44 px Skip, off the lever and the symbols', () => {
-    const sc = createScene(fakeCanvas(320, 397), { reducedMotion: false, lineRoom: 40 })
-    sc.render(initialState())
-    const lay = sc.layout()
-    const corner = { x: 320 - 10 - 76, y: 397 - 10 - 40, w: 76, h: 40 } // style.css .skip-btn
-    expect(overlap(corner, lay.lord)).toBe(true)
-    expect(lay.side.w).toBeGreaterThanOrEqual(44 + 6)
-    expect(lay.side.h).toBeGreaterThanOrEqual(44 + 4)
-    for (const k of ['lever', 'symbols', 'window', 'lord'] as const) expect(overlap(lay.side, lay[k]), k).toBe(false)
-    expect(lay.side.x + lay.side.w).toBeLessThanOrEqual(320)
-    // at 390x844 and 844x390 the corner is clear of the Lord
-    for (const [w, h] of [[390, 673], [844, 293]]) {
-      const sc2 = createScene(fakeCanvas(w, h), { reducedMotion: false, lineRoom: 40 })
-      sc2.render(initialState())
-      const l2 = sc2.layout()
-      expect(overlap({ x: w - 10 - 76, y: h - 10 - 40, w: 76, h: 40 }, l2.lord), `${w}x${h}`).toBe(false)
-    }
-  })
-
   it('390x844: the Total banner sits in the sky, clear of the fighters\' labels over their heads', () => {
     const calls: Call[] = []
     const sc = createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
