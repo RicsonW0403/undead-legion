@@ -16,6 +16,8 @@ export function beatCues(ev, before, { i, speed }) {
   const s = (ms) => ms / 1000 / speed;
   // A new sound: its layer is its place in the beat, which sets its pitch.
   const add = (sfx, ms, extra) => cues.push({ sfx, args: [{ at: s(ms), pitch: 0.9 + 0.2 * rand(i, cues.length), ...extra }] });
+  // A musical note keeps its exact pitch, so a scale (the stops, the count) always rises.
+  const note = (sfx, ms, extra) => cues.push({ sfx, args: [{ at: s(ms), pitch: 1, ...extra }] });
   const old = (sfx, ...args) => cues.push({ sfx, args });
   const legion = !!before?.legion && before.world === 'feature';
   const big = (sol) => (sol?.hpMult ?? 0) >= BIG_BOOST || (sol?.atkMult ?? 0) >= BIG_BOOST;
@@ -35,12 +37,12 @@ export function beatCues(ev, before, { i, speed }) {
       const verdict = read.win != null && read.win !== 3 && read.nudge ? T.nudge[1] + T.verdict : stops[2] + T.verdict;
       add('leverPull', 0);
       add('reelDrone', T.spin, { sec: s(verdict - T.spin) });
-      stops.forEach((ms, col) => add('reelStop', ms, { col }));
-      if (read.nearMiss) { add('nearMissRiser', stops[1]); add('nearMissFail', stops[2]); } // L-06 is its verdict sound
+      stops.forEach((ms, col) => note('reelStop', ms, { col }));
+      if (read.nearMiss) { add('nearMissRiser', stops[1]); note('nearMissFail', stops[2]); } // L-06 is its verdict sound
       else if (read.win == null) add('emptySpin', verdict);
       else if (read.win === 3) {
-        read.order.forEach((_, k) => add('countTick', verdict + k * T.frame, { k }));
-        add('crystalFeature', verdict + (read.order.length - 1) * T.frame + 700);
+        read.order.forEach((_, k) => note('countTick', verdict + k * T.frame, { k }));
+        note('crystalFeature', verdict + (read.order.length - 1) * T.frame + 700);
       }
       break;
     }
@@ -52,11 +54,11 @@ export function beatCues(ev, before, { i, speed }) {
         const head = (ev.from.length - 1) * T.frame + 700;
         const fly = head + T.toCentre + (level === 3 ? T.l3Hold : 0);
         const land = fly + (level === 3 ? 1000 : T.flight);
-        ev.from.forEach((_, k) => add('countTick', k * T.frame, { k }));
+        ev.from.forEach((_, k) => note('countTick', k * T.frame, { k }));
         add('orbWhoosh', head);
         add('orbFly', fly);
-        add('summonLand', land, { level });
-        if (level === 3) add('levelThree', land);
+        note('summonLand', land, { level });
+        if (level === 3) note('levelThree', land);
       } else if (!legion) old(big(ev.soldier) ? 'boostBig' : 'summon');
       else {
         if (before.coffins > 0) old('coffin');
