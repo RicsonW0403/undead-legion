@@ -582,6 +582,9 @@ const DRUM = { normal: '#e2d3b8', hell: '#dac2ac',
 // frame on column 3 pulses every 400 ms (demo pulseCol) and its crystals ±7 % every 500 ms; the vignette comes and goes,
 // and the crystals grey, over FADE_MS. Spinning symbols are stretched 1.6× tall at 50 % alpha.
 const SPIN_CELLS = 2.6 / 244; // cells a ms
+// A stop's (and the nudge's) overshoot, art px: the demo's proportion, 28 px of its 244 px cell (≈2 art px at any DPR;
+// the scene uses this in place of TL.spin.overshoot's 8 spec px).
+const OVERSHOOT = Math.round((CELL * 28) / 244);
 const COL_FRAME_MS = 400;
 const PULSE_MS = 500;
 const PULSE = 0.07;
@@ -742,6 +745,15 @@ export function beatFx(beat, t, reduced) {
 
 /** ms into a reels beat at progress t, to the µs (so 150 / beatMs · beatMs is 150, not 149.99…). */
 const spinMs = (beat, t, reduced) => Math.round(beatClock(beat, clamp01(num(t)), reduced).ms * 1000) / 1000;
+/**
+ * A reels beat's board as the spin plays it: readBoard's, except in a Feature Spin reels beat (an old V6.1 round's),
+ * which has no near miss (R4) and no crystal count (R7): it only spins and stops (a crystal board there is an empty spin).
+ */
+function spinRead(cells, world) {
+  const read = readBoard(cells);
+  if (world !== 'feature') return read;
+  return read.win === 3 ? { ...read, win: null, tier: 0, order: [], nearMiss: false } : { ...read, nearMiss: false };
+}
 /** Where a reels beat's columns stop (ms): the third 1.2 s late in a near miss. */
 const stopsOf = read => [TL.spin.stops[0], TL.spin.stops[1], read.nearMiss ? TL.spin.nearMiss.stop3 : TL.spin.stops[2]];
 /** The verdict (ms): the last stop + 120 (a crystal win's frames start here). */
@@ -764,7 +776,7 @@ export function spinFx(beat, t, reduced) {
   if (!isObj(beat) || beat.e !== 'reels') return fx;
   const T = TL.spin;
   const ms = spinMs(beat, t, reduced);
-  const read = readBoard(beat.cells);
+  const read = spinRead(beat.cells, beat.world);
   const hits = [[SHAKE.S1, T.lever[1], 1], ...stopsOf(read).map(at => [SHAKE.S1, at, 0.5])];
   if (read.win === 3) {
     const banner = featureBannerAt(read);
@@ -1319,7 +1331,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /**
    * The reels in the cabinet's three column windows, showing `cells`. Still (no `spin`), a winning board's cells are lit
    * (readBoard's order, so a stored board with no line lights every copy): gold, purple for crystals; and so is the
-   * marker under their columns. `spin` { ms, fx } is a reels beat `ms` in (TL.spin) with its spinFx: a strip of symbols
+   * marker under their columns. `spin` { ms, fx, world } is a reels beat `ms` in (TL.spin) with its spinFx: a strip of symbols
    * at rest until the columns start; each column spins (its symbols stretched and faint) and stops on `cells`, landing
    * low by the overshoot and settling; a nudge's column 3 stops one cell off and slides into place; a near miss's two
    * crystals pulse and glow while column 3 runs slow in its purple frame, then go grey; an empty spin's board dims; a
@@ -1333,7 +1345,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const P = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(ox + x * r, oy + y * r, w * r, h * r); };
     const valid = list => (Array.isArray(list) && list.length === 9 ? list.map(c => (pick(ASSETS.symbols, c) ? c : null)) : null);
     const shown = valid(cells);
-    const read = readBoard(cells);
+    const read = spin ? spinRead(cells, spin.world) : readBoard(cells);
     const T = TL.spin;
     const ms = spin ? num(spin.ms) : 0;
     const fx = spin?.fx ?? spinFx(null, 0, true);
@@ -1344,7 +1356,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       : read.win === 3 && ms >= VERDICT ? new Map(read.order.map((i, k) => [i, VERDICT + k * T.frame])) : new Map();
     const losers = spin && read.win === 3 && ms >= VERDICT ? LOSER : 0;
     const stops = stopsOf(read);
-    const over = (T.overshoot * L.s) / r; // the overshoot, art px
+    const over = OVERSHOOT;
     /** The bump of a cell framed `since` ms ago: 1 → 1.14 → 1 twice, TL.spin.bump each. */
     const bump = since => {
       if (!(since >= 0 && since < 2 * T.bump)) return 1;
@@ -3004,7 +3016,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // the chrome is drawn again at the shake's offset (a new one every 16 ms) inside the cabinet's rectangle, the reels
     // and lever with it.
     const cells = e === 'reels' ? b.cells : hell && !back ? st.featureReels ?? st.reels : st.reels;
-    const spin = e === 'reels' ? { ms: spinMs(b, raw, reduced()), fx: sfx } : null;
+    const spin = e === 'reels' ? { ms: spinMs(b, raw, reduced()), fx: sfx, world: b.world } : null;
     ctx.save();
     if (sfx.shake > 0) {
       const r = L.rs;
@@ -3090,7 +3102,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     switch (e) {
       case 'reels': {
         // R4: a near miss's "no feature" as column 3 stops; R7: the crystals' tier as their banner comes
-        const read = readBoard(b.cells);
+        const read = spinRead(b.cells, b.world);
         const ms = spinMs(b, t, reduced());
         if (read.nearMiss) popBanner(ms - TL.spin.nearMiss.stop3, S.noFeature, { color: '#efe6d2', edge: 'rgba(150, 130, 180, .5)' });
         if (read.win === 3) popBanner(ms - featureBannerAt(read), S.featureTier(read.tier), PURPLE);

@@ -376,6 +376,17 @@ describe('spinFx', () => {
     expect(Math.max(...pulses)).toBeGreaterThan(1.05)
     expect(at(CRYSTALS, 1400)).toMatchObject({ dim: 0, vignette: 0, colFrame: 0, gray: 0 })
   })
+
+  it('spinFx: a Feature Spin reels beat (an old V6.1 round) spins and stops, with no near miss and no crystal count', () => {
+    const feat = (cells: number[], ms: number) => { const b = { e: 'reels', world: 'feature', cells }; return spinFx(b, ms / beatMs(b), false) }
+    for (const ms of [960, 1500, 2000, 2340, 2600, 3000]) {
+      expect(feat(NEAR, ms), `${ms}`).toMatchObject({ vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
+    }
+    expect(feat(NEAR, 1150).shake).toBeGreaterThan(0.75) // its column 3 stops on time
+    expect(feat(NEAR, 2350).shake).toBe(0)
+    const banner = 1270 + 2 * 120 + 700
+    for (const ms of [banner + 1, banner + 60, banner + 200]) expect(feat(CRYSTALS, ms)).toMatchObject({ shake: 0, pulse: 1 })
+  })
 })
 
 describe('game feel beats', () => {
