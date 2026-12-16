@@ -31,8 +31,15 @@
 //   stage, feature, woundedHeal) held on one beat with ?beat=, then drawn at a ms into it with
 //   __legion.show(n, ms / beatMs(annotate(events)[n])) and checked on that frame's canvas texts: a hit's −n, the crit's
 //   "Critical! One hit!", the counter's −n, the kill's reward, the stage banner, each chest's flight (heal, gold,
-//   Feature) and landing, the white trail (the monster's new HP) and a heal's pale-green gain on a wounded soldier (the
-//   healed HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
+//   Feature) and landing, the white trail (the monster's new HP, as "hp / max") and a heal's pale-green gain on a wounded
+//   soldier (the healed HP over its summon HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
+// - the owner's art (Art A), at a phone's pixel ratio (deviceScaleFactor 3) at 390×844, 844×390 and 320×568: each
+//   state drawn with __legion.draw(state, beat, t) on the ?mode=local page (window.__texts cleared first), the reels
+//   [0, 1, 2, 0, 1, 2, 3, 4, 5]: per monster tier T, its Lv4 (soldier type (T − 1) % 3 at level 1, config (T − 1)·5)
+//   and Lv8 (level 3, config (T − 1)·5 + 4) with their pictures and the monster's line; the three Armored Giants
+//   (feature world, featureTier T, a Knight L3, the giant at half its HP) with S.undeadLord and its "hp / max", their
+//   heights printed in fighter heights (2.0–2.6); each chest's beat after its kill (dropped) at t = 0.15. Shots:
+//   shots/art-<name>-<size>.png (tier<T>-lv4, tier<T>-lv8, giant<T>, chest-heal, chest-gold, chest-feature).
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -43,6 +50,7 @@ import { S } from '../src/strings.js';
 import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
 import { PPM, RULES } from '../server/legion-rules.ts';
+import { ASSETS } from '../src/assets.js';
 
 const base = process.argv[2] ?? 'http://localhost:5178';
 mkdirSync('shots', { recursive: true });
@@ -61,8 +69,8 @@ const WIN = 'opening:0';
 const FEATURE = featureForce(RULES, 1);
 const BLANK = `opening:${PPM - 1}`;
 
-async function open(params = '', size = PORTRAIT, { autoBattle = true } = {}) {
-  const ctx = await browser.newContext({ viewport: size });
+async function open(params = '', size = PORTRAIT, { autoBattle = true, scale = 1 } = {}) {
+  const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: scale });
   // The harness's auto-picker (not the product's): each frame, if the Auto / Manual Battle dialog shows, record where
   // the round is held and click Auto Battle.
   if (autoBattle) {
@@ -126,14 +134,17 @@ const leverAt = (page) => page.evaluate(() => {
   return { rest: { x: m.left + art.x + 71 * art.r, y: m.top + art.y + 17 * art.r }, down: { x: m.left + art.x + 71 * art.r, y: m.top + art.y + 61 * art.r } };
 });
 const clickLever = async (page) => { const { rest } = await leverAt(page); await page.mouse.click(rest.x, rest.y); };
-/** The canvas pixel at a page point: 'green' (the lever's knob, ready), 'stone' (its knob, off), else its rgb. */
+/**
+ * The canvas pixel at a page point: 'ruby' (the lever's knob, ready: src/sprites.js leverKnob, lit or not), 'stone'
+ * (its knob, off: leverKnobOff's blue-grey), else its rgb. The cabinet's warm iron round the knob is neither.
+ */
 const pixelAt = (page, at) => page.evaluate(({ x, y }) => {
   const c = document.getElementById('scene');
   const r = c.getBoundingClientRect();
   const k = c.width / r.width;
   const [R, G, B] = c.getContext('2d').getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data;
-  if (G > R + 40 && G > B + 40) return 'green';
-  return Math.abs(R - G) < 40 && Math.abs(G - B) < 40 && R > 60 ? 'stone' : `rgb(${R},${G},${B})`;
+  if (R > 150 && R > G + 50 && R > B + 50) return 'ruby';
+  return R > 60 && B >= R && B >= G && Math.abs(R - G) < 20 && B - R < 40 ? 'stone' : `rgb(${R},${G},${B})`;
 }, at);
 /** Whether the Auto / Manual Battle dialog shows. */
 const dialogShown = (page) => page.$eval('#battle-dialog', (el) => !el.hidden && el.getClientRects().length > 0);
@@ -148,10 +159,10 @@ async function playThrough(page, n = 1, timeout = 90_000) {
 
 /**
  * Runs a group of checks on a fresh page (fresh storage); a throw is a FAIL line, not the end of the run.
- * `autoBattle` false: no auto-picker (the groups that check the dialog themselves).
+ * `autoBattle` false: no auto-picker (the groups that check the dialog themselves). `scale`: the device pixel ratio.
  */
-async function group(name, params, fn, size, { autoBattle = true } = {}) {
-  const o = await open(params, size, { autoBattle });
+async function group(name, params, fn, size, { autoBattle = true, scale = 1 } = {}) {
+  const o = await open(params, size, { autoBattle, scale });
   try { await fn(o); } catch (e) { check(name, false, e.message.split('\n')[0]); }
   const rejections = await o.page.evaluate(() => window.__rejections).catch(() => []);
   check(`${name}: no page errors or unhandled rejections`, !o.errors.length && !rejections.length, [...o.errors, ...rejections].join('; '));
@@ -554,7 +565,7 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
   const tag = `${size.width}x${size.height}`;
   await group(`the lever ${tag}`, `force=${WIN}&speed=2`, async ({ page }) => {
     const at = await leverAt(page);
-    check(`${tag}: idle, the lever can be pulled: a green knob at the top`, await page.evaluate(() => window.__legion.lever) && await pixelAt(page, at.rest) === 'green',
+    check(`${tag}: idle, the lever can be pulled: a ruby knob at the top`, await page.evaluate(() => window.__legion.lever) && await pixelAt(page, at.rest) === 'ruby',
       await pixelAt(page, at.rest));
     await page.mouse.click(at.rest.x, at.rest.y);
     await page.waitForFunction(() => window.__legion.playing);
@@ -568,7 +579,7 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     const sv = await save(page);
     check(`${tag}: a tap on the lever mid-round started nothing; the round played from its reels beat`, sv.spins.length === 1 && h.spin.events[0].e === 'reels', `${sv.spins.length} spins`);
     check(`${tag}: after the end: start − bet + payout, WIN the payout, the lever ready again`, await balanceText(page) === coins(START - BET + h.spin.payout)
-      && await winText(page) === coins(h.spin.payout) && await page.evaluate(() => window.__legion.lever) && await pixelAt(page, at.rest) === 'green',
+      && await winText(page) === coins(h.spin.payout) && await page.evaluate(() => window.__legion.lever) && await pixelAt(page, at.rest) === 'ruby',
       `${await balanceText(page)}, payout ${h.spin.payout}`);
     await page.screenshot({ path: `shots/game-cabinet-${tag}.png` });
     if (tag === '390x844') {
@@ -582,11 +593,11 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     // The reels beat swings it: drawn at t = 0.14 the knob is down by the ledge, gone from the top; under reduced motion it stays up.
     await page.evaluate(() => window.__legion.show(0, 0.14));
     const swung = [await pixelAt(page, at.down), await pixelAt(page, at.rest)];
-    check(`${tag}: the reels beat pulls the lever down (its knob by the ledge at t = 0.14)`, swung[0] === 'green' && !['green', 'stone'].includes(swung[1]), JSON.stringify(swung));
+    check(`${tag}: the reels beat pulls the lever down (its knob by the ledge at t = 0.14)`, swung[0] === 'ruby' && !['ruby', 'stone'].includes(swung[1]), JSON.stringify(swung));
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(() => window.__legion.show(0, 0.14));
     const still = [await pixelAt(page, at.down), await pixelAt(page, at.rest)];
-    check(`${tag}: reduced motion: the lever doesn't swing (its knob stays at the top)`, !['green', 'stone'].includes(still[0]) && ['green', 'stone'].includes(still[1]), JSON.stringify(still));
+    check(`${tag}: reduced motion: the lever doesn't swing (its knob stays at the top)`, !['ruby', 'stone'].includes(still[0]) && ['ruby', 'stone'].includes(still[1]), JSON.stringify(still));
     await page.emulateMedia({ reducedMotion: null });
     // A second pull, as Spin would: another paid spin.
     await page.evaluate(() => window.__legion.show(...window.__legion.frame));
@@ -867,6 +878,8 @@ const firstAt = (beats, ok) => beats.findIndex(ok);
 const struckAt = (beats) => firstAt(beats, (x) => x.e === 'hit' && x.monsterHp > 0); // the first hit that does not kill
 /** A chest's flight: its kill's beat at 300 ms when that kill dropped it (it is the kill's ahead.chests[0]), else its own beat at 200 ms. */
 const flightOf = (beats, e) => { const i = firstAt(beats, (x) => x.e === e); return beats[i].dropped ? { n: i - 1, ms: 300 } : { n: i, ms: 200 }; };
+/** A fighter's HP label's max (src/scene.js drawSoldierLabels / drawMonsterLabels): `first` (a soldier's initialHp), else maxHp, else hp, at least 1. */
+const hpMax = (f, first) => Math.max(1, first ?? f.maxHp ?? f.hp ?? 1);
 /** Each shot: the round (a tools/force-round.mjs shape), the beat and the ms into it (1×), and the texts the canvas must draw then. */
 const FX_SHOTS = [
   { name: 'hit', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 300 }), texts: (ev) => [S.damage(ev.dmg)] },
@@ -878,10 +891,11 @@ const FX_SHOTS = [
   { name: 'chest-gold', shape: 'chest', at: (b) => flightOf(b, 'gold'), texts: () => [] },
   { name: 'chest-feature', shape: 'feature', at: (b) => flightOf(b, 'featureChest'), texts: () => [] },
   { name: 'chest-land', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.chests.length > 0), ms: 470 }), texts: () => [] },
-  { name: 'bars-trail', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }), texts: (ev) => [String(ev.monsterHp)] },
+  // The HP labels read "hp / max" (S.lordHp): the monster's max is its maxHp, the soldier's its summon HP (initialHp), as the scene draws them.
+  { name: 'bars-trail', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }), texts: (ev, before) => [S.lordHp(ev.monsterHp, hpMax(before.monster))] },
   // A heal on a wounded soldier (woundedHeal), so its pale-green gain has width on the bar.
   { name: 'bars-heal', shape: 'woundedHeal', at: (b) => { const n = woundedHeal(b).i; return { n, ms: 340 + (b[n].dropped ? 0 : TL.drop.end) }; },
-    texts: (ev) => [String(ev.soldierHp)] },
+    texts: (ev, before) => [S.lordHp(ev.soldierHp, hpMax(before.soldier, before.soldier.initialHp))] },
 ];
 /** At 320×568: the type lines over both fighters' heads (the soldier's with its ATK, outside a Boss fight). */
 const FX_BARS_320 = { name: 'bars', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }),
@@ -1194,10 +1208,99 @@ await group('V6.1 replay', 'speed=4', async ({ page }) => {
     && h.line === S.replayEnd(mult(fx.total)), `${end?.total} ≠ ${fx.total}; ${h.line}`);
   const drawn = await drawnTexts(page);
   check('the V6.1 round shows no V7.2 banner (no coffins, no Boss, no failure)', !drawn.some((x) => x.startsWith('Legion Strength') || x.startsWith('Lone Soldier')
-    || x === S.undeadLord || x.startsWith(S.notReached(0, 0).split(' · ')[0]) || x.startsWith(S.lordSurvives(0, 0).split(' · ')[0])), drawn.filter((x) => /Lord|Legion|Lone/.test(x)).join(', '));
+    || x === S.undeadLord || x.startsWith(S.notReached(0, 0).split(' · ')[0]) || x.startsWith(S.lordSurvives(0, 0).split(' · ')[0])), drawn.filter((x) => /Giant|Legion|Lone/.test(x)).join(', '));
   check('the V6.1 round: no "couldn\'t be played" banner or error line, no money moved', !errorBanner(h) && await balanceText(page) === coins(START), errorBanner(h));
   await page.screenshot({ path: 'shots/game-v61-replay-390x844.png' });
 });
+
+// ---------- Art A: the owner's pictures at a phone's pixel ratio (DPR 3), each state drawn with __legion.draw ----------
+const ART_REELS = [0, 1, 2, 0, 1, 2, 3, 4, 5];
+const ART_MANIFEST = JSON.parse(readFileSync(new URL('../src/art/manifest.json', import.meta.url), 'utf8'));
+const FIGHTER = 24; // a fighter's height in art px (src/scene.js)
+/** A soldier of `type` at `level` with its rules' HP and attack, as a summon leaves it (src/playback.js withMax). */
+const artSoldier = (type, level, hp = RULES.soldiers[type].hp) =>
+  ({ type, level, hp, atk: RULES.soldiers[type].atk[level - 1], maxHp: RULES.soldiers[type].hp, initialHp: RULES.soldiers[type].hp });
+/** A normal-world monster of `config` (its tier's family, at Lv4..Lv8 by config % 5), as its monster beat leaves it. */
+const artMonster = (config) => {
+  const m = RULES.monsters.normal[config];
+  return { tier: m.tier, config, hp: m.hp, maxHp: m.hp, pay: m.pay * 100, protected: false };
+};
+const artState = (over) => ({ world: 'normal', reels: ART_REELS, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
+  streak: 0, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0, bossTrail: null, payIn: null, ...over });
+/** Each art shot: its state (and beat, t), the pictures it must draw, the texts the canvas must show. */
+const ART_SHOTS = [
+  ...[1, 2, 3, 4, 5].flatMap((T) => [['lv4', 1, 0], ['lv8', 3, 4]].map(([lv, level, k]) => {
+    const type = (T - 1) % 3, config = (T - 1) * 5 + k, monster = artMonster(config);
+    return { name: `tier${T}-${lv}`, state: artState({ soldier: artSoldier(type, level), monster }),
+      pictures: [ASSETS.soldiers[type][level - 1], ASSETS.monsters[T - 1][k]], texts: [S.monsterLine(T, config, monster.pay)] };
+  })),
+  ...[1, 2, 3].map((T) => {
+    const max = RULES.boss.hp[T - 1], hp = Math.round(max / 2);
+    return { name: `giant${T}`, giant: ASSETS.boss[T - 1],
+      state: artState({ world: 'feature', featureTier: T, soldier: artSoldier(2, 3), boss: { hp, maxHp: max, counter: RULES.boss.counter[T - 1] } }),
+      pictures: [ASSETS.soldiers[2][2], ASSETS.boss[T - 1]], texts: [S.undeadLord, S.lordHp(hp, max)] };
+  }),
+  // After a kill: the kind's chest beat, the chest its kill dropped (dropped: true), at t = 0.15 of its opening.
+  ...[['heal', { e: 'heal', amount: 100, soldierHp: 180 }], ['gold', { e: 'gold', mult: 300, extra: 5_700, total: 15_800 }],
+    ['feature', { e: 'featureChest' }]].map(([kind, ev]) => ({ name: `chest-${kind}`, beat: { ...ev, dropped: true }, t: 0.15,
+    state: artState({ soldier: artSoldier(0, 1, 80), kills: 1, streak: 1, total: 10_100 }), pictures: [ASSETS.chests[kind]], texts: [] })),
+];
+/**
+ * A picture's drawn height in device px from its drawImage call: a still is drawn w × h; an animation sheet's frame
+ * is drawn with its margin (src/sprites.js drawSprite: h + 2 · round((frame h − picture h) · h / (2 · picture h))).
+ */
+function pictureH({ name, sheet, dh, fh }) {
+  const ih = ART_MANIFEST[name]?.h;
+  if (!sheet || !ih) return dh;
+  const near = Math.round((dh * ih) / fh);
+  for (let d = 0; d <= 3; d++) for (const h of [near - d, near + d]) if (h + 2 * Math.round(((fh - ih) * h) / (2 * ih)) === dh) return h;
+  return near;
+}
+const giantHeights = []; // { size, name, h, f } for the report
+for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
+  const sz = `${size.width}x${size.height}`;
+  await group(`art ${sz}`, 'mode=local', async ({ page }) => {
+    await page.evaluate(() => document.fonts.ready);
+    check(`art ${sz}: drawn at a device pixel ratio of 3`, await page.evaluate(() => devicePixelRatio) === 3);
+    // Every picture of src/art drawn on the canvas, with its drawImage's height (and an animation sheet's frame height).
+    await page.evaluate(() => {
+      const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.drawImage = function (src, ...a) {
+        const m = /\/art\/(motion\/)?([\w-]+)\.png/.exec(src?.src ?? '');
+        if (m && window.__pictures) window.__pictures.push({ name: m[2], sheet: !!m[1], dh: a.length === 8 ? a[7] : a[3], fh: a.length === 8 ? a[3] : null });
+        return drawImage.call(this, src, ...a);
+      };
+    });
+    for (const shot of ART_SHOTS) {
+      const label = `art ${sz} ${shot.name}`;
+      const drawn = await page.evaluate(({ state, beat, t }) => {
+        window.__texts.clear();
+        window.__pictures = [];
+        window.__legion.draw(state, beat ?? null, t ?? 0);
+        const out = { texts: [...window.__texts], pictures: window.__pictures };
+        window.__pictures = null;
+        return out;
+      }, shot);
+      const names = new Set(drawn.pictures.map((p) => p.name));
+      const missing = shot.pictures.filter((n) => !names.has(n));
+      check(`${label}: draws ${shot.pictures.join(', ')}`, missing.length === 0, `missing ${missing.join(', ')}; drawn ${[...names].join(', ')}`);
+      const absent = shot.texts.filter((x) => !drawn.texts.includes(x));
+      if (shot.texts.length) check(`${label}: the canvas shows ${shot.texts.map((x) => `"${x}"`).join(', ')}`, absent.length === 0,
+        `missing ${absent.join(', ')}; drawn ${drawn.texts.join(' | ')}`);
+      if (shot.giant) {
+        // The giant's height in fighter heights: the lane's scale from the Knight L3 beside it (1.2 fighter heights, a whole scale).
+        const knight = drawn.pictures.find((p) => p.name === ASSETS.soldiers[2][2]);
+        const giant = drawn.pictures.find((p) => p.name === shot.giant);
+        const s = knight && Math.round(pictureH(knight) / (1.2 * FIGHTER));
+        const f = knight && giant ? pictureH(giant) / (FIGHTER * s) : NaN;
+        giantHeights.push({ size: sz, name: shot.giant, h: giant && pictureH(giant), f });
+        check(`${label}: the giant stands 2.0–2.6 fighter heights tall (${f.toFixed(3)})`, f >= 2 - 1e-9 && f <= 2.6 + 1e-9, `${f}`);
+      }
+      await page.screenshot({ path: `shots/art-${shot.name}-${sz}.png` });
+    }
+  }, size, { scale: 3 });
+}
+console.log(`the giants' heights (fighter heights, DPR 3): ${giantHeights.map((g) => `${g.name} ${g.size} ${g.f.toFixed(3)} (${g.h} px)`).join('; ')}`);
 
 await browser.close();
 console.log(failed ? `${failed} check(s) FAILED` : 'all checks passed');

@@ -21,7 +21,8 @@
 //   ?speed=1|2|4        the playback speed (else the saved one);
 //   ?beat=N             each round that starts pauses on beat N at t = 0.5 instead of playing (for screenshots);
 //   window.__legion     the game's state and controls for tools/legion-test.mjs and tools/perf-check.mjs (with
-//                       advanceBattle(ms): the Boss fight's clock jumps ahead, for the 10 s choice).
+//                       advanceBattle(ms): the Boss fight's clock jumps ahead, for the 10 s choice; draw(state, beat, t):
+//                       any scene state drawn as a frame, for the art shots).
 // Local mode also offers testers a trigger in the Auto menu: the next spin opens on Feature Spin tier 1, 2 or 3, or
 // its soldier's first kill drops a Feature Spin chest (game.js featureForce). It costs the bet like any spin.
 // Nothing spends coins on load: a round starts only from Spin or Auto (or replays the unseen one).
@@ -469,5 +470,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     reload: () => game.load(),
     /** Draws beat n of the round on screen at progress t, as ?beat=n does (for screenshots). */
     show(n, t = 0.5) { const beats = annotate(trace.events); show(stateAt(beats, n - 1), beats[n], t); },
+    /** Draws any scene state (with its beat at progress t) on screen, as show does (for the art shots). */
+    draw(state, beat = null, t = 0) { show(state, beat, t); },
   };
 }

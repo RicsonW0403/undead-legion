@@ -350,11 +350,11 @@ describe('V7.2 copy', () => {
   it('gives the spec copy for its example values', () => {
     expect(S.loneSoldier(163)).toBe('Lone Soldier ×1.63')
     expect(S.legionStrength(87)).toBe('Legion Strength ×0.87')
-    expect(S.notReached(12, 35)).toBe('The Lord was not reached · 12 / 35 kills')
-    expect(S.lordSurvives(3_210, 26_090)).toBe('Undead Lord survives · 3,210 / 26,090 HP')
-    expect(S.lordFalls).toBe('Undead Lord falls!')
-    expect(S.clearPrize(1_101 * PAY_UNIT, 200)).toBe("Clear Prize 1,101× · Lord's Treasure ×2")
-    expect(S.clearPrize(217 * PAY_UNIT, 150)).toBe("Clear Prize 217× · Lord's Treasure ×1.5")
+    expect(S.notReached(12, 35)).toBe('The Giant was not reached · 12 / 35 kills')
+    expect(S.lordSurvives(3_210, 26_090)).toBe('Armored Giant survives · 3,210 / 26,090 HP')
+    expect(S.lordFalls).toBe('Armored Giant falls!')
+    expect(S.clearPrize(1_101 * PAY_UNIT, 200)).toBe("Clear Prize 1,101× · Giant's Treasure ×2")
+    expect(S.clearPrize(217 * PAY_UNIT, 150)).toBe("Clear Prize 217× · Giant's Treasure ×1.5")
     expect(S.revival).toBe('👻 Revival')
     expect(S.warHorn).toBe('📯 War Horn')
     expect(S.reinforcement).toBe('Reinforcement!')
@@ -466,7 +466,7 @@ describe('V7.2 beats', () => {
   })
 
   it('the Undead Lord: its name and HP as numbers, never a percentage; lunges, CRIT ×3', () => {
-    expect(everywhere(lord, null, 0, 'Undead Lord')).toBe(true)
+    expect(everywhere(lord, null, 0, 'Armored Giant')).toBe(true)
     expect(everywhere(lord, null, 0, '24,829 / 26,090')).toBe(true)
     expect(drawn(lord, null, 0).every((x) => !x.some((s) => s.includes('%')))).toBe(true)
     expect(everywhere(cases[7][1], cases[7][2], 1, '26,090 / 26,090')).toBe(true)
@@ -483,19 +483,19 @@ describe('V7.2 beats', () => {
   it('the banners: War Horn, Revival, the Lord falling, the Clear Prize, and the failures before exitFeature', () => {
     expect(everywhere(lord, cases[12][2], 0.5, '📯 War Horn')).toBe(true)
     expect(everywhere(cases[13][1], cases[13][2], 0.5, '👻 Revival')).toBe(true)
-    expect(everywhere(cases[14][1], cases[14][2], 0.2, 'Undead Lord falls!')).toBe(true)
-    expect(everywhere(cases[14][1], cases[14][2], 0.7, "Clear Prize 1,101× · Lord's Treasure ×2")).toBe(true)
-    expect(everywhere(cases[15][1], cases[15][2], 0.3, 'Undead Lord survives · 3,210 / 26,090 HP')).toBe(true)
-    expect(everywhere(cases[16][1], cases[16][2], 0.3, 'The Lord was not reached · 12 / 35 kills')).toBe(true)
+    expect(everywhere(cases[14][1], cases[14][2], 0.2, 'Armored Giant falls!')).toBe(true)
+    expect(everywhere(cases[14][1], cases[14][2], 0.7, "Clear Prize 1,101× · Giant's Treasure ×2")).toBe(true)
+    expect(everywhere(cases[15][1], cases[15][2], 0.3, 'Armored Giant survives · 3,210 / 26,090 HP')).toBe(true)
+    expect(everywhere(cases[16][1], cases[16][2], 0.3, 'The Giant was not reached · 12 / 35 kills')).toBe(true)
     // a V6.1 exitFeature has no `cleared`: no failure banner
     const v61 = { e: 'exitFeature' }
-    expect(drawn(fighting, v61, 0.3).every((x) => !x.some((s) => s.startsWith('The Lord') || s.startsWith('Undead Lord survives')))).toBe(true)
+    expect(drawn(fighting, v61, 0.3).every((x) => !x.some((s) => s.startsWith('The Giant') || s.startsWith('Armored Giant survives')))).toBe(true)
   })
 
   it('the failure banner stays up through its whole beat, and the Legion Strength banner through most of the legion beat', () => {
     for (const t of [0.1, 0.5, 0.9]) {
-      expect(everywhere(cases[15][1], cases[15][2], t, 'Undead Lord survives · 3,210 / 26,090 HP'), `survives at ${t}`).toBe(true)
-      expect(everywhere(cases[16][1], cases[16][2], t, 'The Lord was not reached · 12 / 35 kills'), `not reached at ${t}`).toBe(true)
+      expect(everywhere(cases[15][1], cases[15][2], t, 'Armored Giant survives · 3,210 / 26,090 HP'), `survives at ${t}`).toBe(true)
+      expect(everywhere(cases[16][1], cases[16][2], t, 'The Giant was not reached · 12 / 35 kills'), `not reached at ${t}`).toBe(true)
     }
     for (const t of [0.3, 0.9]) expect(everywhere(feature, cases[0][2], t, 'Legion Strength ×0.87'), `legion at ${t}`).toBe(true)
   })
@@ -504,7 +504,7 @@ describe('V7.2 beats', () => {
     const end = apply(cases[14][1], cases[14][2])
     expect(end.boss).not.toBe(null)
     const beat = { e: 'end', total: 2_300 * PAY_UNIT, normal: 0, feature: 2_300 * PAY_UNIT, capped: true, spent: PAY_UNIT }
-    expect(nowhere(end, beat, 1, 'Undead Lord')).toBe(true)
+    expect(nowhere(end, beat, 1, 'Armored Giant')).toBe(true)
     expect(everywhere(end, beat, 1, 'MAX WIN 2,300.00×')).toBe(true)
   })
 
@@ -766,10 +766,10 @@ describe('health bars and labels', () => {
     expect(S.soldierLine(0, 1, 60)).toBe('Infantry Ⅰ · ATK 60')
     expect(S.soldierLine(0, 2)).toBe('Infantry Ⅱ')
     expect(S.soldierLine(1, 1, 12_960)).toBe('Heavy Armour Ⅰ · ATK 12960')
-    expect(S.monsterLine(2, 5, 10_100)).toBe('Rotting Corpse-1 · 1.01×')
-    expect(S.monsterLine(1, 4, 123_400)).toBe('Skeleton Soldier-5 · 12.34×')
-    expect(S.monsterLine(2, undefined, 10_100)).toBe('Rotting Corpse · 1.01×')
-    expect(S.monsterLine(2, 1.5, 10_100)).toBe('Rotting Corpse · 1.01×')
+    expect(S.monsterLine(2, 5, 10_100)).toBe('Skeleton Lv4 · 1.01×')
+    expect(S.monsterLine(1, 4, 123_400)).toBe('Slime Lv8 · 12.34×')
+    expect(S.monsterLine(2, undefined, 10_100)).toBe('Skeleton · 1.01×')
+    expect(S.monsterLine(2, 1.5, 10_100)).toBe('Skeleton · 1.01×')
   })
 
   it('L.sp is device px per spec px (the spec\'s battlefield is 800 px wide)', () => {
@@ -789,10 +789,10 @@ describe('health bars and labels', () => {
       createScene(fakeCanvas(w, h, calls), { reducedMotion: false, lineRoom: 40 }).render(st)
       const lay = computeLayout(w, h, 1, 40)
       const at = (str: string) => textAt(calls, str)
-      for (const str of ['Infantry Ⅰ · ATK 60', 'Rotting Corpse-1 · 1.01×', '180 / 180', '530 / 530']) expect(at(str), `${w}: ${str}`).toBeTruthy()
+      for (const str of ['Infantry Ⅰ · ATK 60', 'Skeleton Lv4 · 1.01×', '180 / 180', '530 / 530']) expect(at(str), `${w}: ${str}`).toBeTruthy()
       const standTop = lay.py + 2 * lay.s - 24 * lay.s // a fighter's 24 px box on its platform
       const typeH = Math.round(Math.round(lay.font * 0.8) * 1.35)
-      for (const [type, hp] of [['Infantry Ⅰ · ATK 60', '180 / 180'], ['Rotting Corpse-1 · 1.01×', '530 / 530']]) {
+      for (const [type, hp] of [['Infantry Ⅰ · ATK 60', '180 / 180'], ['Skeleton Lv4 · 1.01×', '530 / 530']]) {
         // the type line on top, then the number, then the bar, all over the head
         expect(at(type)!.y, `${w}: ${type}`).toBeLessThan(at(hp)!.y)
         expect(at(hp)!.y, `${w}: ${hp}`).toBeLessThan(standTop + 24 * lay.s)
@@ -821,7 +821,7 @@ describe('health bars and labels', () => {
     const lay = computeLayout(320, 397, 1, 40)
     const extent = (str: string) => lineExtent(calls, str)
     const s = extent('Heavy Armour Ⅲ · ATK 12960')
-    const m = extent('Skeleton Soldier-5 · 12.34×')
+    const m = extent('Slime Lv8 · 12.34×')
     expect(s[1]).toBeLessThan(m[0])
     expect(s[0]).toBeGreaterThanOrEqual(lay.laneX)
     expect(m[1]).toBeLessThanOrEqual(lay.laneX + lay.laneW)
@@ -1026,7 +1026,7 @@ describe('hit feel', () => {
     }
   })
 
-  it('the slash is white, gold on a crit; the claws soul-green, purple for the Lich King and the Lord; reduced motion keeps them', () => {
+  it('the slash is white, gold on a crit; the claws soul-green, purple for the Death Knight and the Lord; reduced motion keeps them', () => {
     for (const reducedMotion of [false, true]) {
       const o = { reducedMotion }
       expect(writes(callsAt(mon, hit, 260), 'strokeStyle'), 'hit').toContain('#FFFFFF')
@@ -1035,8 +1035,8 @@ describe('hit feel', () => {
       expect(writes(callsAt(mon, hit, 300, o), 'fillStyle'), 'bone shards').toContain('#E8E2CF')
       expect(writes(callsAt(mon, counter, 330, o), 'strokeStyle'), 'claws').toContain('#8AFFC8')
       const lich = { ...mon, world: 'feature', featureTier: 1, monster: { ...mon.monster, tier: 5 } }
-      expect(writes(callsAt(lich, counter, 330, o), 'strokeStyle'), 'Lich King').toContain('#C07BFF')
-      expect(writes(callsAt(lich, counter, 330, o), 'strokeStyle'), 'Lich King').not.toContain('#8AFFC8')
+      expect(writes(callsAt(lich, counter, 330, o), 'strokeStyle'), 'Death Knight').toContain('#C07BFF')
+      expect(writes(callsAt(lich, counter, 330, o), 'strokeStyle'), 'Death Knight').not.toContain('#8AFFC8')
       expect(writes(callsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 330, o), 'strokeStyle'), 'the Lord').toContain('#C07BFF')
       expect(writes(callsAt(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 330, o), 'strokeStyle'), 'the Lord crit').toContain('#FFD34D')
       // the red vignette on the window's edges (no flash: it stays)
@@ -1156,15 +1156,15 @@ describe('hit feel', () => {
     const st = { ...mon, soldier: sol({ hp: 180, maxHp: 180 }), monster: { ...mon.monster, hp: 65, maxHp: 130 } }
     const strong = { ...lord, soldier: sol({ type: 1, hp: 700, atk: 12_960, maxHp: 700 }), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
     const shots: [object, object, number, string[], string[]][] = [
-      [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry Ⅰ · ATK 50', '180 / 180', 'Skeleton Soldier-1 · 1.00×', '0 / 130']],
-      [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry Ⅰ · ATK 50', '180 / 180', 'Skeleton Soldier-1 · 1.00×', '25 / 130']],
-      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65'], ['Infantry Ⅰ · ATK 50', '115 / 180', 'Skeleton Soldier-1 · 1.00×', '65 / 130']],
-      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour Ⅰ', '100 / 700', 'Undead Lord', '24,829 / 26,090']],
-      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour Ⅰ', '700 / 700', 'Undead Lord', '24,469 / 26,090']],
+      [st, crit, 320, ['Critical! One hit!', '−50'], ['Infantry Ⅰ · ATK 50', '180 / 180', 'Slime Lv4 · 1.00×', '0 / 130']],
+      [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry Ⅰ · ATK 50', '180 / 180', 'Slime Lv4 · 1.00×', '25 / 130']],
+      [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65'], ['Infantry Ⅰ · ATK 50', '115 / 180', 'Slime Lv4 · 1.00×', '65 / 130']],
+      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour Ⅰ', '100 / 700', 'Armored Giant', '24,829 / 26,090']],
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT ×3', '−360!'], ['Heavy Armour Ⅰ', '700 / 700', 'Armored Giant', '24,469 / 26,090']],
       // long numbers on the Lord (too wide beside its labels: on its robe under them), mid-pop and after
-      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 280, ['CRIT ×3', '−38,880!'], ['Heavy Armour Ⅰ', '700 / 700', 'Undead Lord', '0 / 26,090']],
-      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT ×3', '−38,880!'], ['Heavy Armour Ⅰ', '700 / 700', 'Undead Lord', '0 / 26,090']],
-      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour Ⅰ', '700 / 700', 'Undead Lord', '1,261 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 280, ['CRIT ×3', '−38,880!'], ['Heavy Armour Ⅰ', '700 / 700', 'Armored Giant', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT ×3', '−38,880!'], ['Heavy Armour Ⅰ', '700 / 700', 'Armored Giant', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour Ⅰ', '700 / 700', 'Armored Giant', '1,261 / 26,090']],
     ]
     for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
       for (const [state, beat, ms, words, labels] of shots) {
@@ -1411,7 +1411,7 @@ describe('kill, rise and fall', () => {
     expect(rectsIn(callsAt(after, boss, 0), '#FFD34D')).toEqual([])
   })
 
-  it('the monster rises out of the ground: clods, a soul-green ripple (purple for the Lich King), S1, its labels from 320', () => {
+  it('the monster rises out of the ground: clods, a soul-green ripple (purple for the Death Knight), S1, its labels from 320', () => {
     const st = { ...initialState(), soldier: sol() }
     const line = S.monsterLine(1, 0, 1_000)
     expect(textsAt(st, next, 300)).not.toContain(line)
