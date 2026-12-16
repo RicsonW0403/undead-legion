@@ -3,6 +3,7 @@
 import { coins } from './format.js';
 import { trailValue, warp } from './fx.js';
 import { PAY_UNIT } from '../server/legion-rules.ts';
+import { LINES, linesOf } from '../server/reels.ts';
 import { S } from './strings.js';
 
 /**
@@ -19,7 +20,68 @@ export const TL = {
   drop: { burst: 60, land: 360, end: 500 },
   heal: 315,
   fall: { slow: 300, rate: 0.5, tip: 400, fade: [400, 850], gray: [700, 1100] },
+  spin: { lever: [0, 150], back: [150, 350], spin: 150, stops: [750, 950, 1150], settle: 160, overshoot: 8, verdict: 120,
+    dim: [1270, 1520], empty: 1550, nudge: [1300, 1450], nearMiss: { slow: 1200, stop3: 2350, end: 3270 }, frame: 120, bump: 350,
+    featureHold: 900 },
+  summon: { frame: 120, bump: 350, toCentre: 300, l3Hold: 320, flight: 450, l3Flight: 700, l3Slow: 600, l3Rate: 0.5, drop: 220,
+    tail: 300, l3Tail: 1100, l3Clear: 900 },
 };
+
+const EMPTY_READ = { win: null, level: 0, tier: 0, order: [], nudge: null, nearMiss: false };
+const ROW_DIAG = [0, 1, 2, 6, 7];
+const hasRowDiag = (cells, sym) => linesOf(cells, sym).some((l) => ROW_DIAG.includes(l));
+/**
+ * What a board shows, for any value (a stored board with no line is read as it stands). `order` is the winning cells:
+ * the first line's cells, then the other copies row-major. `nudge` (a soldier win with a row or diagonal line) is column 3
+ * as shown before it slides one cell into place: 'down' [c5, c8, x] or 'up' [x, c2, c5], whichever leaves no row or
+ * diagonal line of the win, x being a Skull (a Tombstone if the board already shows two). `nearMiss`: no win, one crystal
+ * in each of the first two columns.
+ */
+export function readBoard(cells) {
+  if (!Array.isArray(cells) || cells.length !== 9 || !cells.every((c) => Number.isInteger(c) && c >= 0 && c <= 5)) return { ...EMPTY_READ, order: [] };
+  const shown = [0, 0, 0, 0, 0, 0];
+  for (const c of cells) shown[c]++;
+  const wins = [0, 1, 2, 3].filter((sym) => shown[sym] >= 3);
+  if (wins.length !== 1 || shown[4] >= 3 || shown[5] >= 3) {
+    const crystals = (col) => [0, 1, 2].filter((r) => cells[r * 3 + col] === 3).length;
+    const miss = wins.length === 0 && shown[4] < 3 && shown[5] < 3 && crystals(0) === 1 && crystals(1) === 1;
+    return { ...EMPTY_READ, order: [], nearMiss: miss };
+  }
+  const win = wins[0];
+  const n = shown[win];
+  const lines = linesOf(cells, win);
+  const first = lines.length ? LINES[lines[0]] : [];
+  const order = [...first];
+  cells.forEach((c, i) => { if (c === win && !first.includes(i)) order.push(i); });
+  if (win === 3) return { win, level: 0, tier: Math.min(n - 2, 3), order, nudge: null, nearMiss: false };
+  let nudge = null;
+  if (lines.some((l) => ROW_DIAG.includes(l))) {
+    const x = shown[4] >= 2 ? 5 : 4;
+    const without = (col) => !hasRowDiag(cells.map((c, i) => (i % 3 === 2 ? col[(i - 2) / 3] : c)), win);
+    const down = [cells[5], cells[8], x];
+    const up = [x, cells[2], cells[5]];
+    if (without(down)) nudge = { dir: 'down', col: down };
+    else if (without(up)) nudge = { dir: 'up', col: up };
+  }
+  return { win, level: n <= 5 ? 1 : n <= 8 ? 2 : 3, tier: 0, order, nudge, nearMiss: false };
+}
+/** A reels beat's length: the verdict (1270, 1570 with a nudge), a crystal win's frames, banner and hold, a near miss, or an empty spin. */
+function reelsMs(ev) {
+  const r = readBoard(ev.cells);
+  const T = TL.spin;
+  if (r.win === 3) return T.stops[2] + T.verdict + (r.order.length - 1) * T.frame + 700 + T.featureHold;
+  if (r.win != null) return r.nudge ? T.nudge[1] + T.verdict : T.stops[2] + T.verdict;
+  return r.nearMiss ? T.nearMiss.end : T.empty;
+}
+/** A normal-world opening summon's head: its frames, then the orbs leave. */
+const summonHead = (ev) => (ev.from.length - 1) * TL.summon.frame + 700;
+function summonMs(ev) {
+  const T = TL.summon;
+  const head = summonHead(ev);
+  return ev.soldier?.level === 3 ? head + T.toCentre + T.l3Hold + 1000 + T.drop + T.l3Tail : head + T.toCentre + T.flight + T.drop + T.tail;
+}
+const hasFrom = (ev) => Array.isArray(ev.from) && ev.from.length > 0;
+
 /** Health-bar trails: the old value held for `hold` ms after contact, then drained over `drain` ms. */
 export const TRAIL = { fighter: { hold: 120, drain: 240 }, boss: { hold: 200, drain: 800 }, gain: { hold: 120, drain: 240 } };
 
@@ -51,6 +113,8 @@ export function beatMs(ev) {
   // A killing hit hands over to the kill beat after its hit-stop (the soldier walks back during the kill).
   if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
   if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.critStop - TL.hit.stop;
+  if (e === 'reels' && Array.isArray(ev.cells)) return reelsMs(ev);
+  if (e === 'summon' && hasFrom(ev)) return summonMs(ev);
   if (e === 'kill') return ev.ahead?.stage != null || ev.ahead?.boss === true ? KILL_MS.stage : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
   // A chest its kill already dropped opens at once; any other (a further chest, or one not annotated) drops itself first.
   if (Object.hasOwn(CHESTS, e)) return BEAT_MS[e] + (ev.dropped === true ? 0 : TL.drop.end);
@@ -65,6 +129,9 @@ export function beatWarps(ev) {
     case 'counter':
     case 'bossCounter':
       return [{ at: TL.counter.contact, len: TL.counter.stop, rate: 0 }];
+    case 'summon':
+      return ev.soldier?.level === 3 && hasFrom(ev)
+        ? [{ at: summonHead(ev) + TL.summon.toCentre + TL.summon.l3Hold, len: TL.summon.l3Slow, rate: TL.summon.l3Rate }] : [];
     case 'fall':
       return [{ at: 0, len: TL.fall.slow, rate: TL.fall.rate }];
     default:
@@ -214,17 +281,24 @@ function fold(state, ev) {
  * it, in order ('heal' | 'gold' | 'feature'), and the next monster's stage when it is higher than the world's stage at
  * the kill and no enterFeature / exitFeature / boss / end comes first (else null); a kill straight before the Undead
  * Lord also gets `boss: true`. Each chest gets `dropped`: true for the first chest after a kill (the kill beat already
- * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. Every other
+ * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. Every other
  * event is the same object.
  */
 export function annotate(events) {
   const out = [];
   let s = initialState();
   let stageUp = null; // the stage a kill's banner announced, while its chests play
+  let reels = null; // the round's last reels event: what the normal world's opening summon was drawn from
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     s = fold(s, ev); // the stage is all this needs
-    if (ev?.e === 'kill') {
+    if (ev?.e === 'reels') reels = ev;
+    if (ev?.e === 'summon' && ev.world === 'normal' && ev.queued !== true && reels) {
+      stageUp = null;
+      const { from: _, ...rest } = ev;
+      const order = readBoard(reels.cells).order;
+      out.push(order.length ? { ...rest, from: order } : ev);
+    } else if (ev?.e === 'kill') {
       const { boss, ...ahead } = { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage), boss: events[i + 1]?.e === 'boss' };
       stageUp = ahead.stage;
       out.push({ ...ev, ahead: boss ? { ...ahead, boss } : ahead });

@@ -153,7 +153,7 @@ describe('createPlayer', () => {
     const ev = [{ e: 'reels', cells: [] }, { e: 'end', total: 0, normal: 0, feature: 0, capped: false, spent: 10_000 }]
     const r = rig()
     r.player.play(ev, 1)
-    r.frame(BEAT_MS.reels - 1)
+    r.frame(beatMs(ev[0]) - 1)
     expect(r.done).toHaveLength(0)
     r.frame(1)
     expect(r.done).toHaveLength(1)
@@ -163,9 +163,10 @@ describe('createPlayer', () => {
 
   it('a late frame fires every beat it passed over, in order', () => {
     const ev = fight(1)
+    const a = annotate(ev)
     const r = rig()
     r.player.play(ev, 1)
-    r.frame(BEAT_MS.reels + BEAT_MS.summon + BEAT_MS.monster + 10)
+    r.frame(beatMs(a[0]) + beatMs(a[1]) + beatMs(a[2]) + 10)
     expect(r.events.map(([i]) => i)).toEqual([0, 1, 2, 3])
     expect(r.renders.at(-1)!.beat).toBe(ev[3])
     expect(r.renders.at(-1)!.state).toEqual(stateAt(ev, 2))
@@ -173,9 +174,10 @@ describe('createPlayer', () => {
 
   it('skip() during beat 3 calls onDone once with the end state, and no further onEvent', () => {
     const ev = fight(2)
+    const a = annotate(ev)
     const r = rig()
     r.player.play(ev, 1)
-    r.frame(beatMs(ev[0]) + beatMs(ev[1]) + beatMs(ev[2]) + 5)
+    r.frame(beatMs(a[0]) + beatMs(a[1]) + beatMs(a[2]) + 5)
     expect(r.events.at(-1)![0]).toBe(3)
     const fired = r.events.length
     r.player.skip()
@@ -280,9 +282,10 @@ describe('createPlayer', () => {
   it('a late frame marks every beat it passed over as late, so only the last one started plays its sound', () => {
     const ev = fight(1)
     const r = rig()
+    const a = annotate(ev)
     r.player.play(ev, 1)
     expect(r.events[0][2]).toBe(false)
-    r.frame(BEAT_MS.reels + BEAT_MS.summon + BEAT_MS.monster + 10)
+    r.frame(beatMs(a[0]) + beatMs(a[1]) + beatMs(a[2]) + 10)
     // beats 1 and 2 were started and passed in the same frame; beat 3 is the one on screen
     expect(r.events.map(([i, , late]) => [i, late])).toEqual([[0, false], [1, true], [2, true], [3, false]])
     // an ordinary frame: one beat, not late
@@ -403,8 +406,8 @@ describe('createPlayer', () => {
     go = true
     r.frame(1000)
     expect(r.player.held).toBe(false)
-    expect(r.events.at(-1)).toEqual([1, ev[1], false])
-    expect(r.renders.at(-1)).toEqual({ state: stateAt(ev, 0), beat: ev[1], t: 0 })
+    expect(r.events.at(-1)).toEqual([1, annotate(ev)[1], false])
+    expect(r.renders.at(-1)).toEqual({ state: stateAt(ev, 0), beat: annotate(ev)[1], t: 0 })
     r.runOut(16)
     expect(r.done).toHaveLength(1)
   })

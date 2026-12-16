@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BEAT_MS, beatClock, beatMs, DEFAULT_BEAT_MS, initialState, resultLine, shownBalance, stateAt, timeline, TRAIL } from '../src/playback.js'
+import { annotate, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, initialState, readBoard, resultLine, shownBalance, stateAt, timeline, TRAIL } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 import { forced, openingDraw } from './draws.ts'
@@ -388,14 +388,14 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(beatMs({ e: 'featureChest', world: 'normal' })).toBe(1400)
     expect(beatMs({ e: 'hit' })).toBe(BEAT_MS.hit)
   })
-  it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 15.5 s', () => {
+  it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 20 s', () => {
     const ms: number[] = []
     for (let seed = 1; seed <= 2000; seed++) {
       const ev = playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
       ms.push(annotate(ev).reduce((a: number, e: any) => a + beatMs(e), 0))
     }
     ms.sort((a, b) => a - b)
-    expect(ms[Math.floor(0.9 * 1999)]).toBeLessThanOrEqual(15_500)
+    expect(ms[Math.floor(0.9 * 1999)]).toBeLessThanOrEqual(20_000)
   }, 60_000)
   it('annotate: a kill knows its chests in order and a stage rise; the first chest is marked dropped; idempotent; no mutation', () => {
     const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2)])
@@ -473,5 +473,63 @@ describe('tools/force-round.mjs strings', () => {
     const { events, force } = recordRound(16408)
     expect(events.some((e: RoundEvent) => e.e === 'bossFall')).toBe(true)
     expect(replay(force)).toEqual(events)
+  })
+})
+
+describe('reading the board and the spin and summon beats', () => {
+  it('readBoard: a soldier win counts its line first, then the other copies row-major', () => {
+    const r = readBoard([0, 1, 0, 1, 0, 2, 0, 4, 5])
+    expect(r).toMatchObject({ win: 0, level: 1, order: [2, 4, 6, 0], nudge: { dir: 'down', col: [2, 5, 4] } })
+  })
+  it('readBoard: a stored board with no line still counts every copy, with no nudge', () => {
+    expect(readBoard([0, 0, 1, 1, 4, 0, 0, 2, 2])).toMatchObject({ win: 0, level: 1, order: [0, 1, 5, 6], nudge: null })
+  })
+  it('readBoard: a column line gives no nudge', () => {
+    expect(readBoard([0, 1, 2, 0, 4, 5, 0, 1, 2]).nudge).toBeNull()
+  })
+  it('readBoard: the nudge column breaks every row and diagonal line', () => {
+    expect(readBoard([1, 1, 1, 0, 4, 5, 2, 0, 4]).nudge).toEqual({ dir: 'down', col: [5, 4, 5] })
+  })
+  it('readBoard: near miss only on a blank with one crystal in each of the first two columns', () => {
+    expect(readBoard([3, 3, 0, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(true)
+    expect(readBoard([3, 0, 3, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(false)
+    expect(readBoard([3, 3, 3, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(false)
+  })
+  it('readBoard: junk gives no win', () => {
+    for (const v of [null, [1, 2], [0, 0, 0, 0, 0, 0, 0, 0, 9]])
+      expect(readBoard(v as any)).toEqual({ win: null, level: 0, tier: 0, order: [], nudge: null, nearMiss: false })
+  })
+  it('reels beat lengths', () => {
+    expect(beatMs({ e: 'reels', cells: [0, 1, 2, 3, 4, 5, 2, 0, 1] })).toBe(1550)
+    expect(beatMs({ e: 'reels', cells: [3, 3, 0, 1, 4, 5, 2, 0, 1] })).toBe(3270)
+    expect(beatMs({ e: 'reels', cells: [0, 1, 0, 1, 0, 2, 0, 4, 5] })).toBe(1570)
+    expect(beatMs({ e: 'reels', cells: [0, 1, 2, 0, 4, 5, 0, 1, 2] })).toBe(1270)
+    expect(beatMs({ e: 'reels', cells: [3, 1, 3, 0, 4, 3, 2, 0, 1] })).toBe(1270 + 240 + 700 + 900)
+  })
+  it('a normal summon gets its winning cells; a Feature Spin summon does not', () => {
+    let found = false
+    for (let seed = 1; seed <= 200 && !found; seed++) {
+      const ev = round(seed).events!
+      const reels = ev.find((e: any) => e.e === 'reels') as any
+      const open = ev.find((e: any) => e.e === 'summon') as any
+      if (!open || open.world !== 'normal') continue
+      found = true
+      const a = annotate(ev)
+      expect((a.find((e: any) => e.e === 'summon') as any).from).toEqual(readBoard(reels.cells).order)
+      expect(annotate(a)).toEqual(a)
+      expect((ev.find((e: any) => e.e === 'summon') as any).from).toBeUndefined()
+    }
+    expect(found).toBe(true)
+    const fs = annotate([{ e: 'summon', world: 'feature', soldier: sold(1), queued: false } as any])
+    expect((fs[0] as any).from).toBeUndefined()
+    expect(beatMs(fs[0])).toBe(700)
+  })
+  it('summon beat lengths and the level 3 slow motion', () => {
+    const l1 = { e: 'summon', world: 'normal', queued: false, soldier: sold(1), from: [0, 1, 2] }
+    expect(beatMs(l1)).toBe(940 + 300 + 450 + 220 + 300)
+    expect(beatWarps(l1)).toEqual([])
+    const l3 = { e: 'summon', world: 'normal', queued: false, soldier: { ...sold(1), level: 3 }, from: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
+    expect(beatMs(l3)).toBe(4600)
+    expect(beatWarps(l3)).toEqual([{ at: 2280, len: 600, rate: 0.5 }])
   })
 })
