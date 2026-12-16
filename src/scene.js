@@ -592,6 +592,7 @@ const BUMP = 0.14; // a framed cell's symbol bumps to 1.14 (demo bump: up by 35 
 const LOSER = 0.65; // losing cells dim to 35 % from the frames' start
 const NEAR_VIGNETTE = 0.5; // the near miss's dark vignette over the whole scene's edges
 const PURPLE_GLOW = '#b46aff';
+const GRAY = { flash: 0.85, tint: '#9a96a0' }; // a near miss's crystals gone out: a grey silhouette over them
 /** A lit or framed cell: its 1 art px edge and its fill (gold for a soldier win, purple for crystals). */
 const CELL_LIGHT = { gold: ['#d0901e', '#ffe39a'], purple: ['#8a3ad8', '#ecd4ff'] };
 
@@ -1318,8 +1319,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /**
    * The reels in the cabinet's three column windows, showing `cells`. Still (no `spin`), a winning board's cells are lit
    * (readBoard's order, so a stored board with no line lights every copy): gold, purple for crystals; and so is the
-   * marker under their columns. `spin` { ms, fx, before } is a reels beat `ms` in (TL.spin) with its spinFx: the board
-   * `before` until the columns start; each column spins (its symbols stretched and faint) and stops on `cells`, landing
+   * marker under their columns. `spin` { ms, fx } is a reels beat `ms` in (TL.spin) with its spinFx: a strip of symbols
+   * at rest until the columns start; each column spins (its symbols stretched and faint) and stops on `cells`, landing
    * low by the overshoot and settling; a nudge's column 3 stops one cell off and slides into place; a near miss's two
    * crystals pulse and glow while column 3 runs slow in its purple frame, then go grey; an empty spin's board dims; a
    * crystal win's cells are framed in purple one by one from the verdict, each bumping twice, the others dimmed. A
@@ -1344,30 +1345,32 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const losers = spin && read.win === 3 && ms >= VERDICT ? LOSER : 0;
     const stops = stopsOf(read);
     const over = (T.overshoot * L.s) / r; // the overshoot, art px
-    const before = spin ? valid(spin.before) : null;
     /** The bump of a cell framed `since` ms ago: 1 → 1.14 → 1 twice, TL.spin.bump each. */
     const bump = since => {
       if (!(since >= 0 && since < 2 * T.bump)) return 1;
       const k = (since % T.bump) / T.bump;
       return 1 + BUMP * (k < 0.35 ? easeOut(k / 0.35) : 1 - easeInOut((k - 0.35) / 0.65));
     };
-    /** Symbol `sym` in the cell whose top is device px `top`, scaled about its centre (`stretch` more tall). */
+    /**
+     * Symbol `sym` in the cell whose top is device px `top`, scaled about its centre (`stretch` more tall); `gray` lays
+     * a grey silhouette over it (drawSprite's flash, so no canvas filter is needed).
+     */
     const symbolAt = (sym, x, top, { scale = 1, stretch = 1, alpha = 1, gray = 0 } = {}) => {
       const size = CHEST * r;
       const left = ox + (x + 1) * r;
-      if (scale === 1 && stretch === 1 && !(gray > 0)) return drawInBox(ctx, ASSETS.symbols[sym], left, top + r, size, { alpha });
+      const opts = gray > 0 ? { alpha, flash: GRAY.flash * gray, tint: GRAY.tint } : { alpha };
+      if (scale === 1 && stretch === 1) return drawInBox(ctx, ASSETS.symbols[sym], left, top + r, size, opts);
       ctx.save();
-      if (gray > 0) ctx.filter = `grayscale(${gray})`;
       ctx.translate(left + size / 2, top + r + size / 2);
       ctx.scale(scale, scale * stretch);
-      drawInBox(ctx, ASSETS.symbols[sym], -size / 2, -size / 2, size, { alpha });
+      drawInBox(ctx, ASSETS.symbols[sym], -size / 2, -size / 2, size, opts);
       ctx.restore();
     };
     /** How far column `col` has run at `at` ms, in cells (a near miss's column 3 at half speed from the second stop). */
     const travel = (col, at) => {
       const run = Math.max(0, at - T.spin);
       const slow = col === 2 && read.nearMiss ? Math.max(0, at - T.stops[1]) : 0;
-      return (run - slow / 2) * SPIN_CELLS + col * 0.37;
+      return (run - slow / 2) * SPIN_CELLS + (at >= T.spin ? col * 0.37 : 0); // the columns out of step once they run
     };
     for (let col = 0; col < 3; col++) {
       const x = COL_X[col] + 1; // the window's inside: CELL wide, 3 CELL tall
@@ -1379,13 +1382,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.clip();
       P(x, y, CELL, 3 * CELL, drum);
       let lit = false;
-      if (spin && ms < T.spin && before) {
-        for (let row = 0; row < 3; row++) {
-          const sym = before[row * 3 + col];
-          if (sym !== null) symbolAt(sym, x, top + row * CELL * r);
-        }
-      } else if (spin && ms < stops[col]) {
-        // A strip of symbols running down the column: stretched and faint while it spins.
+      if (spin && ms < stops[col]) {
+        // A strip of symbols running down the column (at rest until TL.spin.spin): stretched and faint while it spins.
         const pos = travel(col, ms);
         const base = Math.floor(pos);
         const off = Math.round((pos - base) * CELL * r);
@@ -3003,9 +3001,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
 
     // The cabinet: the reels in their windows, and the lever (pulled by a reels beat). A spin shakes the cabinet only:
-    // its part of the chrome is drawn again at the shake's offset (a new one every 16 ms), the reels and lever with it.
+    // the chrome is drawn again at the shake's offset (a new one every 16 ms) inside the cabinet's rectangle, the reels
+    // and lever with it.
     const cells = e === 'reels' ? b.cells : hell && !back ? st.featureReels ?? st.reels : st.reels;
-    const spin = e === 'reels' ? { ms: spinMs(b, raw, reduced()), fx: sfx, before: st.reels } : null;
+    const spin = e === 'reels' ? { ms: spinMs(b, raw, reduced()), fx: sfx } : null;
     ctx.save();
     if (sfx.shake > 0) {
       const r = L.rs;
@@ -3016,7 +3015,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.rect(cab.x, cab.y, cab.w, cab.h);
       ctx.clip();
       ctx.translate(Math.round((rand(step, 1) * 2 - 1) * amp), Math.round((rand(step, 3) * 2 - 1) * amp));
-      ctx.drawImage(chrome(hell ? 'feature' : 'normal'), cab.x, cab.y, cab.w, cab.h, cab.x, cab.y, cab.w, cab.h);
+      ctx.drawImage(chrome(hell ? 'feature' : 'normal'), 0, 0); // all of it, so no unshifted edge shows inside the clip
     }
     drawReels(welcome ? [0,2,1, 1,3,0, 4,2,5] : cells, hell, spin);
     const pull = leverFx(b, raw, reduced());

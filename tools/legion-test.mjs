@@ -34,7 +34,7 @@
 //   Feature) and landing, the white trail (the monster's new HP, as "hp / max") and a heal's pale-green gain on a wounded
 //   soldier (the healed HP over its summon HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
 // - the spin (FX Part 2) at 390×844, 320×568 and 844×390: reels beats drawn with __legion.draw and read back as pixels:
-//   a nudge one cell off just before 1300 ms and landed at its end, a near miss at 1500 ms (column 3's purple frame, the
+//   a nudge (down and up) one cell off just before 1300 ms and landed at its end, a near miss at 1500 ms (column 3's purple frame, the
 //   dark edges) and 3000 ms (NO FEATURE, the crystals grey), a crystal win at its banner (purple frames, the tier
 //   banner), the same frame drawn twice identical, an empty spin's end with no dim left. Shots: shots/spin-*-<size>.png.
 // - the owner's art (Art A), at a phone's pixel ratio (deviceScaleFactor 3) at 390×844, 844×390 and 320×568: each
@@ -1228,6 +1228,7 @@ await group('V6.1 replay', 'speed=4', async ({ page }) => {
 // ---------- The spin (FX Part 2, R1–R4, R7): reels beats drawn with __legion.draw and read back as pixels ----------
 const SPIN = {
   nudge: [0, 0, 0, 1, 2, 4, 5, 1, 2], // a row of Infantry: column 3 stops one cell off (a blank on top) and slides down
+  nudgeUp: [0, 0, 0, 1, 2, 0, 1, 2, 3], // a row of Infantry: sliding down would leave a line, so column 3 slides up
   near: [3, 4, 0, 1, 3, 2, 5, 0, 1], // a crystal in each of the first two columns
   crystals: [3, 4, 3, 1, 3, 2, 5, 0, 1], // three crystals: Feature Spin tier 1
   empty: [4, 5, 0, 1, 4, 2, 5, 0, 1],
@@ -1268,16 +1269,18 @@ const brightness = ([R, G, B]) => R + G + B;
 for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
   const sz = `${size.width}x${size.height}`;
   await group(`spin ${sz}`, 'mode=local', async ({ page }) => {
-    // A nudge: column 3's top cell shows the blank above until 1300 ms, then slides down onto the final Infantry.
-    const nudge = reelsBeat(SPIN.nudge);
-    const held = await drawSpin(page, spinState(), nudge, TL.spin.nudge[0] - 1);
-    const landed = await drawSpin(page, spinState(), nudge, beatMs(nudge));
-    check(`spin ${sz}: a nudge's column 3 stops one cell off (its top cell not yet the final Infantry at 1299 ms)`,
-      cellDiff(held.cells[2], held.cells[0]) > 8, `diff ${cellDiff(held.cells[2], held.cells[0]).toFixed(1)}`);
-    check(`spin ${sz}: at the beat's end the nudge has landed on the final cells (column 3's top is column 1's Infantry)`,
-      cellDiff(landed.cells[2], landed.cells[0]) < 1 && cellDiff(landed.cells[8], landed.cells[7]) > 8,
-      `diff ${cellDiff(landed.cells[2], landed.cells[0]).toFixed(1)}`);
-    await page.screenshot({ path: `shots/spin-nudge-${sz}.png` });
+    // A nudge (down, and up): column 3's top cell shows a blank until 1300 ms, then slides onto the final Infantry.
+    for (const [dir, board] of [['down', SPIN.nudge], ['up', SPIN.nudgeUp]]) {
+      const nudge = reelsBeat(board);
+      const held = await drawSpin(page, spinState(), nudge, TL.spin.nudge[0] - 1);
+      const landed = await drawSpin(page, spinState(), nudge, beatMs(nudge));
+      check(`spin ${sz}: a nudge ${dir}: column 3 stops one cell off (its top cell not yet the final Infantry at 1299 ms)`,
+        cellDiff(held.cells[2], held.cells[0]) > 8, `diff ${cellDiff(held.cells[2], held.cells[0]).toFixed(1)}`);
+      check(`spin ${sz}: a nudge ${dir}: at the beat's end it has landed on the final cells (column 3's top is column 1's Infantry)`,
+        cellDiff(landed.cells[2], landed.cells[0]) < 1 && cellDiff(landed.cells[8], landed.cells[7]) > 8,
+        `diff ${cellDiff(landed.cells[2], landed.cells[0]).toFixed(1)}`);
+      await page.screenshot({ path: `shots/spin-nudge-${dir}-${sz}.png` });
+    }
     // A near miss: at 1500 ms column 3 spins in its purple frame and the scene's edges are darkened; at 3000 ms the
     // frame and vignette are gone, the two crystals grey, and NO FEATURE shows.
     const near = reelsBeat(SPIN.near);
