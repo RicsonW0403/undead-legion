@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TRAIL, treasureShown, treasureSteps } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 // @ts-expect-error plain JS module without types
@@ -163,7 +163,7 @@ describe('PACE: a round plays 50 % slower in real time (owner, 2026-12-17)', () 
     expect(realMs(1000, 4)).toBe(375)
     expect(realMs(1000)).toBe(1500)
     expect(realMs(0, 4)).toBe(0)
-    expect(beatMs({ e: 'kill' })).toBe(650) // unchanged
+    expect(beatMs({ e: 'kill' })).toBe(1380) // beat ms: the popup's hold
   })
 })
 
@@ -389,20 +389,36 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
   const enterFeature = { e: 'enterFeature', tier: 1 }
 
   it('beat lengths: the compressed table', () => {
-    expect(BEAT_MS).toMatchObject({ monster: 550, hit: 600, counter: 640, kill: 650, heal: 700, gold: 800, featureChest: 900,
+    expect(BEAT_MS).toMatchObject({ monster: 550, hit: 600, counter: 640, kill: 1380, heal: 700, gold: 800, featureChest: 900,
       fall: 1100, bossHit: 600, bossCounter: 640 })
     expect(beatMs({ e: 'hit', dmg: 9, crit: false, monsterHp: 0 })).toBe(390)
     expect(beatMs({ e: 'hit', dmg: 9, crit: true, monsterHp: 0 })).toBe(430)
     expect(beatMs({ e: 'bossHit', dmg: 9, crit: true, bossHp: 5 })).toBe(640)
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 }
-    expect(beatMs({ ...kill, ahead: { chests: ['heal'], stage: null } })).toBe(850)
-    expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1100)
-    expect(beatMs({ ...kill, ahead: { chests: ['gold'], stage: 4 } })).toBe(1100)
+    expect(beatMs({ ...kill, ahead: { chests: ['heal'], stage: null } })).toBe(1580)
+    expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1900)
+    expect(beatMs({ ...kill, ahead: { chests: ['gold'], stage: 4 } })).toBe(1900)
     expect(beatMs({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: true })).toBe(800)
     expect(beatMs({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: false })).toBe(1300)
   })
-  it('un-annotated beats: a kill is 650, a chest drops itself, a hit with no monsterHp is a plain hit', () => {
-    expect(beatMs({ e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 })).toBe(650)
+  it('kill beats hold the popup: 1380, 1580 with a chest, 1900 with a stage rise', () => {
+    expect(TL.kill.popup).toEqual({ pop: [180, 530], fly: [930, 1380], bump: [1380, 1680] })
+    const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 }
+    expect(beatMs({ ...kill, ahead: { chests: [], stage: null } })).toBe(1380)
+    expect(beatMs({ ...kill, ahead: { chests: ['heal'], stage: null } })).toBe(1580)
+    expect(beatMs({ ...kill, ahead: { chests: ['gold', 'feature'], stage: null, gold: 1000 } })).toBe(1580)
+    expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1900)
+    // straight before the Lord: at least the popup's hold, and TOTAL's bump is over before his (held) beat
+    const boss = beatMs({ ...kill, ahead: { chests: [], stage: null, boss: true } })
+    expect(boss).toBeGreaterThanOrEqual(1380)
+    expect(boss).toBeGreaterThanOrEqual(TL.kill.popup.bump[1])
+    // the popup flies in by the end of every kill beat
+    for (const ahead of [{ chests: [], stage: null }, { chests: ['heal'], stage: null }, { chests: [], stage: 2 }]) {
+      expect(beatMs({ ...kill, ahead })).toBeGreaterThanOrEqual(TL.kill.popup.fly[1])
+    }
+  })
+  it('un-annotated beats: a kill is 1380, a chest drops itself, a hit with no monsterHp is a plain hit', () => {
+    expect(beatMs({ e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 })).toBe(1380)
     expect(beatMs({ e: 'heal', amount: 1, soldierHp: 2 })).toBe(1200)
     expect(beatMs({ e: 'featureChest', world: 'normal' })).toBe(1400)
     expect(beatMs({ e: 'hit' })).toBe(BEAT_MS.hit)
@@ -420,20 +436,20 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
   it('annotate: a kill knows its chests in order and a stage rise; the first chest is marked dropped; idempotent; no mutation', () => {
     const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2)])
     const a = annotate(ev)
-    expect(a[3].ahead).toEqual({ chests: ['heal', 'gold'], stage: 2 })
+    expect(a[3].ahead).toEqual({ chests: ['heal', 'gold'], stage: 2, gold: 300 }) // gold: the chest's multiplier, for the popup's chip
     expect([a[4].dropped, a[5].dropped]).toEqual([true, false])
     expect(annotate(a)).toEqual(a)
     expect(a[0]).toBe(ev[0])
     expect(annotate([summon, monster(1), hitKill, kill, featureChest, enterFeature])[3].ahead).toEqual({ chests: ['feature'], stage: null })
     expect(annotate([summon, monster(2), hitKill, kill, monster(2)])[3].ahead).toEqual({ chests: [], stage: null })
   })
-  it('annotate (R8): a kill straight before the Lord gets ahead.boss and lasts 1100 ms, so its pay is in before the held boss beat', () => {
+  it('annotate (R8): a kill straight before the Lord gets ahead.boss and lasts 1680 ms, so its pay is in before the held boss beat', () => {
     const boss = { e: 'boss', tier: 1, hp: 4_320, counter: 300 }
     const ev = deepFreeze([summon, monster(1), hitKill, kill, boss])
     const a = annotate(ev)
     expect(a[3].ahead).toEqual({ chests: [], stage: null, boss: true })
     expect(annotate(a)).toEqual(a)
-    expect(beatMs(a[3])).toBe(1100)
+    expect(beatMs(a[3])).toBe(1680)
     expect(stateAt(a, 3).payIn).toBeNull()
     // a chest between them: the kill is not the one before the Lord
     expect(annotate([summon, monster(1), hitKill, kill, heal, boss])[3].ahead).toEqual({ chests: ['heal'], stage: null })
@@ -467,9 +483,12 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
   })
   it('payIn: a kill leaves its pay flying in, aged by the next beats, gone once the roll is over', () => {
     let s = apply({ ...initialState(), total: 1_000 }, { e: 'kill', pay: 500, total: 1_500, streak: 1, mult: 100, ahead: { chests: [], stage: null } })
-    expect(s.payIn).toEqual({ from: 1_000, age: 650 })
+    expect(s.payIn).toEqual({ from: 1_000, age: 1380 })
     expect(s.total).toBe(1_500)
-    expect(apply(s, monster(1)).payIn).toBeNull()   // 650 + 550 ≥ 1100
+    expect(apply(s, monster(1)).payIn).toBeNull()   // 1380 + 550 ≥ 1680 (TOTAL's bump is over)
+    const chest = apply({ ...initialState(), total: 1_000 }, { e: 'kill', pay: 500, total: 1_500, streak: 1, mult: 100, ahead: { chests: ['heal'], stage: null } })
+    expect(chest.payIn).toEqual({ from: 1_000, age: 1580 })
+    expect(apply(chest, { e: 'heal', amount: 20, soldierHp: 120, dropped: true }).payIn).toBeNull() // 1580 + 700 ≥ 1680
   })
   it('soldier.maxHp: its HP when it enters, raised by a heal past it, kept by a counter', () => {
     let s = apply(initialState(), { e: 'summon', world: 'normal', soldier: sold(1, 180), queued: false })

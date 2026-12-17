@@ -19,10 +19,10 @@ const sec = (ms: number, speed = 1) => realMs(ms, speed) / 1000
 const beatAt = (cs: any[], name: string) => cs.filter((c) => c.sfx === name).map((c) => Math.round(c.args[0].at * 1000 / PACE))
 
 describe('beat cues', () => {
-  it('play PACE times later in real time: a cue at beat ms 600 plays at 0.9 s at 1×; a kill\'s coin at beat ms 800 at 1.2 s at 1× and 0.3 s at 4×', () => {
+  it('play PACE times later in real time: a cue at beat ms 600 plays at 0.9 s at 1×; a kill\'s coin at beat ms 1380 at 2.07 s at 1× and 0.5175 s at 4×', () => {
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100, ahead: { chests: [], stage: null } }
-    expect(at(beatCues(kill, st, { i: 3, speed: 1 }), 'coinIn')).toBe(1.2)
-    expect(at(beatCues(kill, st, { i: 3, speed: 4 }), 'coinIn')).toBe(0.3)
+    expect(at(beatCues(kill, st, { i: 3, speed: 1 }), 'coinIn')).toBeCloseTo(2.07, 9)
+    expect(at(beatCues(kill, st, { i: 3, speed: 4 }), 'coinIn')).toBeCloseTo(0.5175, 9)
     // a summon framed from six cells ticks every 120 beat ms: its sixth tick, at beat ms 600, plays at 0.9 s at 1×
     const ticks = beatCues({ e: 'summon', from: [0, 1, 2, 3, 4, 5], soldier: { level: 2, hpMult: 1 } }, st, { i: 2, speed: 1 })
       .filter((c: any) => c.sfx === 'countTick')
@@ -101,7 +101,8 @@ describe('beat cues', () => {
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100, ahead: { chests: ['gold', 'heal'], stage: 3 } }
     const k = beatCues(kill, st, { i: 3, speed: 1 })
     expect(at(k, 'stageUp')).toBe(sec(300)); expect(at(k, 'chestDrop')).toBe(sec(150)); expect(at(k, 'chestLand')).toBe(sec(450))
-    expect([at(k, 'killChime'), at(k, 'coinIn')]).toEqual([0, sec(800)])
+    // the chime at the kill; the coin as the popup lands on TOTAL (TL.kill.popup.fly's end)
+    expect([at(k, 'killChime'), at(k, 'coinIn')]).toEqual([0, sec(1380)])
     expect(k.some((c: any) => c.sfx === 'streakUp')).toBe(false)
     expect(k.find((c: any) => c.sfx === 'chestDrop').args[0].kind).toBe('gold')
     expect(k.find((c: any) => c.sfx === 'chestLand').args[0].kind).toBe('gold')
@@ -250,8 +251,8 @@ describe('beat cues', () => {
     expect(at(late, 'killChime')).toBe(0)
     expect(at(late, 'chestDrop')).toBe(0) // sec(150) − 0.3, clamped
     expect(at(late, 'chestLand')).toBeCloseTo(sec(450) - 0.3, 6)
-    expect(at(late, 'coinIn')).toBeCloseTo(sec(800) - 0.3, 6)
-    expect(at(kill, 'coinIn')).toBe(sec(800)) // the input is untouched
+    expect(at(late, 'coinIn')).toBeCloseTo(sec(1380) - 0.3, 6)
+    expect(at(kill, 'coinIn')).toBe(sec(1380)) // the input is untouched
     // a chest's own `at` is its second argument
     const heal = lagCues(beatCues({ e: 'heal', amount: 1, soldierHp: 1, dropped: false }, st, { i: 5, speed: 1 }), 100)
     expect(heal[2].args[1].at).toBeCloseTo(sec(500) - 0.1, 6)

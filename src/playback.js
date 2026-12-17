@@ -8,14 +8,16 @@ import { S } from './strings.js';
 
 /**
  * The beats' timelines at 1×, in ms. `hit` and `counter` are real ms with contact at the hit-stop's start; the rest are
- * animation ms. `kill.coins` / `kill.roll` are measured from the kill beat's start and run on into the beats after it;
- * `heal` is ms into a chest's opening.
+ * animation ms. `kill.popup` is measured from the kill beat's start: the popup pops over the monster (`pop`), holds,
+ * flies to the stats bar's TOTAL (`fly`, which ends the plain kill's beat), and TOTAL bumps (`bump`), on into the beat
+ * after it (payIn); `heal` is ms into a chest's opening.
  */
 export const TL = {
   hit: { windup: 90, contact: 220, stop: 40, critStop: 80, back: [380, 560], toKill: 130 },
   counter: { windup: 150, contact: 270, stop: 40, back: [420, 600] },
-  kill: { fade: [60, 330], souls: [100, 650], reward: 180, coins: [400, 800], roll: [800, 1100], soldierBack: [30, 210],
-    chest: { burst: 150, land: 450, end: 650 }, stage: [300, 1100] },
+  kill: { fade: [60, 330], souls: [100, 650], soldierBack: [30, 210],
+    chest: { burst: 150, land: 450, end: 650 }, stage: [300, 1100],
+    popup: { pop: [180, 530], fly: [930, 1380], bump: [1380, 1680] } },
   rise: { up: 320, ripple: 420, labels: [320, 450] },
   drop: { burst: 60, land: 360, end: 500 },
   heal: 315,
@@ -122,14 +124,15 @@ export function summonMoments(ev) {
 /** Health-bar trails: the old value held for `hold` ms after contact, then drained over `drain` ms. */
 export const TRAIL = { fighter: { hold: 120, drain: 240 }, boss: { hold: 200, drain: 800 }, gain: { hold: 120, drain: 240 } };
 
-export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, counter: 640, kill: 650, heal: 700, gold: 800,
+export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, counter: 640, kill: 1380, heal: 700, gold: 800,
   featureChest: 900, enterFeature: 2000, fall: 1100, takeover: 500, exitFeature: 1400, end: 900,
   legion: 1400, boss: 1800, horn: 1100, bossHit: 600, bossCounter: 640, revive: 1300, bossFall: 2400 };
 /**
- * A kill beat: 650 alone; 850 when it drops a chest (it settles by 650, + 200); 1100 when the stage banner rises after it,
- * or when the Undead Lord comes straight after it (its pay is in before the Lord's beat, which may be held for a choice).
+ * A kill beat holds its popup to TOTAL (TL.kill.popup.fly's end): 1380 alone; 1580 when it drops a chest (+ 200); 1900
+ * when the stage banner rises after it; 1680 when the Undead Lord comes straight after it (the total's bump is over
+ * before the Lord's beat, which may be held for a choice).
  */
-const KILL_MS = { plain: TL.kill.souls[1], chest: TL.kill.chest.end + 200, stage: TL.kill.stage[1] };
+const KILL_MS = { plain: TL.kill.popup.fly[1], chest: TL.kill.popup.fly[1] + 200, stage: 1900, boss: TL.kill.popup.bump[1] };
 const CHESTS = { heal: 'heal', gold: 'gold', featureChest: 'feature' };
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
 const ENTER_FEATURE_MS = [2000, 2600, 3200];
@@ -163,7 +166,7 @@ export function beatMs(ev, speed = 1) {
   if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.critStop - TL.hit.stop;
   if (e === 'reels' && Array.isArray(ev.cells)) return reelsMs(ev);
   if (e === 'summon' && hasFrom(ev)) return summonMoments(ev).end;
-  if (e === 'kill') return ev.ahead?.stage != null || ev.ahead?.boss === true ? KILL_MS.stage : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
+  if (e === 'kill') return ev.ahead?.stage != null ? KILL_MS.stage : ev.ahead?.boss === true ? KILL_MS.boss : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
   // A chest its kill already dropped opens at once; any other (a further chest, or one not annotated) drops itself first.
   if (Object.hasOwn(CHESTS, e)) return BEAT_MS[e] + (ev.dropped === true ? 0 : TL.drop.end);
   return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
@@ -383,8 +386,8 @@ export const BIG_BOOST = 1000;
  * is { hp, maxHp, counter } while the Undead Lord is on the lane.
  *
  * What outlives a beat: `bossTrail` { from, age } is the Lord's health-bar trail (age: 1× ms since its contact, as of the
- * end of the last applied beat); `payIn` { from, age } is the pay of the last kill flying in (`from`: the total before it,
- * age since that kill beat began), null once the roll is over. A soldier (and a queued one) keeps its starting `initialHp` and `maxHp`: its HP when
+ * end of the last applied beat); `payIn` { from, age } is the pay of the last kill coming in (`from`: the total before it,
+ * age since that kill beat began), null once TOTAL's bump is over (TL.kill.popup.bump). A soldier (and a queued one) keeps its starting `initialHp` and `maxHp`: its HP when
  * it entered, raised by a heal past it. The monster keeps its `config`, and between a killing hit and its kill
  * `struck` { dmg, crit, from } (from: its HP before that hit).
  */
@@ -394,7 +397,7 @@ export function initialState() {
 }
 
 const TRAIL_END = TRAIL.boss.hold + TRAIL.boss.drain;
-const PAY_END = TL.kill.roll[1];
+const PAY_END = TL.kill.popup.bump[1];
 const aged = (v, ms, end) => (v && v.age + ms < end ? { ...v, age: v.age + ms } : null);
 
 /** The next state; the input is never mutated. The event's own change, then what outlives a beat ages by its length. */
@@ -499,7 +502,8 @@ function fold(state, ev) {
  * The script with its look-ahead, for wherever beats are drawn or timed (a new array; the input is never mutated, and
  * annotating twice changes nothing). Each kill gets `ahead` { chests, stage }: the kinds of the chests straight after
  * it, in order ('heal' | 'gold' | 'feature'), and the next monster's stage when it is higher than the world's stage at
- * the kill and no enterFeature / exitFeature / boss / end comes first (else null); a kill straight before the Undead
+ * the kill and no enterFeature / exitFeature / boss / end comes first (else null); a kill that drops a gold chest also
+ * gets `gold`: that chest's multiplier (hundredths: 1000 is ×10), for its popup's chip; a kill straight before the Undead
  * Lord also gets `boss: true`. Each chest gets `dropped`: true for the first chest after a kill (the kill beat already
  * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
  * of a round that won 10× or more (and was not capped) gets `big` { from, to }: the big win's multipliers, counted from
@@ -535,7 +539,9 @@ export function annotate(events, rules = RULES) {
     } else if (ev?.e === 'kill') {
       const { boss, ...ahead } = { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage), boss: events[i + 1]?.e === 'boss' };
       stageUp = ahead.stage;
-      out.push({ ...ev, ahead: boss ? { ...ahead, boss } : ahead });
+      const gold = goldAfter(events, i);
+      const look = gold != null ? { ...ahead, gold } : ahead;
+      out.push({ ...ev, ahead: boss ? { ...look, boss } : look });
     } else if (ev?.e === 'end') {
       // The big win, unless MAX WIN plays (capped: `max`). `from`: what a Feature result's big win already showed.
       stageUp = null;
@@ -618,6 +624,14 @@ function chestsAfter(events, i) {
   const out = [];
   for (let k = i + 1; k < events.length && Object.hasOwn(CHESTS, events[k]?.e); k++) out.push(CHESTS[events[k].e]);
   return out;
+}
+
+/** The multiplier (hundredths) of the gold chest a kill drops (among the chests straight after it), or null. */
+function goldAfter(events, i) {
+  for (let k = i + 1; k < events.length && Object.hasOwn(CHESTS, events[k]?.e); k++) {
+    if (events[k].e === 'gold') return Number.isFinite(events[k].mult) && events[k].mult > 0 ? events[k].mult : null;
+  }
+  return null;
 }
 
 const STAGE_STOPS = new Set(['enterFeature', 'exitFeature', 'boss', 'end']);

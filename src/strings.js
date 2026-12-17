@@ -109,9 +109,13 @@ Object.assign(S, {
   lordDamage: (n) => `−${grouped(n)}`,
 });
 Object.assign(S, {
-  // FX Part 1: the kill's streak line over its reward (B6) and the stage banner that comes with a kill (B8).
-  /** "3 kills ×1.25": the soldier's kills in a row and the streak multiplier `x` (a string such as "1.25"). */
-  streakLine: (n, x) => `${n} kills ×${x}`,
+  // Part 3: the kill popup's chip over its "+x×" (its streak, or the gold chest it drops) and the stats bar's TOTAL.
+  // FX Part 1: the stage banner that comes with a kill (B8).
+  total: 'TOTAL',
+  /** "STREAK 4 ×1.25": the soldier's kills in a row and the streak multiplier `m` (a number: 1.25, 2). */
+  streakChip: (n, m) => `STREAK ${n} ×${m}`,
+  /** "GOLD CHEST ×10": the gold chest's multiplier `m` (a number: 10, 2.5). */
+  goldChip: (m) => `GOLD CHEST ×${m}`,
   stageBanner: (n) => `Stage ${n} · Monsters grow stronger`,
 });
 Object.assign(S, {

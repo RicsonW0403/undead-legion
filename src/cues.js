@@ -90,11 +90,11 @@ export function beatCues(ev, before, { i, speed }) {
       break;
     case 'kill': {
       add('killChime', 0);
-      if (ev.mult > 100) add('streakUp', K.reward, { n: Math.max(0, (ev.streak ?? 1) - 1) });
+      if (ev.mult > 100) add('streakUp', K.popup.pop[0], { n: Math.max(0, (ev.streak ?? 1) - 1) }); // as its chip pops
       if (ev.ahead?.stage != null) add('stageUp', K.stage[0]);
       const first = ev.ahead?.chests?.[0];
       if (first) { add('chestDrop', K.chest.burst, { kind: first, sec: s(K.chest.land - K.chest.burst) }); add('chestLand', K.chest.land, { kind: first }); }
-      add('coinIn', K.coins[1]); // it lands in the next beat: scheduled ahead, and Skip's hush cuts it
+      add('coinIn', K.popup.fly[1]); // the popup lands on TOTAL (a chest's or a stage's kill holds on after it)
       break;
     }
     case 'heal': chest('heal'); break;
