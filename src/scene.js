@@ -757,6 +757,7 @@ const SUMMON_GOLD = { fill: '#ffd04a', edge: '#07040a', text: '#07040a' }; // th
  */
 const SWEEP = {
   h: 200, word: 130, top: 56, low: 60, lh: 0.9, gap: 40, edge: 6, fade: 0.2, steps: 8, outline: 7, glow: 30,
+  least: 9, // the two small lines never draw under 9 CSS px: where the window is short (320×568) the band grows to fit
   over: 1.1, // it comes from, and goes to, 110 % of the window's width away
   fill: [7, 4, 10, 0.92], line: '#efe6d2', ink: '#07040a',
   gold: '#ffd04a', red: '#ff3a2a', purple: '#b46aff',
@@ -3719,8 +3720,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   /**
    * A beat's sweeping banner at progress t (the demo's `banners`): a band across the window's full width, centred in it
-   * and 200 / 1080 of its height, dark fading to clear at its sides, with borders in its colour; the big word, then its
-   * two lines on the right, made smaller together if they would not fit. It sweeps in from the left over
+   * and 200 / 1080 of its height (larger where its two small lines would be under SWEEP.least CSS px: the band and the
+   * big word grow with them), dark fading to clear at its sides, with borders in its colour; the big word, then its two
+   * lines on the right, made smaller together if they would not fit (the lines never under SWEEP.least: the word gives). It sweeps in from the left over
    * TL.banner.sweep (ease-out), holds, and sweeps out right (ease-in), in beat ms (at the beat's speed); with reduced
    * motion it only shows, still, for the hold. Clipped to the window.
    */
@@ -3740,7 +3742,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     else if (ms >= z - sweep) dx = SWEEP.over * W * easeIn((ms - (z - sweep)) / sweep);
     dx = Math.round(dx);
     if (dx <= -W || dx >= W) return; // wholly outside the window
-    const u = inside.h / 1080; // the demo's unit
+    // the demo's unit, at least what puts the smaller line at SWEEP.least CSS px, and never a band taller than the window
+    const least = Math.ceil(SWEEP.least * L.dpr);
+    const u = Math.min(inside.h / SWEEP.h, Math.max(inside.h / 1080, least / SWEEP.top));
     const h = Math.round(SWEEP.h * u);
     const top = Math.round(inside.y + (inside.h - h) / 2);
     const x = inside.x + dx;
@@ -3766,8 +3770,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.fillRect(x, top + h - edge, W, edge);
     // the word and its two lines, made smaller together until they fit the window less its padding
     const room = W - 2 * L.pad;
-    const sizes = k => ({ word: Math.max(1, Math.floor(SWEEP.word * u * k)), top: Math.max(1, Math.floor(SWEEP.top * u * k)),
-      low: Math.max(1, Math.floor(SWEEP.low * u * k)), gap: Math.round(SWEEP.gap * u * k) });
+    const sizes = k => ({ word: Math.max(1, Math.floor(SWEEP.word * u * k)), top: Math.max(least, Math.floor(SWEEP.top * u * k)),
+      low: Math.max(least, Math.floor(SWEEP.low * u * k)), gap: Math.round(SWEEP.gap * u * k) });
     const widths = f => {
       const word = textWidth(v.word, f.word, 400, PIXEL);
       const lines = Math.max(textWidth(v.top, f.top, 400, PIXEL), textWidth(v.low, f.low, 400, PIXEL));

@@ -2981,8 +2981,10 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
       expect(bandTop, tag).toBeGreaterThan(inside.y)
       expect(bandTop, tag).toBeGreaterThanOrEqual((layout.meter.y + layout.meter.h) * dpr)
       expect(bandBottom, tag).toBeLessThanOrEqual(L.laneBottom)
-      // the demo's 200 of 1080
-      expect(Math.abs(bandBottom - bandTop - (200 * inside.h) / 1080), tag).toBeLessThanOrEqual(2)
+      // the demo's 200 of 1080, grown where its small lines would draw under 9 CSS px (320×568 only)
+      const want = 200 * Math.max(inside.h / 1080, (9 * dpr) / 56)
+      expect(Math.abs(bandBottom - bandTop - want), tag).toBeLessThanOrEqual(2)
+      if (w !== 320) expect(Math.abs(bandBottom - bandTop - (200 * inside.h) / 1080), `${tag} unchanged`).toBeLessThanOrEqual(2)
       for (const str of strs) {
         const [l, r] = lineExtent(calls, str)
         const { y } = textAt(calls, str)!
@@ -2991,6 +2993,46 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
         expect(r, `${str} ${tag}`).toBeLessThanOrEqual(L.laneX + L.laneW - L.pad)
         expect(y - size / 2, `${str} ${tag}`).toBeGreaterThanOrEqual(bandTop)
         expect(y + size / 2, `${str} ${tag}`).toBeLessThanOrEqual(bandBottom)
+      }
+    }
+  })
+
+  it('at 320×568 the two small lines never draw under 9 CSS px, and the band, sweep included, stays inside the battle window', () => {
+    const cases: [string, object, any, string[], string, number][] = [
+      ['stage 2', stageKill(2).st, stageKill(2).k, ['NEW STAGE', 'MORE TIER-2 MONSTERS'], '#ffd04a', 300],
+      ['stage 7', stageKill(7).st, stageKill(7).k, STAGE7.slice(1), '#ff3a2a', 300],
+      ['boss', giantSt, bossEv, BOSS_TEXTS.slice(1), '#b46aff', 0],
+    ]
+    for (const dpr of [1, 3]) for (const [name, s, b, lines, color, a] of cases) {
+      const L = computeLayout(320 * dpr, 397 * dpr, dpr, 40)
+      const inside = { x: L.laneX, y: L.laneTop + L.hudH, w: L.laneW, h: L.laneBottom - L.laneTop - L.hudH }
+      for (const ms of [a + 60, a + 150, a + 299, a + 300, a + 800, a + 1300, a + 1450, a + 1550]) {
+        const tag = `${name} @${dpr} ${ms} ms`
+        const { calls } = frame(s, b, ms, { w: 320, h: 397, dpr })
+        const bandAt = calls.findIndex(([k, x]) => k === 'fillRect' && x[2] === L.laneW && rectsIn(calls, color).some((r) => r[1] === x[1] && r[3] === x[3]))
+        expect(bandAt, tag).toBeGreaterThan(0)
+        // clipped to the window's inside before the band is drawn: the sweep never shows outside it
+        const clip = calls.slice(0, bandAt).map(([k, x], i) => [k, x, i] as const).filter(([k]) => k === 'rect').at(-1)!
+        expect(clip[1].map(Number), tag).toEqual([inside.x, inside.y, inside.w, inside.h])
+        expect(calls.slice(clip[2], bandAt).some(([k]) => k === 'clip'), tag).toBe(true)
+        const [top, bottom] = borders(calls, color, L)
+        expect(top[1], tag).toBeGreaterThanOrEqual(inside.y)
+        expect(bottom[1] + bottom[3], tag).toBeLessThanOrEqual(inside.y + inside.h)
+        for (const str of lines) {
+          if (!textAt(calls, str)) continue // swept wholly out of the window
+          expect(styleOf(calls, str)!.size / dpr, `${str} ${tag}`).toBeGreaterThanOrEqual(9)
+          const { y } = textAt(calls, str)!
+          expect(y - styleOf(calls, str)!.size / 2, `${str} ${tag}`).toBeGreaterThanOrEqual(top[1])
+          expect(y + styleOf(calls, str)!.size / 2, `${str} ${tag}`).toBeLessThanOrEqual(bottom[1] + bottom[3])
+        }
+        if (ms === a + 800) {
+          // at the hold, beside the big word and inside the window's padding
+          for (const str of lines) {
+            const [l, r] = lineExtent(calls, str)
+            expect(l, `${str} ${tag}`).toBeGreaterThan(lineExtent(calls, name === 'boss' ? 'BOSS' : `STAGE ${name.slice(6)}`)[1])
+            expect(r, `${str} ${tag}`).toBeLessThanOrEqual(L.laneX + L.laneW - L.pad)
+          }
+        }
       }
     }
   })
