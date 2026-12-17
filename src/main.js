@@ -466,7 +466,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       const r = st.rules;
       if (!r?.buyFeature?.enabled || !spinAllowed() || st.auto || st.retry) return;
       // the row passes the price it showed: if the rules change while the dialog is open, the buy says so instead
-      openBuy({ prices: r.buyFeature.price, bet: st.bet, balance: st.shown, ranges: [1, 2, 3].map((t) => soldierRange(r, t)) }, (t, price) => { sfx.click(); void game.buy(t, price); });
+      openBuy({ prices: r.buyFeature.price, bet: st.bet, balance: st.shown, ranges: [1, 2, 3].map((t) => soldierRange(r, t)), quotas: r.boss.quota, prizes: r.boss.prize }, (t, price) => { sfx.click(); void game.buy(t, price); });
     },
     mute: () => { if (sfx.toggleMute()) sfx.hush(); draw(); },
     // ⌂ in the hub's iframe asks the hub to close the game; opened directly it is a plain link to the games site

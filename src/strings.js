@@ -195,6 +195,13 @@ Object.assign(S, {
   buyTier: (t, r) => `Tier ${t} · ${range(r)} ${r.max === 1 ? 'soldier' : 'soldiers'}`,
   buyPrice: (p) => `${p}×`,
   buyCost: (c) => `${c} coins`,
+  // Part 3 Task 7: the Buy Feature cards (the demo's `buy`): a card per tier, its Giant, three rows, the price button.
+  buyModalTitle: 'BUY FEATURE',
+  buyCardTier: (t) => `TIER ${t}`,
+  buySoldiers: (r) => `SOLDIERS ${range(r)}`,
+  buyKills: (quota) => `KILLS TO BOSS ${grouped(quota)}`,
+  /** The tier's Clear Prize (hundredths of a bet): "BOSS REWARD 532×", as the Feature result writes it. */
+  buyReward: (prize) => `BOSS REWARD ${S.resultWhole(prize * 100)}`,
   /** Under Spin: what a spin costs; under Buy Feature: what the cheapest tier costs. */
   spinCost: (c) => `${c} ${c === '1' ? 'coin' : 'coins'}`,
   buyFrom: (c) => `from ${c} ${c === '1' ? 'coin' : 'coins'}`,

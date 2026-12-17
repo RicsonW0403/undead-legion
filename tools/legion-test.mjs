@@ -828,10 +828,13 @@ await group('Buy Feature', 'speed=4', async ({ page }) => {
   check('BUY shows and is enabled when idle', await visible(page, '#buy-btn') && !(await disabled(page, '#buy-btn')));
   await page.click('#buy-btn');
   await page.waitForSelector('#modal:not([hidden]) .buy-row');
-  const rows = await page.$$eval('.buy-row', (rs) => rs.map((r) => [r.querySelector('.buy-tier').textContent, r.querySelector('.buy-price').textContent, r.querySelector('.buy-cost').textContent]));
-  check('the dialog lists the three tiers at their price and cost at bet 1', JSON.stringify(rows)
-    === JSON.stringify(BUY.price.map((p, k) => [S.buyTier(k + 1, RANGES[k]), S.buyPrice(p), S.buyCost(coins(BET * p))])), JSON.stringify(rows));
-  check('the dialog shows the title and the note', await text(page, '#modal-title') === S.buyTitle && (await text(page, '#modal .modal-body')).includes(S.buyNote));
+  const rows = await page.$$eval('.buy-row', (rs) => rs.map((r) => [r.classList.contains('buy-card'), r.querySelector('.buy-tier').textContent, r.querySelector('.buy-price').textContent, r.querySelector('.buy-cost').textContent,
+    [...r.querySelectorAll('.buy-line')].map((l) => l.textContent), r.querySelector('img.buy-art')?.getAttribute('src')?.includes('boss-')]));
+  check('the dialog lists three cards: tier, soldiers, kills to boss, reward, price and cost at bet 1', JSON.stringify(rows)
+    === JSON.stringify(BUY.price.map((p, k) => [true, S.buyCardTier(k + 1), S.buyPrice(p), S.buyCost(coins(BET * p)),
+      [S.buySoldiers(RANGES[k]), S.buyKills(RULES.boss.quota[k]), S.buyReward(RULES.boss.prize[k])], true])), JSON.stringify(rows));
+  check('the dialog shows the title and the note, and no RTP', await text(page, '#modal-title') === S.buyModalTitle && (await text(page, '#modal .modal-body')).includes(S.buyNote)
+    && !/RTP/i.test(await text(page, '#modal .modal-body')));
   await page.screenshot({ path: 'shots/game-buy-390x844.png' });
   await page.click('.buy-go[data-tier="2"]');
   check('Buy closes the dialog', !(await visible(page, '#modal')));
