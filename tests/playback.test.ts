@@ -3,11 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
-// @ts-expect-error plain JS module without types
-import { trailValue } from '../src/fx.js'
 import { forced, openingDraw } from './draws.ts'
 
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) })
@@ -457,7 +455,7 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
       fall: 1100, bossHit: 600, bossCounter: 640 })
     expect(beatMs({ e: 'hit', dmg: 9, crit: false, monsterHp: 0 })).toBe(390)
     expect(beatMs({ e: 'hit', dmg: 9, crit: true, monsterHp: 0 })).toBe(430)
-    expect(beatMs({ e: 'bossHit', dmg: 9, crit: true, bossHp: 5 })).toBe(640)
+    expect(beatMs({ e: 'bossHit', dmg: 9, crit: true, bossHp: 5 })).toBe(620) // 600 + bossCritStop 60 − stop 40
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 }
     expect(beatMs({ ...kill, ahead: { chests: ['heal'], stage: null } })).toBe(1580)
     expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1900)
@@ -540,10 +538,42 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     let s = { ...initialState(), soldier: sold(1), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
     s = apply(s, { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 25_090 })
     expect(s.bossTrail).toEqual({ from: 26_090, age: 380 })
-    const top = trailValue(26_090, 25_090, 380 + 220, TRAIL.boss)
+    const top = giantTrail(26_090, 25_090, 380 + 220)
     expect(apply(s, { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 24_090 }).bossTrail).toEqual({ from: top, age: 380 })
     expect(apply(s, { e: 'bossCounter', dmg: 600, soldierHp: 10 }).bossTrail).toBeNull()
     for (const e of [{ e: 'boss', tier: 1, hp: 4_320, counter: 300 }, { e: 'exitFeature' }]) expect(apply(s, e).bossTrail).toBeNull()
+  })
+  it('the Armored Giant (Task 5): a 60 ms crit stop (620 ms beat), and its ghost holds 400 ms then drains over 500 ms with ease-in', () => {
+    expect(TRAIL.boss).toEqual({ hold: 400, drain: 500 })
+    expect(TL.hit.bossCritStop).toBe(60)
+    expect(TL.hit.critStop).toBe(80) // a monster's crit keeps its stop
+    const crit = { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }
+    expect(beatMs(crit)).toBe(620)
+    expect(beatMs({ ...crit, crit: false })).toBe(600)
+    expect(beatWarps(crit)).toEqual([{ at: 220, len: 60, rate: 0 }])
+    expect(beatWarps({ e: 'hit', dmg: 50, crit: true, monsterHp: 0 })).toEqual([{ at: 220, len: 80, rate: 0 }])
+    expect(beatClock(crit, 250 / 620, false).anim).toBe(220) // frozen at contact for 60 ms
+    expect(beatClock(crit, 300 / 620, false).anim).toBeCloseTo(240)
+    // the ghost: 1,000 HP lost
+    expect(giantTrail(2_000, 1_000, 0)).toBe(2_000)
+    expect(giantTrail(2_000, 1_000, 400)).toBe(2_000)
+    expect(giantTrail(2_000, 1_000, 650)).toBeCloseTo(2_000 - 1_000 * 0.25) // ease-in: u² at u = 0.5
+    expect(giantTrail(2_000, 1_000, 525)).toBeCloseTo(2_000 - 1_000 * 0.0625)
+    expect(giantTrail(2_000, 1_000, 900)).toBe(1_000)
+    // carried into the next beat while it drains: gone 900 ms after contact
+    let s = { ...initialState(), soldier: sold(1), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
+    s = apply(s, crit)
+    expect(s.bossTrail).toEqual({ from: 26_090, age: 400 })
+    expect(apply(s, { e: 'bossCounter', dmg: 600, soldierHp: 10 }).bossTrail).toBeNull()
+  })
+  it('annotate (Task 5): the boss beat carries the Giant\'s tier for its bar\'s title, the Feature Spin\'s when the event has none', () => {
+    const boss = { e: 'boss', tier: 2, hp: 9_890, counter: 450 }
+    const ev = deepFreeze([{ e: 'enterFeature', tier: 2 }, boss])
+    expect(annotate(ev)[1]).toBe(ev[1]) // it has one: the same object
+    const { tier: _, ...bare } = boss
+    const a = annotate(deepFreeze([{ e: 'enterFeature', tier: 3 }, bare]))
+    expect(a[1]).toEqual({ ...bare, tier: 3 })
+    expect(annotate(a)).toEqual(a)
   })
   it('payIn: a kill leaves its pay flying in, aged by the next beats, gone once the roll is over', () => {
     let s = apply({ ...initialState(), total: 1_000 }, { e: 'kill', pay: 500, total: 1_500, streak: 1, mult: 100, ahead: { chests: [], stage: null } })

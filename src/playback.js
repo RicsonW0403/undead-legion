@@ -1,7 +1,7 @@
 // The playback model: pure, no DOM. An event script is folded into a SceneState (the shape src/scene.js reads), each
 // event gets a duration, and the balance stays held back until the round has played.
 import { coins, mult } from './format.js';
-import { hash, rand, trailValue, warp } from './fx.js';
+import { easeIn, hash, rand, trailValue, warp } from './fx.js';
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts';
 import { LINES, linesOf, layoutReels } from '../server/reels.ts';
 import { S } from './strings.js';
@@ -13,7 +13,7 @@ import { S } from './strings.js';
  * after it (payIn); `heal` is ms into a chest's opening.
  */
 export const TL = {
-  hit: { windup: 90, contact: 220, stop: 40, critStop: 80, back: [380, 560], toKill: 130 },
+  hit: { windup: 90, contact: 220, stop: 40, critStop: 80, bossCritStop: 60, back: [380, 560], toKill: 130 },
   counter: { windup: 150, contact: 270, stop: 40, back: [420, 600] },
   kill: { fade: [60, 330], souls: [100, 650], soldierBack: [30, 210],
     chest: { burst: 150, land: 450, end: 650 }, stage: [300, 1100],
@@ -121,8 +121,13 @@ export function summonMoments(ev) {
   return { level, head, merge, flight, drop, land, end: land + (level === 3 ? T.l3Tail : T.tail) };
 }
 
-/** Health-bar trails: the old value held for `hold` ms after contact, then drained over `drain` ms. */
-export const TRAIL = { fighter: { hold: 120, drain: 240 }, boss: { hold: 200, drain: 800 }, gain: { hold: 120, drain: 240 } };
+/**
+ * Health-bar trails: the old value held for `hold` ms after contact, then drained over `drain` ms. The Armored Giant's
+ * is its bar's pale ghost (decision 18): it catches up 0.4 s after the red, over 0.5 s with ease-in (giantTrail).
+ */
+export const TRAIL = { fighter: { hold: 120, drain: 240 }, boss: { hold: 400, drain: 500 }, gain: { hold: 120, drain: 240 } };
+/** The Giant's ghost `ms` after contact: `from` for TRAIL.boss.hold, then down to `to` with ease-in. */
+export const giantTrail = (from, to, ms) => trailValue(from, to, ms, TRAIL.boss, easeIn);
 
 export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, counter: 640, kill: 1380, heal: 700, gold: 800,
   featureChest: 900, enterFeature: 2000, fall: 1100, takeover: 500, exitFeature: 1400, end: 900,
@@ -179,7 +184,7 @@ export function beatMs(ev, speed = 1) {
   if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
   // A killing hit hands over to the kill beat after its hit-stop (the soldier walks back during the kill).
   if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
-  if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.critStop - TL.hit.stop;
+  if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.bossCritStop - TL.hit.stop;
   if (e === 'reels' && Array.isArray(ev.cells)) return reelsMs(ev);
   if (e === 'summon' && hasFrom(ev)) return summonMoments(ev).end;
   if (e === 'kill') return ev.ahead?.stage != null ? KILL_MS.stage : ev.ahead?.boss === true ? KILL_MS.boss : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
@@ -191,8 +196,9 @@ export function beatMs(ev, speed = 1) {
 export function beatWarps(ev) {
   switch (ev?.e) {
     case 'hit':
-    case 'bossHit':
       return [{ at: TL.hit.contact, len: ev.crit ? TL.hit.critStop : TL.hit.stop, rate: 0 }];
+    case 'bossHit':
+      return [{ at: TL.hit.contact, len: ev.crit ? TL.hit.bossCritStop : TL.hit.stop, rate: 0 }];
     case 'counter':
     case 'bossCounter':
       return [{ at: TL.counter.contact, len: TL.counter.stop, rate: 0 }];
@@ -438,7 +444,7 @@ export function apply(state, ev) {
 function bossHitTrail(state, ev) {
   const old = state.bossTrail;
   const hp = state.boss.hp;
-  const top = old ? trailValue(old.from, hp, old.age + TL.hit.contact, TRAIL.boss) : hp;
+  const top = old ? giantTrail(old.from, hp, old.age + TL.hit.contact) : hp;
   return { from: Math.max(hp, top), age: beatMs(ev) - TL.hit.contact };
 }
 
@@ -530,7 +536,8 @@ function fold(state, ev) {
  * `from` (what an earlier big win of the round showed; 0 for now) to the round's total; the `end` of a capped round
  * gets `max` { to }: MAX WIN, counting to the cap's multiplier (total / PAY_UNIT). A V7.2 Feature Spin's exitFeature
  * (its `cleared` a boolean) gets `result` (featureResult): its result screen, with the big win before it; the end's
- * `from` is the highest such big win's `to`. Every other event is the same object. `rules`: the round's rules (null
+ * `from` is the highest such big win's `to`. The boss beat has `tier` (its Giant's, for the bar's title): one without it
+ * gets the Feature Spin's. Every other event is the same object. `rules`: the round's rules (null
  * for the defaults), for the banners that quote them.
  */
 export function annotate(events, rules = RULES) {
@@ -587,6 +594,10 @@ export function annotate(events, rules = RULES) {
         out.push({ ...rest, result });
       }
       feature = null;
+    } else if (ev?.e === 'boss' && ![1, 2, 3].includes(ev.tier) && [1, 2, 3].includes(s.featureTier)) {
+      // The Giant's bar names its tier: an event without one (none today) gets the Feature Spin's.
+      stageUp = null;
+      out.push({ ...ev, tier: s.featureTier });
     } else if (Object.hasOwn(CHESTS, ev?.e)) {
       const { stageAhead: _, ...chest } = ev;
       out.push(stageUp != null ? { ...chest, dropped: events[i - 1]?.e === 'kill', stageAhead: stageUp } : { ...chest, dropped: events[i - 1]?.e === 'kill' });

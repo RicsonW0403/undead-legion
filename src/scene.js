@@ -25,11 +25,12 @@
 // raises its soldier with its type line only. Queued soldiers show "?" for their boosts, which are revealed when
 // the soldier enters the fight (the first opening summon, each takeover). Reinforcements walk to the back of the queue
 // with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back. The Undead Lord
-// (twice a monster's height) stands on the monster's platform, kept inside the lane by its right edge; its name and
-// HP ("24,829 / 26,090", never a percentage) over its HP bar sit beside it over the walking room, as there is no room
-// above its head. It sinks back into the ground at its bossFall while the total rolls; the Feature result (cleared or
-// failed) is the full-screen overlay's (src/overlay.js), drawn over the exitFeature beat while the normal world returns
-// under it. A round capped at bossFall ends with the Lord gone (its HP is 0).
+// (the Armored Giant, twice a monster's height) stands on the monster's platform, kept inside the lane by its right
+// edge; its bar spans the window's top (Part 3 Task 5: "ARMORED GIANT · TIER n" and its HP, "24,829 / 26,090", never a
+// percentage, over the red fill and its pale ghost). It sinks back into the ground at its bossFall while the total
+// rolls; the Feature result (cleared or failed) is the full-screen overlay's (src/overlay.js), drawn over the
+// exitFeature beat while the normal world returns under it. A round capped at bossFall ends with the Lord gone (its HP
+// is 0).
 //
 // Everything is drawn at an integer pixel scale chosen from the canvas size, with smoothing off, on a backing store of
 // CSS size × devicePixelRatio, so pixels stay crisp. Two framed objects on a dark wall: the slot cabinet (an iron body
@@ -52,7 +53,7 @@
 import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
-import { BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, featureBannerMs, readBoard, spinStops, summonMoments } from './playback.js';
+import { BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, featureBannerMs, giantTrail, readBoard, spinStops, summonMoments } from './playback.js';
 import { drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
@@ -249,13 +250,39 @@ export function bannerBand(L, scale = 1.6) {
   return { cy: Math.round(cy), h };
 }
 
-/** Fit the giant below the centred health bar, with its feet on the walkway. */
+/**
+ * The Armored Giant's bar (Part 3 Task 5, the demo's `boss`), device px: across the battle window's top under the stats
+ * bar, from a margin in on the left to a margin in on the right, less the speed button's room while it is in the
+ * window's corner (placeSpeed; 64 CSS px before it is measured). Its name row (the title on the left, "hp / max" on the
+ * right, at `size` or less, centred on `nameY`) is over the track. `x`, `w`, `trackY`, `trackH`: the track's inside
+ * (`w` 0 where it would be narrower than 4 fonts); round it a `border`, a `ring` and a glow as wide as the ring (`pad`
+ * in all); `bottom`: under the glow, with a gap.
+ */
+function giantMeter(L) {
+  const unit = Math.max(1, Math.round(L.dpr));
+  const margin = Math.round(L.font * 0.5);
+  const speed = L.speedOut ? 0 : L.speedWidth || 64 * L.dpr; // no room kept once the button is in the top bar
+  const border = Math.max(unit, Math.round(L.font * 0.1));
+  const ring = Math.max(unit, Math.round(L.font * 0.08));
+  const pad = border + 2 * ring;
+  const x = L.laneX + margin + pad;
+  const room = Math.floor(L.laneX + L.laneW - margin - speed - pad - x);
+  const w = room >= 4 * L.font ? room : 0; // a lane too narrow for its title and HP draws none
+  const top = L.laneTop + L.hudH + 3 * unit;
+  const rowH = Math.round(L.font * 0.8);
+  const trackY = top + rowH + unit + pad;
+  const trackH = Math.round(L.font * 0.7);
+  return { unit, x, w, top, nameY: top + Math.round(rowH / 2), size: Math.round(L.font * 0.95), trackY, trackH, border, ring, pad,
+    bottom: trackY + trackH + pad + 2 * unit };
+}
+
+/** Fit the giant below its health bar (or the speed button, whichever reaches lower), with its feet on the walkway. */
 function giantBoxOf(L, tier) {
   const s = L.s;
   const info = spriteInfo(ASSETS.boss[tier - 1]) ?? { w: 1, h: 1, cols: [0, 0], top: 0, facing: 'front' };
   const feet = L.py + 2 * s;
   const gap = Math.max(2, Math.round(L.font * 0.15));
-  const byTop = feet - (L.laneTop + L.hudH + Math.max(Math.round(L.font * 1.45) + 10 * Math.round(L.dpr), L.speedHeight ?? 0) + gap);
+  const byTop = feet - (Math.max(giantMeter(L).bottom, L.laneTop + L.hudH + (L.speedHeight ?? 0)) + gap);
   const byWidth = Math.floor((Math.floor(L.laneW / 2) * info.h) / info.w);
   const widthOf = h => Math.round((info.w * h) / info.h);
   const centre = L.platforms[4] + (PLATFORM_W / 2) * s;
@@ -699,6 +726,18 @@ export function counterMotion(a, reach, sp) {
 const TINT = { white: '#FFFFFF', crit: '#FFD34D', soldier: '#FF6060', heal: '#4CFF7A' };
 const FLASH_MS = 150; // FX-09: the flash fades over 150 ms from contact
 const VIGNETTE_MS = 250; // B4: the counter's red vignette
+/**
+ * The Armored Giant's bar and its hits (Part 3 Task 5, the demo's `boss`): the track and its rings, the red fill with
+ * its stripes (28 of 32 red) and its light and dark rows, the pale ghost; the fill drops over `drop` ms from contact.
+ * A crit: "CRIT!" turned `tilt` degrees over its white number, both from the stop's end; the slash (`slashMs` from
+ * contact); the red flash over the window (`flash`: from the stop's end, `peak` alpha easing out to nothing).
+ */
+const GIANT = {
+  ring: '#8a2020', border: '#07040a', track: '#2a0608', glow: 'rgba(255, 40, 30, .3)',
+  fill: '#ff3a2a', stripe: '#c8201a', light: '#ff8a6a', dark: '#8a1010', ghost: '#fff3b0',
+  title: '#ff3a2a', hp: '#efe6d2', crit: '#ff2a1a', number: '#ffffff', outline: '#07040a', slash: ['#ffffff', '#ffd04a'],
+  drop: 120, tilt: -8, slashMs: 220, flash: { ms: 260, peak: 0.95, rgb: '255, 58, 42' },
+};
 const FALL_GRAY = 0.65; // B9: the window desaturated to 35 %
 
 // The normal world's opening summon (R6, TL.summon): the winning cells framed, the orbs, the flight and the landing.
@@ -751,6 +790,7 @@ export function orbPath(from, to, u, { lift = 0, top = -Infinity } = {}) {
  * heal's opening the soldier flashes green. The normal world's opening summon (summonTimes) adds three fields:
  * `flashWhite` (0..1, a white flash over the window), `dim` (0..1, the window darkened) and `letterbox` (spec px, the
  * bars' height); it shakes S1 / S2 / S3 by level from its landing and flashes the soldier in its type's colour (GLOW).
+ * A bossHit adds `flashRed` (0..1, the window's red flash: a crit's, GIANT.flash).
  * `reduced` (the player's prefers-reduced-motion) turns off the shake and the flashes; the vignette, the grey, the dim
  * and the letterbox stay.
  */
@@ -772,6 +812,12 @@ export function beatFx(beat, t, reduced, speed = 1) {
       fx.tintMonster = beat.crit ? TINT.crit : TINT.white;
       fx.flashMonster = flash(since);
       if (since >= 0) shake(beat.crit ? SHAKE.S2 : SHAKE.S1, since);
+      if (beat.e === 'bossHit') {
+        // Task 5: a crit on the Giant flashes the window red once its stop is over (real ms)
+        const after = ms - TL.hit.contact - TL.hit.bossCritStop;
+        const on = beat.crit && after >= 0 && after < GIANT.flash.ms;
+        fx.flashRed = on ? GIANT.flash.peak * (1 - easeOut(after / GIANT.flash.ms)) : 0;
+      }
       break;
     }
     case 'counter':
@@ -841,7 +887,8 @@ export function beatFx(beat, t, reduced, speed = 1) {
       break;
     }
   }
-  if (reduced) Object.assign(fx, { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0 }, 'flashWhite' in fx ? { flashWhite: 0 } : {});
+  if (reduced) Object.assign(fx, { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0 }, 'flashWhite' in fx ? { flashWhite: 0 } : {},
+    'flashRed' in fx ? { flashRed: 0 } : {});
   return fx;
 }
 
@@ -1123,29 +1170,40 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     return ceil + drop + h - last / 2;
   }
   /**
-   * Lines of floating text, top to bottom (`str`, and each its own `size`, `color`, `pop`, `weight`), the last centred
-   * at (x, y), `age` ms after they appeared. Each pops to its `pop` scale and back over the first 120 ms; together they
-   * rise `rise` spec px over `life` ms (ease-out) and fade over its last quarter. Each line stays between `left` and
-   * `right` (device px; the lane, by default) where it fits, and the stack's top no higher than `ceil` (under the stats
-   * bar, by default: the stack moves down whole).
+   * Lines of floating text, top to bottom (`str`, and each its own `size`, `color`, `pop`, `weight`, and `family` and
+   * `stroke` where not the default face), the last centred at (x, y), `age` ms after they appeared. Each pops to its
+   * `pop` scale and back over the first 120 ms; together they rise `rise` spec px over `life` ms (ease-out) and fade
+   * over its last quarter. Each line stays between `left` and `right` (device px; the lane, by default) where it fits,
+   * and the stack's top no higher than `ceil` (under the stats bar, by default: the stack moves down whole). `tilt`
+   * (degrees) turns the stack about its centre; its top then keeps under `ceil` by the rise of its widest line's end.
    */
-  function floatLines(lines, x, y, age, { life = 800, rise = 40, left = null, right = null, ceil = null } = {}) {
+  function floatLines(lines, x, y, age, { life = 800, rise = 40, left = null, right = null, ceil = null, tilt = 0 } = {}) {
     if (!(age >= 0 && age < life) || !lines.length) return;
     const gap = lineGap();
     const { rows, h, last } = stackOf(lines);
+    const turn = (tilt * Math.PI) / 180;
+    const widest = () => Math.max(...rows.map(r => textWidth(r.str, Math.round(r.size * Math.max(1, r.pop ?? 1)), r.weight, r.family)));
+    const lift = turn ? Math.ceil((widest() / 2) * Math.abs(Math.sin(turn))) : 0;
     let top = y + last / 2 - Math.round(easeOut(age / life) * rise * L.sp) - h;
-    top = Math.max(top, ceil ?? L.laneTop + L.hudH + gap);
+    top = Math.max(top, (ceil ?? L.laneTop + L.hudH + gap) + lift);
     faded(1 - span(age, life * 0.75, life), () => {
+      if (turn) {
+        const cy = top + h / 2;
+        ctx.translate(x, cy);
+        ctx.rotate(turn);
+        ctx.translate(-x, -cy);
+      }
       for (const r of rows) {
         const px = age < 120 ? Math.round(r.size * (1 + ((r.pop ?? 1) - 1) * Math.sin((Math.PI * age) / 120))) : r.size;
         // Between `left` and `right` where it fits there, else anywhere in the lane (the lane wins: never clipped).
-        const half = textWidth(r.str, px, r.weight) / 2;
+        const half = textWidth(r.str, px, r.weight, r.family) / 2;
         const laneLo = L.laneX + L.pad + half;
         const laneHi = Math.max(laneLo, L.laneX + L.laneW - L.pad - half);
         const lo = Math.max(laneLo, (left ?? -Infinity) + half);
         const hi = Math.min(laneHi, (right ?? Infinity) - half);
         faded(r.alpha ?? 1, () => {
-          text(r.str, lo <= hi ? clamp(x, lo, hi) : clamp(x, laneLo, laneHi), top + r.h / 2, { size: px, color: r.color ?? '#ffffff', align: 'center', weight: r.weight });
+          text(r.str, lo <= hi ? clamp(x, lo, hi) : clamp(x, laneLo, laneHi), top + r.h / 2,
+            { size: px, color: r.color ?? '#ffffff', align: 'center', weight: r.weight, family: r.family, stroke: r.stroke });
         });
         top += r.h + gap;
       }
@@ -1196,6 +1254,25 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.arc(x, y, r, a0 + i * seg, a0 + (i + 1) * seg);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  /**
+   * A crit's slash across the Armored Giant (the demo's): a stepped pixel diagonal from top right to bottom left, white
+   * with a gold lower edge, 60 cells of about `size` / 60 device px square about (x, y), held for GIANT.slashMs from
+   * contact (`age`: real ms since it).
+   */
+  function giantSlash(x, y, size, age) {
+    if (!(age >= 0 && age < GIANT.slashMs)) return;
+    const c = Math.max(1, Math.round(size / 60));
+    const x0 = Math.round(x - 30 * c);
+    const y0 = Math.round(y - 30 * c);
+    ctx.save();
+    GIANT.slash.forEach((color, k) => {
+      const [from, w] = k === 0 ? [58, 3] : [61, 2];
+      ctx.fillStyle = color;
+      for (let i = 0; i < 60; i++) ctx.fillRect(x0 + (from - i) * c, y0 + i * c, w * c, 2 * c);
+    });
     ctx.restore();
   }
 
@@ -2205,59 +2282,60 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   let giant = null;
   const lordBox = () => giant?.box ?? giantBoxOf(L, 1);
 
-  // Keep the bar symmetric about the battlefield, leaving space for the speed control.
-  function bossMeter() {
-    const unit = Math.max(1, Math.round(L.dpr));
-    const cx = L.laneX + L.laneW / 2;
-    const speed = L.speedOut ? 0 : L.speedWidth || 64 * L.dpr; // no room kept once the button is in the top bar
-    const barW = Math.max(0, Math.floor(Math.min(.67 * L.laneW, L.laneW - 2 * (speed + 9 * unit))));
-    const barH = Math.round(L.font * 1.45);
-    const y = L.laneTop + L.hudH + 6 * unit;
-    return { unit, cx, barW, barH, y, bottom: y + barH + 4 * unit };
-  }
+  /** The Armored Giant's bar at this layout (giantMeter): its `bottom` is what the labels and numbers keep under. */
+  const bossMeter = () => giantMeter(L);
 
-  function drawLordLabels(boss, hp, trail) {
-    const { unit: u, cx, barW: w, barH: h, y } = bossMeter();
-    if (w <= 0) return; // a lane too narrow for the meter
+  /**
+   * The Armored Giant's bar (bossMeter; the demo's `boss`): its glow, the #8a2020 ring and the #07040a border round the
+   * dark track; the pale ghost to `trail` behind the red fill to `fill` (its stripes, and its light and dark rows); over
+   * it "ARMORED GIANT · TIER n" in red on the left and "hp / max" on the right, in Jersey with #07040a outlines (both
+   * smaller where they would not fit side by side). Nothing in a lane too narrow for it.
+   */
+  function drawGiantBar(boss, hp, fill, trail) {
+    const M = bossMeter();
+    const { unit: u, x, w, trackY: y, trackH: h, border, ring } = M;
+    if (w <= 0) return;
     const max = Math.max(1, num(boss.maxHp, 1));
-    const hpStr = S.lordHp(Math.max(0, Math.round(num(hp))), max);
-    const x = Math.round(cx - w / 2);
-    const rect = (dx, dy, width, height, color) => {
+    const width = v => Math.round((w * clamp(num(v), 0, max)) / max);
+    const rect = (rx, ry, rw, rh, color) => {
       ctx.fillStyle = color;
-      ctx.fillRect(x + dx, y + dy, width, height);
+      ctx.fillRect(rx, ry, rw, rh);
     };
-    rect(-4*u, -4*u, w+8*u, h+8*u, '#190e1c');
-    rect(-3*u, -3*u, w+6*u, h+6*u, '#b37536');
-    rect(-2*u, -3*u, w+4*u, u, '#ffdf8a');
-    drawBar(cx, y, { hp, max, color: '#ce1839', trail, w, h, empty: '#3a1418' });
-    for (let i = 1; i < 10; i++) {
-      const tick = Math.round(w * i / 10);
-      rect(tick, 0, u, 3*u, '#441327');
-      rect(tick, h-3*u, u, 3*u, '#441327');
+    ctx.save();
+    const round = (d, color) => rect(x - d, y - d, w + 2 * d, h + 2 * d, color);
+    round(M.pad, GIANT.glow);
+    round(border + ring, GIANT.ring);
+    round(border, GIANT.border);
+    rect(x, y, w, h, GIANT.track);
+    const fw = width(fill);
+    const gw = trail == null ? 0 : width(trail);
+    if (gw > fw) rect(x + fw, y, gw - fw, h, GIANT.ghost);
+    if (fw > 0) {
+      rect(x, y, fw, h, GIANT.fill);
+      // 28 red to 4 dark (of the demo's 64 px track): a stripe of p every 8 p, from the bar's left
+      const p = Math.max(u, Math.round(h / 16));
+      for (let sx = 7 * p; sx < fw; sx += 8 * p) rect(x + sx, y, Math.min(p, fw - sx), h, GIANT.stripe);
+      const inset = Math.max(u, Math.round((h * 10) / 64));
+      rect(x, y, fw, inset, GIANT.light);
+      rect(x, y + h - inset, fw, inset, GIANT.dark);
     }
-    // Stepped gold finials with ruby centres.
-    for (const end of [0, w]) {
-      const mid = Math.round(h / 2);
-      for (let i = -5; i <= 5; i++) {
-        const r = 6 - Math.abs(i);
-        rect(end-r*u, mid+i*u, 2*r*u, u, '#180f20');
-        if (r > 1) rect(end-(r-1)*u, mid+i*u, 2*(r-1)*u, u, i < 0 ? '#ffe091' : '#c58036');
-        if (r > 3) rect(end-(r-3)*u, mid+i*u, 2*(r-3)*u, u, i < 0 ? '#ff5362' : '#990d37');
-      }
-    }
+    ctx.restore();
+    const title = S.giantBar(giant?.tier ?? 1);
     const maxStr = S.lordHp(max, max);
-    let size = L.font;
-    while (size > 1 && textWidth(S.undeadLord, size) + textWidth(maxStr, size) > w - 20*u) size--;
-    const ty = y + h / 2 + 1;
-    text(S.undeadLord, x + 7*u, ty, { size, color: '#ffe4a0' });
-    text(hpStr, x + w - 7*u, ty, { size, align: 'right', color: '#fffaf1' });
+    const gap = Math.round(L.font * 0.6);
+    let size = M.size;
+    while (size > 1 && textWidth(title, size, 400, PIXEL) + gap + textWidth(maxStr, size, 400, PIXEL) > w) size--;
+    const pixel = { size, weight: 400, stroke: GIANT.outline, family: PIXEL };
+    text(title, x, M.nameY, { ...pixel, color: GIANT.title });
+    text(S.lordHp(Math.max(0, Math.round(num(hp))), max), x + w, M.nameY, { ...pixel, align: 'right', color: GIANT.hp });
   }
   /**
    * The giant of this frame's tier, facing left: `rise` (0..1) brings it up out of the ground (and below 1 sinks it
-   * back); `trail`: its bar's; `flash`, `tint`, `sx`, `sy` and `rot` as drawSoldier's (it turns about its back foot, on
-   * the right). A picture that has not loaded draws nothing; its labels still do.
+   * back); `hp`: its bar's number, `fill`: its bar's red (as it drops), `trail`: its bar's ghost; `flash`, `tint`, `sx`,
+   * `sy` and `rot` as drawSoldier's (it turns about its back foot, on the right). A picture that has not loaded draws
+   * nothing; its bar still does.
    */
-  function drawLord(boss, { frame, dx = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp = boss.hp, trail = null, rise = 1 } = {}) {
+  function drawLord(boss, { frame, dx = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp = boss.hp, fill = hp, trail = null, rise = 1 } = {}) {
     const box = lordBox();
     const name = ASSETS.boss[(giant?.tier ?? 1) - 1];
     const look = { frame: reduced() || rise < 1 ? null : frame ?? Math.floor(now() / 180 + box.x) % 6, flip: box.flip, flash, tint, size: [box.w, box.h] };
@@ -2269,7 +2347,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       posed({ left: box.left + dx, right: box.right + dx, feet: box.feet }, 'right', { sx, sy, rot },
         () => drawSprite(ctx, name, box.x + dx, box.y + Math.round((1 - rise) * box.h), box.k, look));
       ctx.restore();
-      if (labels > 0) faded(labels, () => drawLordLabels(boss, hp, trail));
+      if (labels > 0) faded(labels, () => drawGiantBar(boss, hp, fill, trail));
     });
   }
   /** A dark purple column at the Lord's feet while it rises or falls. */
@@ -2705,16 +2783,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     } else if (boss && (num(boss.hp) > 0 || e === 'bossFall')) {
       // A Lord at 0 HP has fallen: only its bossFall beat draws it (a round capped there ends with it gone).
       const o = { flash: fx.flashMonster, tint: fx.tintMonster };
-      // Its bar's trail: an earlier hit's (st.bossTrail, aged by this beat's ms) until a bossHit's contact, which starts
-      // a new one from the higher of the HP before it and the old trail's top then (as playback's apply() does).
+      // Its bar's ghost: an earlier hit's (st.bossTrail, aged by this beat's ms) until a bossHit's contact, which starts
+      // a new one from the higher of the HP before it and the old ghost's top then (as playback's apply() does). From
+      // contact the number shows the HP left and the red drops to it over GIANT.drop ms (real ms, through the stop).
       const hp0 = num(boss.hp);
       const old = st.bossTrail;
-      const oldAt = when => trailValue(num(old.from), hp0, num(old.age) + when, TRAIL.boss);
+      const oldAt = when => giantTrail(num(old.from), hp0, num(old.age) + when);
       o.trail = old ? oldAt(ms) : null;
       if (e === 'bossHit') {
         if (anim >= TL.hit.contact) {
           o.hp = num(b.bossHp, hp0);
-          o.trail = trailValue(Math.max(hp0, old ? oldAt(TL.hit.contact) : hp0), o.hp, ms - TL.hit.contact, TRAIL.boss);
+          o.fill = lerp(hp0, o.hp, span(ms, TL.hit.contact, TL.hit.contact + GIANT.drop));
+          o.trail = giantTrail(Math.max(hp0, old ? oldAt(TL.hit.contact) : hp0), o.hp, ms - TL.hit.contact);
         }
         // Knocked back only 4 px, in a larger glow.
         Object.assign(o, knocked(sinceHit, 4, 1));
@@ -2816,19 +2896,26 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       }
       case 'bossHit': {
-        // K4 / K5: the same marks at the Lord's chest; its damage grouped (the felling blow's in full, as the event has
-        // it). A crit's is larger and gold, with its multiple ("CRIT ×3") over it.
+        // K4 / K5 and Task 5 (the demo's `boss`), at the Giant as drawn (lordBox): a normal hit's slash and shards and
+        // its white number; a crit's pixel slash for GIANT.slashMs from contact and its shards, then, once its stop is
+        // over, "CRIT!" in red turned GIANT.tilt degrees over its white number. Its damage grouped (the felling blow's
+        // in full, as the event has it); Jersey with #07040a outlines.
         const kx = knocked(sinceHit, 4, 1).dx;
-        strike(lord.left + kx + 6 * s, mid(lord) + kx, Math.round(lord.top + (lord.feet - lord.top) * 0.4), !!b.crit, hitNow);
+        const chest = Math.round(lord.top + (lord.feet - lord.top) * 0.4);
+        if (b.crit) {
+          giantSlash(mid(lord) + kx, chest, 0.75 * (lord.feet - lord.top), hitNow.age);
+          debris(hitNow.seed, mid(lord) + kx, chest, hitNow.animAge, 1, TINT.crit);
+        } else strike(lord.left + kx + 6 * s, mid(lord) + kx, chest, false, hitNow);
         const dmg = Math.max(0, Math.round(num(b.dmg)));
-        const atk = num(sol?.atk);
-        const times = atk > 0 ? Math.round((num(b.dmg) * 10) / atk) / 10 : 0;
+        const pixel = { weight: 400, family: PIXEL, stroke: GIANT.outline };
         const lines = b.crit
-          ? [{ str: times > 1 ? S.critTimes(times) : S.crit, size: specFont(24), color: TINT.crit }, { str: S.critDamage(dmg), size: specFont(44), color: TINT.crit, pop: 1.2 }]
-          : [{ str: S.lordDamage(dmg), size: specFont(28), color: TINT.white }];
+          ? [{ str: S.critShout, size: specFont(48), color: GIANT.crit, pop: 1.15, ...pixel },
+            { str: S.lordDamage(dmg), size: specFont(34), color: GIANT.number, ...pixel }]
+          : [{ str: S.lordDamage(dmg), size: specFont(30), color: GIANT.number, ...pixel }];
+        const from = TL.hit.contact + (b.crit ? TL.hit.bossCritStop : 0);
         const ceil = Math.max(bossMeter().bottom, L.speedBottom ?? 0) + lineGap();
-        floatLines(lines, onLord.x, Math.max(onLord.y, risingTo(lines, ceil)), ms - TL.hit.contact,
-          { ceil, life: lifeFrom(TL.hit.contact) });
+        floatLines(lines, onLord.x, Math.max(onLord.y, risingTo(lines, ceil)), ms - from,
+          { ceil, life: lifeFrom(from), tilt: b.crit ? GIANT.tilt : 0 });
         break;
       }
       case 'counter':
@@ -3454,6 +3541,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
     desaturate(fx.gray); // the whole inside (it does not shake)
     vignette(fx.vignette); // on the window's edges, which do not shake
+    if (fx.flashRed > 0) {
+      // a crit on the Armored Giant: the window flashes red (unshaken; none with reduced motion)
+      ctx.fillStyle = `rgba(${GIANT.flash.rgb}, ${fx.flashRed})`;
+      ctx.fillRect(inside.x, inside.y, inside.w, inside.h);
+    }
     if (r6) {
       // R6: the white flash, the letterbox bars over it (unshaken, inside the window), then the gold banners over them
       if (fx.flashWhite > 0) {
@@ -3652,6 +3744,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const lord = { left: Math.min(...giants.map(g => g.left)), right: Math.max(...giants.map(g => g.right)),
       top: Math.min(...giants.map(g => g.top)), feet: Math.max(...giants.map(g => g.feet)) };
     const band = bannerBand(L, 1.8); // the end banner's
+    const meter = giantMeter(L); // the Armored Giant's bar, glow included, with the gap under it
     return {
       landscape: L.landscape, width: c(L.W), height: c(L.H),
       reels: { x: c(L.cabX), y: c(L.cabTop), w: c(CAB_W * r), h: c(bottom - L.cabTop) },
@@ -3662,6 +3755,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       window: { x: c(L.win.x), y: c(L.win.y), w: c(L.win.w), h: c(L.win.h) },
       lever: { x: c(lx), y: c(ly), w: c(lw), h: c(L.cabY + (PIVOT_Y + 8) * r - ly) },
       lord: { x: c(lord.left), y: c(lord.top), w: c(lord.right - lord.left), h: c(lord.feet - lord.top) },
+      meter: { x: c(meter.x - meter.pad), y: c(meter.top), w: c(meter.w + 2 * meter.pad), h: c(meter.bottom - meter.top) },
       banner: { x: c(L.laneX), y: c(band.cy - band.h / 2), w: c(L.laneW), h: c(band.h) },
       speed: L.speedWidth && speedInWindow ? { x: c(L.laneX + L.laneW) - 4 - speedInWindow[0], y: c(L.laneTop + L.hudH) + 3, w: speedInWindow[0], h: speedInWindow[1] } : null,
     };

@@ -97,16 +97,19 @@ Object.assign(S, {
   battleTreasure: (x) => `${x}×`,
   strike: 'Strike ⚔',
   strikeLeft: (s) => `${s} s`,
-  critTimes: (x) => `${S.crit} ×${x}`,
   boostHidden: '?',
 });
 Object.assign(S, {
   // FX Part 1: the hit feel's words over the fighters (B3, B4, K4–K6).
   critKill: 'Critical! One hit!',
-  /** A crit on the Armored Giant: "−360!" (thousands grouped). */
-  critDamage: (n) => `−${grouped(n)}!`,
-  /** A hit on the Armored Giant: "−24,829". */
+  /** A hit on the Armored Giant: "−24,829" (a crit's too, under its "CRIT!"). */
   lordDamage: (n) => `−${grouped(n)}`,
+});
+Object.assign(S, {
+  // Part 3 Task 5: the Armored Giant's bar across the battle window's top, and a crit's word over its number.
+  /** The bar's title: "ARMORED GIANT · TIER 3". */
+  giantBar: (tier) => `ARMORED GIANT · TIER ${tier}`,
+  critShout: 'CRIT!',
 });
 Object.assign(S, {
   // Part 3: the kill popup's chip over its "+x×" (its streak, or the gold chest it drops) and the stats bar's TOTAL.

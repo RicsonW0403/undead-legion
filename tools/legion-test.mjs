@@ -51,7 +51,7 @@
 //   state drawn with __legion.draw(state, beat, t) on the ?mode=local page (window.__texts cleared first), the reels
 //   [0, 1, 2, 0, 1, 2, 3, 4, 5]: per monster tier T, its Lv4 (soldier type (T − 1) % 3 at level 1, config (T − 1)·5)
 //   and Lv8 (level 3, config (T − 1)·5 + 4) with their pictures and the monster's line; the three Armored Giants
-//   (feature world, featureTier T, a Knight L3, the giant at half its HP) with S.undeadLord and its "hp / max", their
+//   (feature world, featureTier T, a Knight L3, the giant at half its HP) with S.giantBar(T) and its "hp / max", their
 //   heights printed in fighter heights (at most 2.6, under the stats bar, 2.0 unless pressed up under the boss meter,
 //   never under 1.8); each chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
 //   shots/art-<name>-<size>.png (tier<T>-lv4, tier<T>-lv8, giant<T>, chest-heal, chest-gold, chest-feature).
@@ -1027,11 +1027,13 @@ async function v72Round(label, tag, shape, size, ended, beats) {
 
 const legionBanner = (ev) => (ev.count === 1 ? S.loneSoldier(ev.strength) : S.legionStrength(ev.strength));
 const lordOf = (events) => events.find((e) => e.e === 'boss');
+/** Whether the Armored Giant's bar title (Part 3 Task 5: "ARMORED GIANT · TIER n") is among the drawn texts. */
+const giantBarIn = (drawn) => [1, 2, 3].some((t) => drawn.includes(S.giantBar(t)));
 const COFFIN_BEATS = [
   { name: 'legion', texts: (ev) => [legionBanner(ev)], state: (st) => st.world === 'feature' && st.coffins === 0 },
   // the first opening soldier, after its recruit spin (legion+1)
   { name: 'legion+2', texts: () => [], state: (st, ev, events) => st.coffins === events.find((e) => e.e === 'legion').count && ev.e === 'summon' },
-  { name: 'boss', texts: (ev) => [S.undeadLord, S.lordHp(ev.hp, ev.hp)], state: (st) => st.boss === null && st.monster === null },
+  { name: 'boss', texts: (ev) => [S.giantBar(ev.tier), S.lordHp(ev.hp, ev.hp)], state: (st) => st.boss === null && st.monster === null },
 ];
 for (const size of [PORTRAIT, LANDSCAPE]) {
   await v72Round('Boss fight', 'boss', 'boss', size, async (h, sz, drawn) => {
@@ -1044,7 +1046,7 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
       want.every((x) => drawn.includes(x)) && !drawn.some((x) => /falls!|Clear Prize/.test(x)), want.filter((x) => !drawn.includes(x)).join(', '));
   }, [
     ...COFFIN_BEATS,
-    { name: 'bossHit', texts: (ev, events) => [S.undeadLord, S.lordHp(ev.bossHp, lordOf(events).hp), ev.crit ? S.critDamage(ev.dmg) : S.lordDamage(ev.dmg)], state: (st, ev, events) => st.boss.hp === lordOf(events).hp },
+    { name: 'bossHit', texts: (ev, events) => [S.giantBar(lordOf(events).tier), S.lordHp(ev.bossHp, lordOf(events).hp), S.lordDamage(ev.dmg), ...(ev.crit ? [S.critShout] : [])], state: (st, ev, events) => st.boss.hp === lordOf(events).hp },
     { name: 'bossFall', texts: () => [], state: (st) => st.boss.hp === 0 }, // the Giant sinks; its reward is the Feature result's
   ]);
   await v72Round('bossFail', 'bossfail', 'bossFail', size, async (h, sz, drawn) => {
@@ -1182,7 +1184,7 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   const words = await page.$eval('#battle-dialog', (d) => [d.querySelector('#battle-auto').textContent, d.querySelector('#battle-manual').textContent,
     d.querySelector('.battle-note').textContent, d.querySelector('.battle-left').textContent]);
   check('1. the dialog shows with its note before the Undead Lord appears: held on the boss beat at t = 0, the Lord not drawn',
-    b.held && b.index === BOSS_AT && beat.e === 'boss' && t === 0 && await dialogShown(page) && !(await drawnTexts(page)).includes(S.undeadLord),
+    b.held && b.index === BOSS_AT && beat.e === 'boss' && t === 0 && await dialogShown(page) && !giantBarIn(await drawnTexts(page)),
     JSON.stringify({ b, beat: beat.e, t }));
   check('1. the dialog reads "Auto Battle", "Manual Battle", the note and a 10 s countdown',
     JSON.stringify(words) === JSON.stringify([S.autoBattle, S.manualBattle, S.battleNote, S.battleCountdown(10)]), JSON.stringify(words));
@@ -1208,7 +1210,7 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
     JSON.stringify(sb));
   check('2. Manual Battle lets the Lord appear at once, then holds the round before the first bossHit (a Strike pending)',
     b.held && b.index === bossHitAt(0) && b.phase === 'strike' && b.mode === 'manual' && h.sounds.includes('boss') && !h.sounds.includes('bossHit')
-    && (await drawnTexts(page)).includes(S.undeadLord), JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
+    && giantBarIn(await drawnTexts(page)), JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
 
   // A tap on the lever while a Strike is pending does nothing: no Strike, no spin
   await clickLever(page);
@@ -1353,7 +1355,7 @@ for (const size of [{ width: 320, height: 568 }, LANDSCAPE]) {
       && !(await hook(page)).sounds.includes('bossHit') && (await save(page)).spins.length === 1);
     if (sz === '320x568') {
       check(`${sz}: mid-Boss fight, the framed window shows the Undead Lord, its HP and the stats bar`,
-        [S.undeadLord, S.feature].every((x) => drawn.includes(x)) && drawn.some((x) => /^Stage \d+$/.test(x)), drawn.filter((x) => /Giant|Stage|Feature/.test(x)).join(', '));
+        giantBarIn(drawn) && drawn.includes(S.feature) && drawn.some((x) => /^Stage \d+$/.test(x)), drawn.filter((x) => /GIANT|Stage|Feature/.test(x)).join(', '));
       await page.screenshot({ path: `shots/game-cabinet-boss-${sz}.png` });
     }
     const sb = await spinBtn(page);
@@ -1404,7 +1406,7 @@ await group('V6.1 replay', 'speed=4', async ({ page }) => {
     && h.line === S.replayEnd(mult(fx.total)), `${end?.total} ≠ ${fx.total}; ${h.line}`);
   const drawn = await drawnTexts(page);
   check('the V6.1 round shows no V7.2 banner (no coffins, no Boss, no failure)', !drawn.some((x) => x.startsWith('Legion Strength') || x.startsWith('Lone Soldier')
-    || x === S.undeadLord || x === S.resultCleared || x === S.resultFailed || x.startsWith('KILLS ') || x.startsWith('BOSS · ')), drawn.filter((x) => /Giant|Legion|Lone|BOSS|KILLS/.test(x)).join(', '));
+    || giantBarIn([x]) || x === S.resultCleared || x === S.resultFailed || x.startsWith('KILLS ') || x.startsWith('BOSS · ')), drawn.filter((x) => /GIANT|Legion|Lone|BOSS|KILLS/.test(x)).join(', '));
   check('the V6.1 round: no "couldn\'t be played" banner or error line, no money moved', !errorBanner(h) && await balanceText(page) === coins(START), errorBanner(h));
   await page.screenshot({ path: 'shots/game-v61-replay-390x844.png' });
 });
@@ -1746,7 +1748,7 @@ const ART_SHOTS = [
     const max = RULES.boss.hp[T - 1], hp = Math.round(max / 2);
     return { name: `giant${T}`, giant: ASSETS.boss[T - 1],
       state: artState({ world: 'feature', featureTier: T, soldier: artSoldier(2, 3), boss: { hp, maxHp: max, counter: RULES.boss.counter[T - 1] } }),
-      pictures: [ASSETS.soldiers[2][2], ASSETS.boss[T - 1]], texts: [S.undeadLord, S.lordHp(hp, max)] };
+      pictures: [ASSETS.soldiers[2][2], ASSETS.boss[T - 1]], texts: [S.giantBar(T), S.lordHp(hp, max)] };
   }),
   // After a kill: the kind's chest beat, the chest its kill dropped (dropped: true), at t = 0.42: mid-way through the owner's
   // opening sheet (frame 6 of 12, src/scene.js drawChest), its popups rising.
@@ -1828,18 +1830,18 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
         const s = knight && Math.round(pictureH(knight) / (1.2 * FIGHTER));
         const f = knight && giant ? pictureH(giant) / (FIGHTER * s) : NaN;
         giantHeights.push({ size: sz, name: shot.giant, h: giant && pictureH(giant), f });
-        // src/scene.js giantBoxOf: min(the room under the stats bar and boss meter, 2.6, max(2.0, its width's)). So at most
-        // 2.6 and under the stats bar; at least 2.0 unless it is pressed up under the boss meter: then the room left over
-        // its head is no more than the meter's band can take (its font at the 16 px cap, or the speed button's height,
-        // and the gap), and never under 1.8 (the least measured is 1.866).
+        // src/scene.js giantBoxOf: min(the room under the stats bar and the Giant's bar, 2.6, max(2.0, its width's)). So
+        // at most 2.6 and under the stats bar; at least 2.0 unless it is pressed up under the Giant's bar: then the room
+        // left over its head is no more than that bar's band can take (layout().meter, or the speed button's height, and
+        // the gap at the 16 px font cap), and never under 1.8.
         const { bar, meter } = await page.evaluate(() => {
-          const b = window.__legion.layout.bar, d = devicePixelRatio, speed = document.querySelector('#main > #speed-btn');
+          const { bar: b, meter: m } = window.__legion.layout, d = devicePixelRatio, speed = document.querySelector('#main > #speed-btn');
           const font = 16 * d;
-          const band = Math.max(Math.round(font * 1.45) + 10 * Math.round(d), speed ? (speed.offsetHeight + 6) * d : 0);
+          const band = Math.max((m.y + m.h - b.y - b.h) * d, speed ? (speed.offsetHeight + 6) * d : 0);
           return { bar: (b.y + b.h) * d, meter: band + Math.max(2, Math.round(font * 0.15)) + 1 };
         });
         const room = giant ? giant.top - bar : NaN;
-        check(`${label}: the giant stands ${f.toFixed(3)} fighter heights tall: at most 2.6, under the stats bar, 2.0 or pressed up under the boss meter, never under 1.8`,
+        check(`${label}: the giant stands ${f.toFixed(3)} fighter heights tall: at most 2.6, under the stats bar, 2.0 or pressed up under the Giant's bar, never under 1.8`,
           f <= 2.6 + 1e-9 && room >= -0.5 && f >= 1.8 && (f >= 2 - 1e-9 || room <= meter), `${f}; ${room} px over its head (the meter's band at most ${meter})`);
       }
       await page.screenshot({ path: `shots/art-${shot.name}-${sz}.png` });
