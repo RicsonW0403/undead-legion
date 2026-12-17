@@ -1737,7 +1737,7 @@ describe('kill, rise and fall', () => {
     expect(hudTotal(base, plainKill, 1380)).toBe(mult(2_000))
   })
 
-  it('TOTAL bumps to 1.12× over 1380–1680 in the next beat, flashing #fff3b0 for 250 ms (no flash fill with reduced motion)', () => {
+  it('TOTAL bumps to 1.12× over 1380–1680 in the next beat, flashing #fff3b0 for 250 ms (no flash with reduced motion)', () => {
     const after = apply(base, plainKill) // payIn { from: 1_000, age: 1_380 }
     expect(after.payIn).toEqual({ from: 1_000, age: 1_380 })
     const rest = hudLook(callsAt(after, next, 400)) // age 1780: the bump is over
@@ -1751,9 +1751,11 @@ describe('kill, rise and fall', () => {
     expect(hudLook(callsAt(after, next, 100)).fill).toBe('#fff3b0')
     expect(rectsIn(callsAt(after, next, 260), '#fff3b0')).toHaveLength(0)
     expect(rest.fill).toBe('#ffd04a')
-    // reduced motion: the bump plays, the flash's fill does not
+    // reduced motion: the bump plays, the flash does not (no #fff3b0 at all: the number stays gold)
     const o = { reducedMotion: true }
     expect(rectsIn(callsAt(after, next, 100, o), '#fff3b0')).toHaveLength(0)
+    expect(writes(callsAt(after, next, 100, o), 'fillStyle')).not.toContain('#fff3b0')
+    expect(hudLook(callsAt(after, next, 100, o)).fill).toBe('#ffd04a')
     expect(hudLook(callsAt(after, next, 105, o)).size).toBeGreaterThan(rest.size)
     // a chest kill (1580): the bump starts in its own beat
     const chest = { ...plainKill, ahead: { chests: ['heal'], stage: null } }

@@ -3192,7 +3192,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * The stats bar on the window's top: Stage, the soldier's kill streak (2 or more), Feature Spin and its tier's pips,
    * and on the right the round's total after "TOTAL". Its letters get smaller if they would not fit on one line (with
    * room for the total's bump). `bump` (a kill's popup landing): TOTAL's `scale` about its right edge, and `flash`
-   * (1 → 0) its number in pale gold and, but with reduced motion, a pale gold fill behind it.
+   * (1 → 0) its number in pale gold with a pale gold fill behind it (neither with reduced motion).
    */
   function drawHud(st, total, bump = null) {
     const cy = L.laneTop + Math.round(L.hudH / 2) + 1;
@@ -3239,8 +3239,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const k = bump ? bump.scale : 1;
     const big = Math.round(size * 1.25 * k);
     const labelRight = right - textWidth(shown, big, 900) - Math.round(size * 0.4 * k);
-    const flash = bump ? bump.flash : 0;
-    if (flash > 0 && !reduced()) {
+    const flash = bump && !reduced() ? bump.flash : 0; // reduced motion: the bump only, no flash
+    if (flash > 0) {
       // the flash's fill behind TOTAL, inside the stats bar
       const x0 = Math.max(L.laneX, right - totalW(size, k) - Math.round(size * 0.3));
       const h = Math.min(L.hudH, big + Math.round(size * 0.3));
