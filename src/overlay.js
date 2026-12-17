@@ -101,7 +101,7 @@ const SCREENS = {
       if (ms < pre) return { screen: 'bigWin', ...bigWinAt(r.big, ms, speed) };
       const at = ms - pre;
       return { screen: 'result', ms: at, result: r, kind: resultKind(r), after: pre > 0, count: resultCount(r, at),
-        treasure: r.cleared ? treasureShown(Math.round(r.treasure * 100), at) : null };
+        treasure: r.cleared ? treasureShown(Math.round(r.treasure * 100), at, r.flips) : null };
     },
   },
   maxWin: {

@@ -1,6 +1,6 @@
 // The full-screen overlay (src/overlay.js) under Node: the scene tests' fake canvas, whose 2D context records calls.
 import { describe, expect, it } from 'vitest'
-import { PAY_UNIT } from '../server/legion-rules.ts'
+import { PAY_UNIT, RULES } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
 import { annotate, beatMs, BIG_TIERS, bigWinPlan, bigWinUps, initialState, maxWinBolts, RESULT, treasureSteps } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
@@ -449,6 +449,18 @@ describe('the Feature result (Part 3 Task 3)', () => {
     expect(styleOf(c, '73.40×')).toBe('#ffd04a')
     // the title's gradient is gold
     expect(styleOf(c, 'BOSS DEFEATED').stops.map((x: any) => x[1])).toContain('#ffd04a')
+  })
+  it('under rules with other Treasure values the flip shows only those, then the real one', () => {
+    const custom = { ...RULES, boss: { ...RULES.boss, treasure: [{ value: 400, weight: 500000 }, { value: 120, weight: 400000 }, { value: 200, weight: 100000 }] } }
+    const ev: any[] = [{ e: 'enterFeature', tier: 3 }, { e: 'kill', pay: 734_000, total: 734_000, streak: 1, mult: 100 },
+      { e: 'bossFall', prize: 11_010_000, treasure: 200, pay: 22_020_000, total: 22_754_000 },
+      { e: 'exitFeature', cleared: true, kills: 35, quota: 35, bossHp: 0, bossMaxHp: 26_090 },
+      { e: 'end', total: 22_754_000, normal: 0, feature: 22_754_000, capped: false, spent: PAY_UNIT }]
+    const b = annotate(ev, custom).find((e: any) => e.e === 'exitFeature')
+    const flips = treasureSteps().map((at: number) => shown(b, at + 5).find((x) => /^×/.test(x)))
+    expect(flips.every((x: string) => ['×1.2', '×2', '×4'].includes(x)), flips.join(' ')).toBe(true)
+    expect(new Set(flips)).toEqual(new Set(['×1.2', '×2', '×4']))
+    expect([...new Set(shown(b, RESULT.cleared.flip[1] + 10).filter((x) => /^×/.test(x)))]).toEqual(['×2'])
   })
   it('failed: THE LEGION FALLS in grey-red, MONSTERS SLAIN, the dimmed BOSS or KILLS row, TOTAL WIN, then COLLECT', () => {
     expect(failed.result.big).toEqual({ from: 0, to: 73.4 })

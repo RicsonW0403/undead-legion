@@ -324,12 +324,21 @@ export function treasureSteps() {
   return out;
 }
 const FLIP_STEPS = treasureSteps();
-/** The treasure the flip shows `ms` into the result (hundredths): null before it, the cycle while it flips, then `treasure`. */
-export function treasureShown(treasure, ms) {
+/**
+ * The treasure the flip shows `ms` into the result (hundredths): null before it, `cycle` (the round's Treasure values:
+ * result.flips; RESULT.flip.cycle without one) while it flips, then `treasure`.
+ */
+export function treasureShown(treasure, ms, cycle = RESULT.flip.cycle) {
   if (!(ms >= RESULT.cleared.flip[0])) return null;
   if (ms >= RESULT.cleared.flip[1]) return treasure;
+  const list = Array.isArray(cycle) && cycle.length ? cycle : RESULT.flip.cycle;
   const i = FLIP_STEPS.findLastIndex((at) => at <= ms);
-  return RESULT.flip.cycle[i % RESULT.flip.cycle.length];
+  return list[i % list.length];
+}
+/** The values the treasure flip cycles (hundredths): the rules' Treasure values, distinct and ascending; RESULT's without any. */
+function treasureCycle(rules) {
+  const values = (Array.isArray(rules?.boss?.treasure) ? rules.boss.treasure : []).map((x) => x?.value).filter((v) => Number.isFinite(v) && v > 0);
+  return values.length ? [...new Set(values)].sort((a, b) => a - b) : [...RESULT.flip.cycle];
 }
 /** TOTAL WIN's count `ms` into the result: 0 before it, eased out to `r.win` over RESULT[kind].total, then `r.win`. */
 export function resultCount(r, ms) {
@@ -539,7 +548,7 @@ export function annotate(events, rules = RULES) {
       const { result: _, ...rest } = ev;
       if (typeof ev.cleared !== 'boolean') out.push('result' in ev ? rest : ev);
       else {
-        const result = featureResult(ev, feature, s.total, celebrate);
+        const result = featureResult(ev, feature, s.total, celebrate, treasureCycle(rules));
         if (result.big) shown = Math.max(shown, result.big.to);
         out.push({ ...rest, result });
       }
@@ -562,9 +571,10 @@ export function annotate(events, rules = RULES) {
  * total now minus at its start); `boss` the Giant's pay (bossFall.pay), `reward` its Clear Prize, `treasure` its
  * Treasure (null when failed); `slain` its kills (exitFeature.kills) and the rest of `win` (their pay with the gold
  * chests' extras), so the rows add up to TOTAL WIN; `big` { from: 0, to: win } at 10× or more, else null; `left`
- * (failed only) the Giant's HP left { hp, max }, or the kills short of the quota { kills, quota }.
+ * (failed only) the Giant's HP left { hp, max }, or the kills short of the quota { kills, quota }; `flips` the values
+ * the treasure flip cycles (treasureCycle of the round's rules), so it never shows one the round couldn't pay.
  */
-function featureResult(ev, feature, total, celebrate) {
+function featureResult(ev, feature, total, celebrate, flips) {
   const units = total - (feature?.total ?? 0);
   const fall = ev.cleared ? feature?.fall : null;
   const pay = Number.isFinite(fall?.pay) ? fall.pay : 0;
@@ -578,6 +588,7 @@ function featureResult(ev, feature, total, celebrate) {
     boss: fall ? pay / PAY_UNIT : null,
     win,
     big: celebrate && bigWinTier(win) >= 0 ? { from: 0, to: win } : null,
+    flips, // the treasure flip's cycle: the round's own Treasure values (hundredths), as the rules have them
   };
   if (!ev.cleared) result.left = ev.bossHp != null ? { hp: ev.bossHp, max: ev.bossMaxHp } : { kills: n, quota: ev.quota };
   return result;

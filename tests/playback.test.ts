@@ -877,6 +877,21 @@ describe('the Feature result (Part 3 Task 3)', () => {
     const a = annotate(featureRound({ cleared: false, bossHp: 3_210, tail: 176.1 * PAY_UNIT }))
     expect(a.at(-1).big).toEqual({ from: 73.4, to: 250 })
   })
+  it('the treasure flip cycles the round\'s own Treasure values (the rules passed to annotate), ascending and distinct; the fixed list only without any', () => {
+    expect(exitOf(annotate(featureRound())).result.flips).toEqual([100, 150, 200, 300, 500]) // the default rules
+    const custom = { ...RULES, boss: { ...RULES.boss, treasure: [{ value: 400, weight: 500000 }, { value: 120, weight: 300000 }, { value: 200, weight: 100000 }, { value: 120, weight: 100000 }] } }
+    const r = exitOf(annotate(featureRound(), custom)).result
+    expect(r.flips).toEqual([120, 200, 400])
+    expect(r.treasure).toBe(2) // the round's own Treasure, as it was paid
+    const shown = treasureSteps().map((ms: number) => treasureShown(200, ms + 1, r.flips))
+    expect(shown.every((h: number) => [120, 200, 400].includes(h))).toBe(true)
+    expect(new Set(shown)).toEqual(new Set([120, 200, 400]))
+    expect(treasureShown(200, 3132, r.flips)).toBe(200)
+    // rules with no Treasure values: the fixed ×1, ×1.5, ×2, ×3, ×5
+    const none = exitOf(annotate(featureRound(), { ...RULES, boss: { ...RULES.boss, treasure: [] } })).result
+    expect(none.flips).toEqual(RESULT.flip.cycle)
+    expect(annotate(annotate(featureRound(), custom), custom)).toEqual(annotate(featureRound(), custom))
+  })
   it('a V6.1 exitFeature (no cleared) gets no result and keeps its old length; it stays the same object', () => {
     const v61 = { e: 'exitFeature' }
     const [x] = annotate([v61])
