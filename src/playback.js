@@ -181,13 +181,20 @@ export function powerPlan(ev) {
 }
 /**
  * The numbers a power-up rolls through, from the soldier's own (its view `sol`: the final ATK and HP, Legion Strength
- * in): { atk: [base, boosted, final], hp: [base, boosted, final] }, worked back from the final values by the legion and
- * the multipliers (rounded), so the rolls always end on the soldier's real stats whatever the rules now say.
+ * in): { atk: [base, boosted, final], hp: [base, boosted, final] }, worked back from the final values, so the rolls
+ * always end on the soldier's real stats whatever the rules now say. The base first (final / (legion × multiplier),
+ * rounded), then boosted = base × multiplier, as the engine builds them; where that does not give the final value back
+ * (an attack raised to the rules' floor), the boosted value is worked back by the legion alone.
  */
 export function powerStats(power, sol) {
+  const legion = power.legion ?? 1;
   const steps = (v, m) => {
     const final = Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0;
-    const boosted = power.legion ? Math.round(final / power.legion) : final;
+    if (m > 0) {
+      const base = Math.round(final / (legion * m));
+      if (Math.round(base * m * legion) === final) return [base, base * m, final];
+    }
+    const boosted = Math.round(final / legion);
     return [m > 0 ? Math.round(boosted / m) : boosted, boosted, final];
   };
   return { atk: steps(sol?.atk, power.atk), hp: steps(sol?.hp, power.hp) };

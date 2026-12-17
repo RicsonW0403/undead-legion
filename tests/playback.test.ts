@@ -1208,4 +1208,22 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(powerShown(q, s2, 4500)).toMatchObject({ atk: 110, hp: 320, arrived: 3 })
     expect(powerShown(q, s2, 5100)).toMatchObject({ atk: 792, hp: 1_536 })
   })
+
+  it('the rolls start from the rules\' own base stats for every soldier, multiplier and Legion Strength the default rules can draw', () => {
+    // Infantry I, HP ×2, Legion Strength ×0.71 (tier 1, three soldiers): 180 → 360 → 256, never 181 → 361 → 256
+    expect(powerStats({ atk: 2, hp: 2, legion: 0.71 }, { atk: 85, hp: 256 })).toEqual({ atk: [60, 120, 85], hp: [180, 360, 256] })
+    const fs = RULES.featureSoldiers
+    const half = (n: number, s: number) => Math.floor((n * s + 50) / 100) // the engine's roundHalfUp(n · s, 100)
+    for (const strength of new Set([100, ...fs.strength.flat()])) {
+      for (const [type, base] of RULES.soldiers.entries()) for (const level of [1, 2, 3]) for (const mv of fs.multValues) {
+        const hp = base.hp * mv / 100
+        const atk = Math.max(fs.minAtk, base.atk[level - 1] * mv / 100)
+        const final = { hp: strength === 100 ? hp : half(hp, strength), atk: strength === 100 ? atk : half(atk, strength) }
+        const got = powerStats({ atk: mv / 100, hp: mv / 100, legion: strength === 100 ? null : strength / 100 }, final)
+        const tag = `type ${type} L${level} ×${mv / 100} strength ${strength}`
+        expect(got.hp, tag).toEqual([base.hp, hp, final.hp])
+        if (base.atk[level - 1] * mv / 100 >= fs.minAtk) expect(got.atk, tag).toEqual([base.atk[level - 1], atk, final.atk])
+      }
+    }
+  })
 })
