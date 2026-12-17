@@ -1,7 +1,8 @@
 // The full-screen overlay (decision 18): a canvas over the whole game for the screens that take the whole page, drawn
 // as render(state, beat, t, speed), pure like the scene: everything comes from those arguments, seeded with rand
-// (src/fx.js) from the beat, never Math.random or a clock. `speed` is the speed the beat started at (src/player.js):
-// a screen's beat ms are t · beatMs(beat, speed).
+// (src/fx.js) from the beat, never Math.random or a clock. `speed` is the speed the beat plays at (src/player.js,
+// beatSpeed): a screen's beat ms are t · beatMs(beat, speed). Every screen's beat (the end, the Feature result) always
+// plays at 1×, whatever the speed button says (Task 4b): the big win counts in full.
 //
 // The screens: the big win on a round's end beat (annotate's `end.big`), MAX WIN on a capped round's (`end.max`), and
 // the Feature result on a V7.2 Feature Spin's exitFeature (`exitFeature.result`), after its own big win when it won 10×
@@ -14,7 +15,7 @@
 import { PAY_UNIT } from '../server/legion-rules.ts';
 import { mult } from './format.js';
 import { hash, rand } from './fx.js';
-import { beatMs, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, MAXWIN, maxWinBolts, maxWinSeed, maxWinValue, RESULT, resultBigLen,
+import { beatMs, beatSpeed, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, MAXWIN, maxWinBolts, maxWinSeed, maxWinValue, RESULT, resultBigLen,
   resultCount, resultKind, treasureShown } from './playback.js';
 import { S } from './strings.js';
 
@@ -77,9 +78,9 @@ const TITLE_LOOK = {
 
 // ---------- which screen a beat shows ----------
 
-/** The big win { from, to } `ms` beat ms in at `speed`: { value, tier, big, plan, ups }. */
-function bigWinAt(big, ms, speed) {
-  const plan = bigWinPlan(big.from, big.to, speed);
+/** The big win { from, to } `ms` beat ms in: { value, tier, big, plan, ups }. */
+function bigWinAt(big, ms) {
+  const plan = bigWinPlan(big.from, big.to);
   const value = bigWinValue(big.from, big.to, ms, plan);
   return { value, tier: Math.max(bigWinTier(value), bigWinTier(big.from)), big, plan, ups: bigWinUps(big, plan) };
 }
@@ -91,14 +92,14 @@ function bigWinAt(big, ms, speed) {
 const SCREENS = {
   bigWin: {
     on: (b) => b?.e === 'end' && b.big != null && Number.isFinite(b.big.to),
-    at: (b, ms, speed) => bigWinAt(b.big, ms, speed),
+    at: (b, ms) => bigWinAt(b.big, ms),
   },
   result: {
     on: (b) => b?.e === 'exitFeature' && b.result != null && typeof b.result.cleared === 'boolean',
-    at(b, ms, speed) {
+    at(b, ms) {
       const r = b.result;
-      const pre = resultBigLen(r, speed);
-      if (ms < pre) return { screen: 'bigWin', ...bigWinAt(r.big, ms, speed) };
+      const pre = resultBigLen(r);
+      if (ms < pre) return { screen: 'bigWin', ...bigWinAt(r.big, ms) };
       const at = ms - pre;
       return { screen: 'result', ms: at, result: r, kind: resultKind(r), after: pre > 0, count: resultCount(r, at),
         treasure: r.cleared ? treasureShown(Math.round(r.treasure * 100), at, r.flips) : null };
@@ -125,7 +126,7 @@ const SCREENS = {
 export function overlayAt(state, beat, t, speed = 1) {
   const name = Object.keys(SCREENS).find((k) => SCREENS[k].on(beat));
   if (!name) return null;
-  const len = beatMs(beat, speed);
+  const len = beatMs(beat, beatSpeed(beat, speed));
   const ms = clamp(Number(t) || 0, 0, 1) * len;
   if (!(ms < len)) return null;
   return { screen: name, ms, ...SCREENS[name].at(beat, ms, speed, state) }; // a result's big win says its own screen

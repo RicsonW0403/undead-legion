@@ -35,16 +35,17 @@ describe('beat cues', () => {
   })
   it('a sound that follows a motion lasts its real length (sec) at every speed: orbFly, chestDrop, nearMissRiser', () => {
     const cue = (cs: any[], name: string) => cs.find((c) => c.sfx === name)?.args[0]
-    const lit = { 1: { l1: 0.675, l3: 1.5, chest: 0.54, kill: 0.45, riser: 2.1 }, 4: { l1: 0.16875, l3: 0.375, chest: 0.135, kill: 0.1125, riser: 0.525 } }
+    // the summon and the spin always play at 1× (Task 4b): orbFly and the riser keep their 1× length at 4×
+    const lit = { 1: { l1: 0.675, l3: 1.5, chest: 0.54, kill: 0.45, riser: 2.1 }, 4: { l1: 0.675, l3: 1.5, chest: 0.135, kill: 0.1125, riser: 2.1 } }
     for (const speed of [1, 4] as const) {
       // orbFly: the merged orb's flight, from its leaving (flight) to the stand (drop); L1 450 beat ms, L3 1000
       for (const [level, from, want] of [[1, [0, 1, 2], lit[speed].l1], [3, [0, 1, 2, 3, 4, 5, 6, 7, 8], lit[speed].l3]] as const) {
         const ev = { e: 'summon', from, soldier: { level, hpMult: 1 } }
         const m = summonMoments(ev)
         const fly = cue(beatCues(ev, st, { i: 2, speed }), 'orbFly')
-        expect(fly.sec).toBe(sec(m.drop - m.flight, speed))
+        expect(fly.sec).toBe(sec(m.drop - m.flight))
         expect(fly.sec).toBe(want)
-        expect(fly.at + fly.sec).toBeCloseTo(sec(m.drop, speed), 9)
+        expect(fly.at + fly.sec).toBeCloseTo(sec(m.drop), 9)
       }
       // chestDrop: the chest falls until it lands, in its own beat (0 → TL.drop.land) and in the kill's (burst → land)
       const own = beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: false }, st, { i: 4, speed })
@@ -58,7 +59,7 @@ describe('beat cues', () => {
       // nearMissRiser: column 3's slow stop, from the second stop to the third (1400 beat ms), crystal or soldier
       for (const cells of [[3, 3, 0, 1, 2, 4, 2, 0, 4], [0, 0, 4, 1, 2, 5, 1, 2, 4]]) {
         const miss = beatCues({ e: 'reels', cells }, st, { i: 3, speed })
-        expect(cue(miss, 'nearMissRiser').sec).toBe(sec(TL.spin.nearMiss.stop3 - TL.spin.stops[1], speed))
+        expect(cue(miss, 'nearMissRiser').sec).toBe(sec(TL.spin.nearMiss.stop3 - TL.spin.stops[1]))
         expect(cue(miss, 'nearMissRiser').sec).toBe(lit[speed].riser)
         expect(cue(miss, 'nearMissRiser').at + cue(miss, 'nearMissRiser').sec).toBeCloseTo(cue(miss, 'nearMissFail').at, 9)
       }
@@ -222,13 +223,25 @@ describe('beat cues', () => {
     const feat = { ...st, legion: true, world: 'feature', coffins: 0 }
     expect(beatCues({ e: 'summon', soldier: { hpMult: 1 }, queued: false }, feat, { i: 0, speed: 1 })).toEqual([{ sfx: 'summon', args: [] }])
   })
-  it('speed divides every at', () => {
-    const one = beatCues({ e: 'reels', cells: [3, 0, 3, 1, 3, 4, 2, 4, 1] }, st, { i: 3, speed: 1 })
-    const four = beatCues({ e: 'reels', cells: [3, 0, 3, 1, 3, 4, 2, 4, 1] }, st, { i: 3, speed: 4 })
-    one.forEach((c: any, k: number) => expect(four[k].args[0].at).toBeCloseTo(c.args[0].at / 4, 9))
-    const s1 = beatCues({ e: 'summon', from: [0, 1, 2], soldier: { level: 2, hpMult: 1 } }, st, { i: 2, speed: 1 })
-    const s4 = beatCues({ e: 'summon', from: [0, 1, 2], soldier: { level: 2, hpMult: 1 } }, st, { i: 2, speed: 4 })
-    s1.forEach((c: any, k: number) => expect(s4[k].args[0].at).toBeCloseTo(c.args[0].at / 4, 9))
+  it('speed divides every at of a battle beat; a spin\'s and a summon\'s are their 1× times at every speed (Task 4b)', () => {
+    const reels = { e: 'reels', cells: [3, 0, 3, 1, 3, 4, 2, 4, 1] }
+    const one = beatCues(reels, st, { i: 3, speed: 1 })
+    expect(one.length).toBeGreaterThan(3)
+    for (const speed of [2, 4]) expect(beatCues(reels, st, { i: 3, speed })).toEqual(one)
+    const summon = { e: 'summon', from: [0, 1, 2], soldier: { level: 2, hpMult: 1 } }
+    const s1 = beatCues(summon, st, { i: 2, speed: 1 })
+    expect(beatCues(summon, st, { i: 2, speed: 4 })).toEqual(s1)
+    const hit = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
+    const h1 = beatCues(hit, st, { i: 7, speed: 1 })
+    const h4 = beatCues(hit, st, { i: 7, speed: 4 })
+    expect(h4.map((c: any) => c.sfx)).toEqual(h1.map((c: any) => c.sfx))
+    h1.forEach((c: any, k: number) => expect(h4[k].args[0].at).toBeCloseTo(c.args[0].at / 4, 9))
+    // a Reinforcement's summon is the battle's; the rumble of a Feature entry (an untimed length) is not
+    const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100, ahead: { chests: ['gold'], stage: null } }
+    const k1 = beatCues(kill, st, { i: 3, speed: 1 })
+    beatCues(kill, st, { i: 3, speed: 2 }).forEach((c: any, k: number) => expect(c.args[0].at).toBeCloseTo(k1[k].args[0].at / 2, 9))
+    expect(beatCues({ e: 'enterFeature', tier: 1 }, st, { i: 0, speed: 4 })).toEqual([{ sfx: 'rumble', args: [3] }])
+    expect(beatCues({ e: 'bossFall' }, st, { i: 0, speed: 4 })).toEqual([{ sfx: 'bossFall', args: [sec(2400, 4)] }])
   })
   it('every sfx a cue names is an export of src/sfx.js', () => {
     const used = new Set<string>()
@@ -275,12 +288,9 @@ describe('the big win\'s sounds', () => {
     const ups = bigWinUps(end.big, plan)
     expect(tiers.map((c: any) => c.args[0].tier)).toEqual([0, 1, 2])
     tiers.forEach((c: any, k: number) => expect(c.args[0].at).toBeCloseTo(realMs(ups[k].ms) / 1000, 6))
-    // 2×: twice as fast; 4×: no count, the final tier's fanfare at once
-    const two = beatCues(end, st, { i: 9, speed: 2 })
-    expect(at(two, 'bigWinTier')).toBeCloseTo(realMs(ups[0].ms, 2) / 1000, 6)
-    const four = beatCues(end, st, { i: 9, speed: 4 })
-    expect(names(four)).toEqual(['bigWinTier'])
-    expect(four[0].args[0]).toMatchObject({ at: 0, tier: 2 })
+    // 2× and 4×: the big win always plays at 1× (Task 4b): the same ticks and fanfares, at the same times
+    expect(beatCues(end, st, { i: 9, speed: 2 })).toEqual(cues)
+    expect(beatCues(end, st, { i: 9, speed: 4 })).toEqual(cues)
     // a plain end: none of it
     expect(beatCues({ e: 'end', total: 2 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }, st, { i: 9, speed: 1 })).toEqual([])
   })
@@ -323,13 +333,8 @@ describe('MAX WIN\'s sounds', () => {
     const storm = Array.from({ length: 167 }, (_, k) => k).filter((k) => k * 60 < 10000 && maxWinBolts(max, k)).map((k) => k * 60)
     expect(storm.length).toBeGreaterThan(15)
     expect(ms(cues, 'thunder')).toEqual(storm)
-    // 2× and 4×: the same beat ms, faster in real time
-    for (const speed of [2, 4]) {
-      const fast = beatCues(max, st, { i: 40, speed })
-      expect(ms(fast, 'maxWinSlam', speed)).toEqual([500])
-      expect(ms(fast, 'maxWinDone', speed)).toEqual([2980])
-      expect(ms(fast, 'thunder', speed)).toEqual(storm)
-    }
+    // 2× and 4×: MAX WIN always plays at 1× (Task 4b)
+    for (const speed of [2, 4]) expect(beatCues(max, st, { i: 40, speed })).toEqual(cues)
     for (const n of new Set(names(cues))) expect(typeof (sfxModule as any)[n], n).toBe('function')
     // a big win or a plain end: none of it
     const big = annotate([{ e: 'end', total: 381.62 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }])[0]
@@ -337,7 +342,7 @@ describe('MAX WIN\'s sounds', () => {
   })
   it('a tap to the count\'s end keeps the fanfare and what follows; a late start drops what it missed', () => {
     const cues = beatCues(max, st, { i: 40, speed: 2 })
-    const rest = cuesFrom(cues, realMs(2980, 2))
+    const rest = cuesFrom(cues, realMs(2980)) // at 1×, whatever the button says
     expect(names(rest)).toContain('maxWinDone')
     expect(names(rest)).not.toContain('maxWinCount')
     expect(names(rest)).not.toContain('maxWinSlam')
@@ -375,9 +380,10 @@ describe('the Feature result\'s sounds', () => {
     expect(beatAt(cues, 'treasureFlip')).toEqual(treasureSteps().map((ms: number) => base + ms))
     expect(beatAt(cues, 'treasureSettle')).toEqual([base + 3132])
     expect(beatAt(cues, 'collect')).toEqual([base + RESULT.cleared.collect])
-    // 4×: the big win is its 3600, the result plays four times as fast
+    // 4×: the big win counts in full and the result plays at 1× (Task 4b)
     const four = beatCues(ex, st, { i: 40, speed: 4 })
-    expect(at(four, 'collect')).toBeCloseTo(realMs(3600 + 5882, 4) / 1000, 9)
+    expect(four).toEqual(cues)
+    expect(at(four, 'collect')).toBeCloseTo(realMs(plan.len + 5882) / 1000, 9)
   })
   it('failed, under 10×: no big win; rows at 500 and 850, TOTAL WIN from 1200, COLLECT at 3200', () => {
     const ex = feature(false, 4.5)

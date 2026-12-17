@@ -6,7 +6,7 @@ import { createPlayer } from '../src/player.js'
 // @ts-expect-error plain JS module without types
 import { overlayAt } from '../src/overlay.js'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatMs, initialState, realMs, stateAt, tapMarks } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatMs, beatSpeed, initialState, PACE, realMs, stateAt, tapMarks } from '../src/playback.js'
 import { forced, openingDraw } from './draws.ts'
 
 // playbackBeats, spied on (it still expands the beats), so a test can see the rules play() passes it
@@ -59,8 +59,8 @@ function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: (
   return { player, renders, events, overs, done, frame, runOut, pending: () => queue.length, now: () => clock }
 }
 
-/** A beat's real length in the player at `speed` (src/playback.js realMs: beat ms × PACE / speed). */
-const real = (ev: any, speed = 1) => realMs(beatMs(ev), speed)
+/** A beat's real length in the player at `speed` (src/playback.js realMs: beat ms × PACE / its beatSpeed). */
+const real = (ev: any, speed = 1) => realMs(beatMs(ev), beatSpeed(ev, speed))
 
 describe('createPlayer', () => {
   it('plays each beat PACE times as long in real time: a horn beat (1100 beat ms) ends after 1650 ms at 1×, 412.5 at 4×', () => {
@@ -270,14 +270,15 @@ describe('createPlayer', () => {
     at4.player.setSpeed(4)
     const rest2 = at2.runOut(1)
     const rest4 = at4.runOut(1)
-    // The beat already running keeps its 2× length; every later beat is half as long, but a big win (here the Feature
-    // result's, on its exitFeature), which at 4× shows only its final number (beatMs(ev, 4)).
+    // The beat already running keeps its length; every later battle beat is half as long, every other beat (the
+    // recruit spins, the summons, the Feature result and its big win) the same: they always play at 1×.
     const a = playbackBeats(ev)
     const current = real(a[0], 2) + real(a[1], 2) - into
-    const later = (s: number) => a.slice(2).reduce((n: number, x: any) => n + realMs(beatMs(x, s), s), 0)
+    const later = (s: number) => a.slice(2).reduce((n: number, x: any) => n + real(x, s), 0)
     expect(a.some((x: any) => x.big || x.result?.big)).toBe(true)
     expect(rest2 - current).toBeCloseTo(later(2), -1)
     expect(rest4 - current).toBeCloseTo(later(4), -1)
+    expect(later(4)).toBeLessThan(later(2))
     expect(at4.done[0]).toEqual(at2.done[0])
   })
 
@@ -503,8 +504,8 @@ describe('jump: a tap on an overlay moves the beat to its next tap mark', () => 
     // a big win as the last beat: the second tap finishes the round, onDone once
     const q = rig()
     q.player.play([summon, end], 2)
-    q.frame(realMs(BEAT_MS.summon, 2) + 10)
-    expect(q.player.jump()).toBeCloseTo(realMs(count, 2), 6) // 2×: the same marks, twice as fast
+    q.frame(realMs(BEAT_MS.summon) + 10)
+    expect(q.player.jump()).toBeCloseTo(realMs(count), 6) // 2×: the summon and the big win play at 1×, the same marks
     q.player.jump()
     expect(q.done).toHaveLength(1)
     expect(q.player.playing).toBe(false)
@@ -522,19 +523,46 @@ describe('jump: a tap on an overlay moves the beat to its next tap mark', () => 
     r.frame(0)
     expect(r.renders.at(-1)!.t).toBeCloseTo(100 / realMs(BEAT_MS.summon), 9)
   })
-  it('the overlay is drawn at the speed its beat started at; a speed change applies from the next beat', () => {
+  it('each beat is drawn at its beatSpeed; a speed change applies from the next beat', () => {
     const renders: any[] = []
     const r = rig({ scene: { render: (...a: any[]) => { renders.push(a) } } })
-    r.player.play([end, summon], 1)
+    const horn = { e: 'horn' }
+    r.player.play([end, horn, summon], 4)
     r.frame(100)
-    r.player.setSpeed(4)
-    r.frame(100)
-    expect(renders.at(-1)[3]).toBe(1)
-    expect(renders.at(-1)[2]).toBeCloseTo(200 / realMs(len), 9)
-    expect(r.player.jump()).toBeCloseTo(realMs(count), 6) // the 1× plan's mark, not the 4× one
+    expect(renders.at(-1)[3]).toBe(1) // the big win always plays at 1×
+    expect(renders.at(-1)[2]).toBeCloseTo(100 / realMs(len), 9)
+    expect(r.player.jump()).toBeCloseTo(realMs(count), 6) // the 1× plan's mark
     r.player.jump()
+    expect(renders.at(-1)[1].e).toBe('horn')
+    expect(renders.at(-1)[3]).toBe(4) // a battle beat: the button's speed
+    r.frame(100)
+    r.player.setSpeed(1)
+    r.frame(100)
+    expect(renders.at(-1)[1].e).toBe('horn')
+    expect(renders.at(-1)[3]).toBe(4) // the horn started at 4×: it keeps it
+    expect(renders.at(-1)[2]).toBeCloseTo(200 / realMs(BEAT_MS.horn, 4), 9)
+    r.player.setSpeed(4)
+    r.frame(realMs(BEAT_MS.horn, 4))
     expect(renders.at(-1)[1].e).toBe('summon')
-    expect(renders.at(-1)[3]).toBe(4)
+    expect(renders.at(-1)[3]).toBe(1) // an opening summon: 1×
+  })
+  it('at 4× a reels beat lasts beatMs × PACE (1×) and a hit beatMs × PACE / 4', () => {
+    const reels = { e: 'reels', world: 'normal', cells: [4, 5, 4, 5, 4, 5, 0, 1, 2] }
+    const hit = { e: 'hit', dmg: 3, crit: false, monsterHp: 5 }
+    const tail = { e: 'end', total: 0, normal: 0, feature: 0, capped: false }
+    const r = rig()
+    r.player.play([reels, hit, tail], 4)
+    const reelsMs = beatMs(reels) * PACE
+    const hitMs = (beatMs(hit) * PACE) / 4
+    expect(beatMs(hit)).toBe(BEAT_MS.hit)
+    r.frame(reelsMs - 0.5)
+    expect(r.player.beat).toBe(0)
+    r.frame(0.5)
+    expect(r.player.beat).toBe(1)
+    r.frame(hitMs - 0.5)
+    expect(r.player.beat).toBe(1)
+    r.frame(0.5)
+    expect(r.done).toHaveLength(1) // the no-win end lasts 0 ms
   })
   it('play(list, speed, board, rules) passes the rules to playbackBeats', () => {
     const rules = { ...RULES, boss: { ...RULES.boss } }
@@ -559,12 +587,12 @@ describe('Skip or STOP in the middle of an overlay (Review Focus 3)', () => {
       const ev = playbackBeats([summon, end])[1]
       const [count] = tapMarks(ev, 2)
       expect(count).toBeGreaterThan(0)
-      // half-way through the count, at 2×
-      r.frame(realMs(BEAT_MS.summon, 2) + realMs(count / 2, 2))
+      // half-way through the count, the button at 2× (the summon and the end's screen play at 1×)
+      r.frame(realMs(BEAT_MS.summon) + realMs(count / 2))
       expect(r.player.beat).toBe(1)
       const [state, beat, t, speed] = renders.at(-1)
       expect(beat.e).toBe('end')
-      expect(speed).toBe(2)
+      expect(speed).toBe(1)
       const shown = overlayAt(state, beat, t, speed)
       expect(shown?.screen).toBe(end.capped ? 'maxWin' : 'bigWin')
       expect(shown.value).toBeGreaterThan(0)

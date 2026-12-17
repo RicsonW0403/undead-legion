@@ -49,7 +49,7 @@ import { createHubLink } from './hub.js';
 import { featureForce, soldierRange, spinControls } from './game.js';
 import { createLocalBackend, forcedDraw, localRules, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
-import { initialState, playbackBeats, SPEEDS, stateAt, tapMarks } from './playback.js';
+import { beatSpeed, initialState, playbackBeats, SPEEDS, stateAt, tapMarks } from './playback.js';
 import { createPlayer } from './player.js';
 import { createRounds, errorLine } from './rounds.js';
 import { cryptoInt } from './random.js';
@@ -217,7 +217,9 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     overlayEl.hidden = !overlay.active;
     if (overlay.active) { overlay.resize(); overlay.render(state, beat, t, speed); } // sized now that it shows
   }
-  const show = (state, beat = null, t = 0, speed = st.speed, live = player.playing || st.paused) => {
+  // `speed`: the beat's (beatSpeed): the player passes it; any other caller (the ?beat pause, the test hooks) gets the
+  // beat's own speed at the button's setting.
+  const show = (state, beat = null, t = 0, speed = beatSpeed(beat, st.speed), live = player.playing || st.paused) => {
     frame = [state, beat, t, speed];
     scene.render(state, beat, t, speed);
     drawOverlay(live);
@@ -334,7 +336,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     if (late || !ev) return;
     // A frame that came `over` ms after the beat's start is that much into it: its cues shift earlier by as much (an
     // overlay beat's passed ones are dropped: lateCues).
-    const cues = lateCues(ev, beatCues(ev, player.state, { i, speed: player.speed }), over, player.speed);
+    const speed = beatSpeed(ev, player.speed); // the speed the beat plays at (the player fixed it as it started)
+    const cues = lateCues(ev, beatCues(ev, player.state, { i, speed }), over, speed);
     if (!cues.length) return;
     sounds?.push(ev.e);
     for (const c of cues) sfx[c.sfx](...c.args);
@@ -539,7 +542,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     setSpeed: (s) => game.setSpeed(s),
     reload: () => game.load(),
     /** Draws beat n of the round on screen at progress t, as ?beat=n does (for screenshots). */
-    show(n, t = 0.5) { const beats = playbackBeats(trace.events, st.rules); show(stateAt(beats, n - 1), beats[n], t, st.speed, true); },
+    show(n, t = 0.5) { const beats = playbackBeats(trace.events, st.rules); show(stateAt(beats, n - 1), beats[n], t, beatSpeed(beats[n], st.speed), true); },
     /** Draws any scene state (with its beat at progress t) on screen, as show does (for the art shots). */
     draw(state, beat = null, t = 0) { show(state, beat, t); },
   };

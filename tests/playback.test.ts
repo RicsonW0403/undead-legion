@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 // @ts-expect-error plain JS module without types
@@ -168,20 +168,20 @@ describe('PACE: a round plays 50 % slower in real time (owner, 2026-12-17)', () 
 })
 
 describe('timeline', () => {
-  it('scales by speed (real ms: realMs) and never goes backwards', () => {
+  it('scales the battle beats by speed (real ms: realMs at beatSpeed) and never goes backwards', () => {
     const ev = round(5).events!
     const t = timeline(ev, 2)
     expect(t).toHaveLength(ev.length)
     t.forEach((b: { i: number; at: number; ms: number }, k: number) => {
       expect(b.i).toBe(k)
-      expect(b.ms).toBe(realMs(beatMs(ev[k]), 2))
+      expect(b.ms).toBe(realMs(beatMs(ev[k]), beatSpeed(ev[k], 2)))
       if (k > 0) expect(b.at).toBeGreaterThanOrEqual(t[k - 1].at)
     })
     expect(timeline([], 1)).toEqual([])
   })
-  it('gives inherited names and unknown events the default length, never NaN', () => {
+  it('gives inherited names and unknown events the default length at 1×, never NaN', () => {
     const t = timeline([{ e: 'toString' }, { e: 'constructor' }, { e: 'mystery' }, { e: '__proto__' }, { e: 'kill' }], 2)
-    const d = realMs(DEFAULT_BEAT_MS, 2)
+    const d = realMs(DEFAULT_BEAT_MS, 1) // an unknown beat is not the battle's: always 1×
     expect(t.map((b: { ms: number }) => b.ms)).toEqual([d, d, d, d, realMs(BEAT_MS.kill, 2)])
     expect(DEFAULT_BEAT_MS).toBe(400)
     expect(beatMs({ e: 'toString' })).toBe(400)
@@ -209,6 +209,70 @@ describe('timeline', () => {
     expect(t1 - t0).toBeLessThan(50)
     expect(t2 - t1).toBeLessThan(50)
     expect([s.kills, s.total]).toEqual([2000, 2000])
+  })
+})
+
+describe('beatSpeed: the speed button speeds up only the battle (Task 4b, the owner 2026-12-17)', () => {
+  /** A V7.2 Feature Spin round (tier 3, from the opening) with a Reinforcement: a purple chest's or the War Horn's. */
+  const reinforced = () => {
+    for (let seed = 1; ; seed++) {
+      const ev = playRound(RULES, forced({ opening: [openingDraw(RULES, { kind: 'feature', tier: 3 })] }, seededDraw(seed)), { record: true, reelDraw: seededDraw(seed + 1) }).events!
+      if (ev.some((e: any, k: number) => (e.e === 'horn' || (e.e === 'featureChest' && e.world === 'feature')) && ev[k + 1]?.e === 'summon')) return ev
+    }
+  }
+  it('the battle beats follow the speed; reels, summons, legion, the Feature screens, the end and unknown beats play at 1×', () => {
+    expect([...BATTLE_BEATS].sort()).toEqual(['boss', 'bossCounter', 'bossFall', 'bossHit', 'counter', 'fall', 'featureChest', 'gold', 'heal', 'hit',
+      'horn', 'kill', 'monster', 'revive', 'takeover'])
+    for (const e of BATTLE_BEATS) for (const speed of [1, 2, 4]) expect(beatSpeed({ e }, speed)).toBe(speed)
+    expect(beatSpeed({ e: 'hit' }, 4)).toBe(4)
+    expect(beatSpeed({ e: 'reels' }, 4)).toBe(1)
+    expect(beatSpeed({ e: 'reels', world: 'feature', recruit: true, cells: [] }, 4)).toBe(1)
+    expect(beatSpeed({ e: 'end', big: { from: 0, to: 381.62 } }, 4)).toBe(1)
+    for (const e of ['summon', 'legion', 'enterFeature', 'exitFeature', 'end', 'mystery', 'toString', '__proto__']) expect(beatSpeed({ e }, 4)).toBe(1)
+    expect(beatSpeed(undefined, 4)).toBe(1)
+    expect(beatSpeed(null, 2)).toBe(1)
+  })
+  it('a Reinforcement\'s summon (a Feature Spin summon after the opening legion) follows the speed; an opening summon plays at 1×', () => {
+    const ev = reinforced()
+    const beats = playbackBeats(ev)
+    const count = beats.find((b: any) => b.e === 'legion').count
+    const feature = beats.filter((b: any) => b.e === 'summon' && b.world === 'feature')
+    expect(feature.length).toBeGreaterThan(count)
+    feature.forEach((b: any, k: number) => {
+      expect(b.reinforcement === true).toBe(k >= count)
+      expect(beatSpeed(b, 4)).toBe(k >= count ? 4 : 1)
+    })
+    // a Reinforcement follows a purple chest or the War Horn
+    beats.forEach((b: any, k: number) => {
+      if (b.reinforcement) expect(['horn', 'featureChest']).toContain(beats[k - 1].e)
+    })
+    // the normal world's opening summon: 1×
+    const normal = playbackBeats(round(5).events!).find((b: any) => b.e === 'summon')
+    if (normal) expect(beatSpeed(normal, 4)).toBe(1)
+    expect(beatSpeed({ e: 'summon', world: 'feature', soldier: sold(1), queued: true }, 4)).toBe(1) // not annotated: not a Reinforcement
+    // annotating twice changes nothing; the mark is the annotation's own
+    const a = annotate(ev)
+    expect(annotate(a)).toEqual(a)
+    expect(annotate(a.map((e: any) => (e.e === 'summon' ? { ...e, reinforcement: true } : e)))).toEqual(a)
+  })
+  it('timeline at 4×: each battle beat is realMs(beatMs, 4), every other beat realMs(beatMs, 1)', () => {
+    const fight = () => { for (let seed = 1; ; seed++) { const ev = round(seed).events!; if (ev.some((e: any) => e.e === 'hit')) return ev } }
+    for (const ev of [fight(), reinforced()]) {
+      const beats = playbackBeats(ev)
+      const t = timeline(beats, 4)
+      expect(t.some((b: any) => b.ms > 0 && BATTLE_BEATS.has(beats[b.i].e))).toBe(true)
+      t.forEach((b: { i: number; ms: number }) => {
+        const battle = BATTLE_BEATS.has(beats[b.i].e) || beats[b.i].reinforcement === true
+        expect(b.ms).toBe(realMs(beatMs(beats[b.i]), battle ? 4 : 1))
+      })
+    }
+  })
+  it('the big win at 4× counts in full: its length and tap marks are the 1× ones', () => {
+    const [a] = annotate([{ e: 'end', total: 381.62 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }])
+    expect(beatMs(a, 4)).toBe(beatMs(a, 1))
+    expect(tapMarks(a, 4)).toEqual(tapMarks(a, 1))
+    expect(tapMarks(a, 4)).toHaveLength(2)
+    expect(timeline([a], 4)).toEqual(timeline([a], 1))
   })
 })
 
@@ -639,12 +703,12 @@ describe('the big win (decision 18)', () => {
     expect([9.99, 10, 49.99, 50, 200, 999, 1000, 4000].map(bigWinTier)).toEqual([-1, 0, 0, 1, 2, 2, 3, 3])
     expect(BIG_TIERS.map((t: any) => t.title)).toEqual(['BIG WIN', 'MEGA WIN', 'EPIC WIN', 'LEGENDARY'])
   })
-  it('bigWinPlan: min(9 s, 2.5 s + 2 s · log10 win), a 1.5 s hold; at 4× only the final number for 3600 beat ms', () => {
+  it('bigWinPlan: min(9 s, 2.5 s + 2 s · log10 win), a 1.5 s hold; the same plan at every speed (it always plays at 1×)', () => {
     expect(bigWinPlan(0, 381.62, 1).count).toBe(Math.round(Math.min(9000, 2500 + 2000 * Math.log10(381.62))))
     expect(bigWinPlan(0, 1e6, 1).count).toBe(9000)
     expect(bigWinPlan(0, 20, 1).hold).toBe(1500)
-    expect(bigWinPlan(0, 20, 2)).toEqual(bigWinPlan(0, 20, 1)) // 2× plays the same plan twice as fast
-    expect(bigWinPlan(0, 20, 4)).toEqual({ count: 0, hold: 3600, len: 3600 }) // 3600 beat ms: 1.35 s real at 4× (realMs, PACE 1.5)
+    expect(bigWinPlan(0, 20, 2)).toEqual(bigWinPlan(0, 20, 1))
+    expect(bigWinPlan(0, 20, 4)).toEqual(bigWinPlan(0, 20, 1)) // no 4× short cut: the big win counts in full
     // counting on from an earlier big win: the formula's difference, at least 1.5 s
     expect(bigWinPlan(60, 250, 1).count).toBe(Math.max(1500, Math.round(2000 * Math.log10(250 / 60))))
     expect(bigWinPlan(12, 4000, 1).count).toBe(Math.round(9000 - 2500 - 2000 * Math.log10(12)))
@@ -656,7 +720,7 @@ describe('the big win (decision 18)', () => {
     expect(bigWinValue(0, 100, p.count + 500, p)).toBe(100)
     expect(bigWinValue(0, 100, p.count / 2, p)).toBeCloseTo(100 * (1 - 0.5 ** 2.2), 6)
     expect(bigWinValue(60, 250, 0, bigWinPlan(60, 250, 1))).toBe(60)
-    expect(bigWinValue(0, 100, 0, bigWinPlan(0, 100, 4))).toBe(100) // 4×: the final number at once
+    expect(bigWinValue(0, 100, 0, bigWinPlan(0, 100, 4))).toBe(0) // 4× counts from the start too
   })
   it('bigWinUps: the ms each tier is crossed, by the same ease (the fanfare and the pop agree)', () => {
     const p = bigWinPlan(0, 1200, 1)
@@ -668,27 +732,27 @@ describe('the big win (decision 18)', () => {
     }
     // counting on from MEGA: only EPIC is reached
     expect(bigWinUps({ from: 60, to: 250 }, bigWinPlan(60, 250, 1)).map((u: any) => u.tier)).toEqual([2])
-    // 4×: the final tier at once
-    expect(bigWinUps({ from: 0, to: 1200 }, bigWinPlan(0, 1200, 4))).toEqual([{ tier: 3, ms: 0 }])
+    // 4×: the same tier-ups (the big win counts in full)
+    expect(bigWinUps({ from: 0, to: 1200 }, bigWinPlan(0, 1200, 4))).toEqual(ups)
   })
   it('the end beat of a round winning 10× or more carries its big win and lasts its plan', () => {
     const [a] = annotate([end])
     expect(a.big).toEqual({ from: 0, to: 381.62 })
     expect(beatMs(a, 1)).toBe(bigWinPlan(0, 381.62, 1).len)
     expect(beatMs(a, 2)).toBe(bigWinPlan(0, 381.62, 1).len)
-    expect(beatMs(a, 4)).toBe(3600)
+    expect(beatMs(a, 4)).toBe(bigWinPlan(0, 381.62, 1).len)
     expect(beatMs(end, 4)).toBe(BEAT_MS.end) // not annotated: the old end
     expect(annotate([{ ...end, total: 9.99 * PAY_UNIT }])[0].big).toBeUndefined()
     expect(annotate([{ ...end, capped: true }])[0].big).toBeUndefined() // MAX WIN instead (Task 2)
     expect(tapMarks(a, 1)).toEqual([bigWinPlan(0, 381.62, 1).count, bigWinPlan(0, 381.62, 1).len])
-    expect(tapMarks(a, 4)).toEqual([3600]) // no count to jump through
+    expect(tapMarks(a, 4)).toEqual(tapMarks(a, 1)) // the big win counts in full at 4×
     expect(tapMarks({ e: 'hit', dmg: 1, crit: false, monsterHp: 3 }, 1)).toEqual([])
     // annotating twice changes nothing; a plain end stays the same object
     expect(annotate(annotate([end]))).toEqual(annotate([end]))
     const small = { ...end, total: 2 * PAY_UNIT }
     expect(annotate([small])[0]).toBe(small)
-    // the timeline at a speed uses the beat's length at that speed
-    expect(timeline([a], 4)[0].ms).toBe(realMs(3600, 4)) // 1350
+    // the end beat is not the battle's: at 4× its timeline is its 1× real time
+    expect(timeline([a], 4)[0].ms).toBe(realMs(bigWinPlan(0, 381.62, 1).len, 1))
   })
   it('a buy that wins 10× or more but less than its price gets no big win (no overlay, no big line)', () => {
     const buy = { ...end, total: 200 * PAY_UNIT, spent: 513 * PAY_UNIT }
@@ -697,14 +761,14 @@ describe('the big win (decision 18)', () => {
     expect(annotate([{ ...buy, total: 513 * PAY_UNIT }])[0].big).toEqual({ from: 0, to: 513 }) // at its price: celebrated
     expect(resultLine({ bet: BET, cost: 51_300, payout: 20_000, total: 200 * PAY_UNIT, refunded: false })).toEqual({ text: 'Won back 200', kind: 'info' })
   })
-  it('beatClock reads the beat at its speed: a big-win end at 4× is 3600 beat ms, at 1× its plan', () => {
+  it('beatClock reads the beat in beat ms: a big-win end is its plan at every speed', () => {
     const [a] = annotate([end])
     const len = bigWinPlan(0, 381.62, 1).len
     expect(beatClock(a, 0.5, false).ms).toBe(len / 2) // 1× by default
     expect(beatClock(a, 0.5, false, 1).ms).toBe(len / 2)
     expect(beatClock(a, 0.5, false, 2).ms).toBe(len / 2)
-    expect(beatClock(a, 0.5, false, 4).ms).toBe(1800)
-    expect(beatClock(a, 1, true, 4)).toEqual({ ms: 3600, anim: 3600 })
+    expect(beatClock(a, 0.5, false, 4).ms).toBe(len / 2)
+    expect(beatClock(a, 1, true, 4)).toEqual({ ms: len, anim: len })
     // any other beat is the same at every speed
     const crit = { e: 'hit', dmg: 9, crit: true, monsterHp: 0 }
     expect(beatClock(crit, 0.5, false, 4)).toEqual(beatClock(crit, 0.5, false, 1))
@@ -762,7 +826,7 @@ describe('MAX WIN (a capped round)', () => {
       expect(beatMs(a, speed)).toBe(10000)
       expect(tapMarks(a, speed)).toEqual([2980, 10000])
     }
-    expect(timeline([a], 2)[0].ms).toBe(realMs(10000, 2)) // 7500 real ms
+    expect(timeline([a], 2)[0].ms).toBe(realMs(10000, 1)) // 15000 real ms: MAX WIN always plays at 1×
     expect(beatClock(a, 0.5, false, 4).ms).toBe(5000)
     // the cap's multiplier, whatever it is (a round capped under other rules)
     expect(annotate([{ ...capped, total: 2300 * PAY_UNIT }])[0].max).toEqual({ to: 2300 })
@@ -835,7 +899,7 @@ describe('the Feature result (Part 3 Task 3)', () => {
     expect(a.at(-1).big).toBeUndefined() // the round total is in the same tier: no second big win
     expect(beatMs(exitOf(a), 1)).toBe(bigWinPlan(0, 2275.4, 1).len + RESULT.cleared.end)
     expect(beatMs(exitOf(a), 2)).toBe(bigWinPlan(0, 2275.4, 2).len + RESULT.cleared.end)
-    expect(beatMs(exitOf(a), 4)).toBe(3600 + RESULT.cleared.end)
+    expect(beatMs(exitOf(a), 4)).toBe(bigWinPlan(0, 2275.4, 1).len + RESULT.cleared.end) // the big win counts in full at 4×
     // annotating twice changes nothing
     expect(annotate(a)).toEqual(a)
   })
@@ -865,7 +929,7 @@ describe('the Feature result (Part 3 Task 3)', () => {
     const e = exitOf(annotate(featureRound()))
     const p = bigWinPlan(0, 2275.4, 1)
     expect(tapMarks(e, 1)).toEqual([p.count, p.len, p.len + 5682, p.len + 8882])
-    expect(tapMarks(e, 4)).toEqual([3600, 3600 + 5682, 3600 + 8882])
+    expect(tapMarks(e, 4)).toEqual(tapMarks(e, 1)) // the result and its big win always play at 1×
     const failed = exitOf(annotate(featureRound({ cleared: false, bossHp: 3_210, kills: 3 })))
     expect(failed.result.big).toBeNull()
     expect(tapMarks(failed, 1)).toEqual([3000, 6200])

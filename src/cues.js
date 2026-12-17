@@ -1,20 +1,22 @@
 // The sound cues of a beat: pure (no AudioContext), so they can be tested. Each cue names an export of sfx.js and its
-// arguments; the new L-xx sounds take { at, pitch, ... }: `at` real seconds from the beat's start at this speed, `pitch`
+// arguments; the new L-xx sounds take { at, pitch, ... }: `at` real seconds from the beat's start at its speed, `pitch`
 // 0.9–1.1 by beat and layer (seeded, so a replay sounds the same). The times are the beat ms of the beat's visuals,
-// turned into real time as the player does (realMs: × PACE / speed), so a sound lands on its frame.
+// turned into real time as the player does (realMs: × PACE / s, s = beatSpeed(ev, speed): the button's speed for a
+// battle beat, else 1), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, readBoard, realMs, RESULT, resultBigLen, resultKind, spinStops, summonMoments, tapMarks, TL, treasureSteps } from './playback.js';
+import { beatMs, beatSpeed, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, readBoard, realMs, RESULT, resultBigLen, resultKind, spinStops, summonMoments, tapMarks, TL, treasureSteps } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
 const BIG_TICK_MS = 90; // the big win's and MAX WIN's counts tick this often (beat ms)
 
-/** The cues of beat `i` (event `ev`, played from state `before`) at `speed`: [{ sfx, args }]. */
+/** The cues of beat `i` (event `ev`, played from state `before`) with the button at `speed`: [{ sfx, args }]. */
 export function beatCues(ev, before, { i, speed }) {
   const cues = [];
-  const s = (ms) => realMs(ms, speed) / 1000; // beat ms → real seconds
-  const sec = s(beatMs(ev, speed));
+  const played = beatSpeed(ev, speed); // the speed this beat plays at
+  const s = (ms) => realMs(ms, played) / 1000; // beat ms → real seconds
+  const sec = s(beatMs(ev, played));
   // A new sound: its layer is its place in the beat, which sets its pitch.
   const add = (sfx, ms, extra) => cues.push({ sfx, args: [{ at: s(ms), pitch: 0.9 + 0.2 * rand(i, cues.length), ...extra }] });
   // A musical note keeps its exact pitch, so a scale (the stops, the count) always rises.
@@ -22,10 +24,9 @@ export function beatCues(ev, before, { i, speed }) {
   const old = (sfx, ...args) => cues.push({ sfx, args });
   const legion = !!before?.legion && before.world === 'feature';
   const big = (sol) => (sol?.hpMult ?? 0) >= BIG_BOOST || (sol?.atkMult ?? 0) >= BIG_BOOST;
-  // The big win (decision 18) from `from` beat ms: a tick every 90 ms while it counts, a fanfare as it passes each tier
-  // (at 4× only the final tier's, at once).
+  // The big win (decision 18) from `from` beat ms: a tick every 90 ms while it counts, a fanfare as it passes each tier.
   const bigWin = (b, from = 0) => {
-    const plan = bigWinPlan(b.from, b.to, speed);
+    const plan = bigWinPlan(b.from, b.to);
     for (let ms = 0; ms < plan.count; ms += BIG_TICK_MS) note('bigWinTick', from + ms);
     for (const u of bigWinUps(b, plan)) note('bigWinTier', from + u.ms, { tier: u.tier });
   };
@@ -113,16 +114,16 @@ export function beatCues(ev, before, { i, speed }) {
       const r = ev.result;
       if (!r || typeof r.cleared !== 'boolean') break;
       if (r.big) bigWin(r.big);
-      const at = resultBigLen(r, speed);
+      const pre = resultBigLen(r);
       const T = RESULT[resultKind(r)];
       const rows = r.cleared ? [...T.rows, T.boss, T.total[0]] : [...T.rows, T.total[0]]; // TOTAL WIN's row pops too
-      for (const ms of rows) add('resultRow', at + ms);
+      for (const ms of rows) add('resultRow', pre + ms);
       if (r.cleared) {
-        treasureSteps().forEach((ms) => add('treasureFlip', at + ms));
-        note('treasureSettle', at + T.flip[1]);
+        treasureSteps().forEach((ms) => add('treasureFlip', pre + ms));
+        note('treasureSettle', pre + T.flip[1]);
       }
-      for (let ms = T.total[0]; ms < T.total[1]; ms += BIG_TICK_MS) note('bigWinTick', at + ms);
-      note('collect', at + T.collect);
+      for (let ms = T.total[0]; ms < T.total[1]; ms += BIG_TICK_MS) note('bigWinTick', pre + ms);
+      note('collect', pre + T.collect);
       break;
     }
     case 'end': {
@@ -154,12 +155,13 @@ export function lagCues(cues, ms) {
 }
 
 /**
- * The cues of beat `ev` (at `speed`) whose frame came `ms` real ms late (a hidden tab, a slow frame): an overlay beat's
- * (one with tap marks: the big win's long count) drop the ones it missed (cuesFrom), else a burst of every passed tick
- * and fanfare would play at once; any other beat's move earlier, not before 0 (lagCues), so its sound matches its picture.
+ * The cues of beat `ev` (the button at `speed`) whose frame came `ms` real ms late (a hidden tab, a slow frame): an
+ * overlay beat's (one with tap marks: the big win's long count) drop the ones it missed (cuesFrom), else a burst of
+ * every passed tick and fanfare would play at once; any other beat's move earlier, not before 0 (lagCues), so its
+ * sound matches its picture.
  */
 export function lateCues(ev, cues, ms, speed = 1) {
-  return tapMarks(ev, speed).length ? cuesFrom(cues, ms) : lagCues(cues, ms);
+  return tapMarks(ev, beatSpeed(ev, speed)).length ? cuesFrom(cues, ms) : lagCues(cues, ms);
 }
 
 /**

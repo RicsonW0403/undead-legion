@@ -146,20 +146,36 @@ export const SPEEDS = [1, 2, 4];
 export const PACE = 1.5;
 /** Beat ms as real ms at `speed`: beat ms × PACE / speed. The player (a beat's length), timeline and the sound cues. */
 export const realMs = (ms, speed = 1) => (ms * PACE) / speed;
+/**
+ * The battle's beats (the owner, 2026-12-17: "only the battle progress is affected by the play speed"): the hits,
+ * counters and kills, the monsters and chests, the Armored Giant's fight, and the Feature Spin soldiers' changes. Only
+ * they (and a Reinforcement's summon: annotate's `reinforcement`) follow the 1× / 2× / 4× button; the spins, the
+ * opening summons, the legion, the Feature entry and result, and the end (the big win, MAX WIN) always play at 1×.
+ * A banner riding on a battle beat (a stage's on its kill, the boss banner) plays at that beat's speed.
+ */
+export const BATTLE_BEATS = new Set(['monster', 'hit', 'counter', 'kill', 'heal', 'gold', 'featureChest', 'fall', 'takeover', 'horn',
+  'revive', 'boss', 'bossHit', 'bossCounter', 'bossFall']);
+/**
+ * The speed beat `ev` plays at when the button says `speed`: `speed` for a battle beat, else 1. Every beat ms → real ms
+ * and every speed handed to the scene, the overlay or the cues goes through it (a beat plays in
+ * realMs(beatMs(ev, s), s) real ms, s = beatSpeed(ev, speed)).
+ */
+export const beatSpeed = (ev, speed = 1) =>
+  (typeof ev?.e === 'string' && BATTLE_BEATS.has(ev.e)) || (ev?.e === 'summon' && ev.reinforcement === true) ? speed : 1;
 export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or a name like 'toString') still gets a beat
 
 /**
- * A beat's length in beat ms at `speed` (it plays in beatMs(ev, speed) / speed real ms). Every beat but an overlay's is
- * the same at every speed; the big win at 4× is its own 3600 (decision 18). Own keys only, so an inherited name such
- * as 'toString' can't give NaN. A round that wins nothing ends at once (its end beat lasts 0 ms, with no banner): the
- * next spin follows straight on.
+ * A beat's length in beat ms. `speed` is the beat's (beatSpeed); no beat's length depends on it now (the big win counts
+ * in full at every speed: it always plays at 1×). The beat plays in realMs(beatMs(ev, s), s) real ms, s = beatSpeed(ev,
+ * speed). Own keys only, so an inherited name such as 'toString' can't give NaN. A round that wins nothing ends at
+ * once (its end beat lasts 0 ms, with no banner): the next spin follows straight on.
  */
 export function beatMs(ev, speed = 1) {
   const e = ev?.e;
-  if (e === 'end' && isBig(ev.big)) return bigWinPlan(ev.big.from, ev.big.to, speed).len;
+  if (e === 'end' && isBig(ev.big)) return bigWinPlan(ev.big.from, ev.big.to).len;
   if (e === 'end' && isMax(ev.max)) return MAXWIN.len;
   if (e === 'end' && noWinEnd(ev)) return 0;
-  if (e === 'exitFeature' && isResult(ev.result)) return resultBigLen(ev.result, speed) + RESULT[resultKind(ev.result)].end;
+  if (e === 'exitFeature' && isResult(ev.result)) return resultBigLen(ev.result) + RESULT[resultKind(ev.result)].end;
   if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
   // A killing hit hands over to the kill beat after its hit-stop (the soldier walks back during the kill).
   if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
@@ -192,7 +208,7 @@ export function beatWarps(ev) {
 }
 
 /**
- * Beat progress t (0..1) as ms into the beat (beat ms at the speed it plays at: beatMs(ev, speed)) and animation ms.
+ * Beat progress t (0..1) as ms into the beat (beat ms: beatMs(ev, speed), `speed` the beat's) and animation ms.
  * With reduced motion there is no hit-stop and no slow motion: the animation runs straight through (contact still
  * falls at the same ms).
  */
@@ -216,17 +232,19 @@ export function bigWinTier(x) {
   BIG_TIERS.forEach((t, i) => { if (x >= t.min) tier = i; });
   return tier;
 }
-/** In beat ms: the count, the hold on the final number after it, and the hold at 4× (0.9 s real). */
-export const BIG_WIN_MS = { hold: 1500, fast: 3600, minOn: 1500, max: 9000, base: 2500, perDecade: 2000 };
+/**
+ * In beat ms: the count's (minOn: at least, counting on from an earlier big win; max, base, perDecade) and the hold on
+ * the final number after it.
+ */
+export const BIG_WIN_MS = { hold: 1500, minOn: 1500, max: 9000, base: 2500, perDecade: 2000 };
 const countMs = (x) => Math.min(BIG_WIN_MS.max, BIG_WIN_MS.base + BIG_WIN_MS.perDecade * Math.log10(x));
 /**
  * The big win's timeline in beat ms, from `from`× to `to`× (`from` 0, or what an earlier big win of the round showed):
  * { count, hold, len }. The count lasts min(9 s, 2.5 s + 2 s · log10 to); counting on from `from`, the difference of
- * the two, at least 1.5 s. 2× plays the same plan twice as fast; at 4× there is no count, only the final number and
- * tier for 3600 beat ms (0.9 s real).
+ * the two, at least 1.5 s. The same at every speed: the big win is not the battle's, so it always plays at 1× and
+ * counts in full (Task 4b; there is no 4× short cut).
  */
-export function bigWinPlan(from, to, speed = 1) {
-  if (speed >= 4) return { count: 0, hold: BIG_WIN_MS.fast, len: BIG_WIN_MS.fast };
+export function bigWinPlan(from, to) {
   const count = from > 0 ? Math.max(BIG_WIN_MS.minOn, Math.round(countMs(to) - countMs(from))) : Math.round(countMs(to));
   return { count, hold: BIG_WIN_MS.hold, len: count + BIG_WIN_MS.hold };
 }
@@ -239,7 +257,8 @@ export function bigWinValue(from, to, ms, plan) {
 }
 /**
  * The tier-ups of a big win { from, to }: [{ tier, ms }], each tier above `from`'s that `to` reaches, at the beat ms
- * the count passes it (the ease inverted). At 4× (no count) only the final tier, at 0. The pop and the fanfare use it.
+ * the count passes it (the ease inverted). A plan with no count (none today) gives only the final tier, at 0. The pop
+ * and the fanfare use it.
  */
 export function bigWinUps(big, plan) {
   const top = bigWinTier(big.to);
@@ -265,7 +284,7 @@ function endBig(ev, from) {
 // ---------- MAX WIN (a capped round) ----------
 
 /**
- * MAX WIN's timeline in beat ms (the owner's demo, maxWin), the same at every speed (2× and 4× play it faster): the
+ * MAX WIN's timeline in beat ms (the owner's demo, maxWin), the same at every speed (it always plays at 1×): the
  * red veil fades in over `veil`; "MAX WIN" slams at `slam` (for `slamLen`) with a white flash and a shake; at `hit` a
  * shake, a gold flash and a burst; at `ribbon` the ribbon and the crown; the plaque and its count over `count`, which
  * ends with a bump, a shake, a white flash, a burst, the rain and the coin piles; it ends at `len`. The lightning is
@@ -302,7 +321,7 @@ function endMax(ev) {
 
 /**
  * The Feature result's timeline in beat ms from its start (after the big win before it, if any), the same at every
- * speed (2× and 4× play it faster). Cleared: the title slams over `title`; the rows pop at `rows` (MONSTERS SLAIN,
+ * speed (it always plays at 1×). Cleared: the title slams over `title`; the rows pop at `rows` (MONSTERS SLAIN,
  * BOSS REWARD, GIANT'S TREASURE), the treasure flipping over `flip`; BOSS TOTAL at `boss`; TOTAL WIN counts over
  * `total`; COLLECT at `collect`; the screen ends at `end`. Failed: the same with MONSTERS SLAIN and the BOSS or KILLS
  * row. The flip: `steps` steps, step i lasting first + grow·i ms, through `cycle` (hundredths) and settling on the real
@@ -317,8 +336,8 @@ export const RESULT = {
 const isResult = (r) => r != null && typeof r === 'object' && typeof r.cleared === 'boolean';
 /** 'cleared' or 'failed': which of RESULT's timelines a result plays. */
 export const resultKind = (r) => (r?.cleared === true ? 'cleared' : 'failed');
-/** The big win before a result: its length in beat ms at `speed`, 0 without one. */
-export const resultBigLen = (r, speed = 1) => (isBig(r?.big) ? bigWinPlan(r.big.from, r.big.to, speed).len : 0);
+/** The big win before a result: its length in beat ms, 0 without one. */
+export const resultBigLen = (r) => (isBig(r?.big) ? bigWinPlan(r.big.from, r.big.to).len : 0);
 /** The treasure flip's steps: the beat ms (from the result's start) each one starts at. */
 export function treasureSteps() {
   const F = RESULT.flip;
@@ -351,19 +370,19 @@ export function resultCount(r, ms) {
 }
 
 /**
- * The beat ms a tap on its overlay jumps to, ascending (none for a beat with no overlay): the big win's count end,
- * then its end (a mark at 0, 4× with no count, is dropped); MAX WIN's count end, then its end, at every speed; a
- * Feature result's big win's marks, then its TOTAL WIN's end and its end.
+ * The beat ms a tap on its overlay jumps to, ascending (none for a beat with no overlay), the same at every speed (an
+ * overlay's beat always plays at 1×; `speed` is the beat's): the big win's count end, then its end (a mark at 0 is
+ * dropped); MAX WIN's count end, then its end; a Feature result's big win's marks, then its TOTAL WIN's end and its end.
  */
 export function tapMarks(ev, speed = 1) {
   if (ev?.e === 'end' && isMax(ev.max)) return [MAXWIN.count[1], MAXWIN.len];
   const bigMarks = (big) => {
-    const p = bigWinPlan(big.from, big.to, speed);
+    const p = bigWinPlan(big.from, big.to);
     return [p.count, p.len].filter((m, k, a) => m > 0 && a.indexOf(m) === k);
   };
   if (ev?.e === 'exitFeature' && isResult(ev.result)) {
     const r = ev.result;
-    const at = resultBigLen(r, speed);
+    const at = resultBigLen(r);
     const T = RESULT[resultKind(r)];
     return [...(isBig(r.big) ? bigMarks(r.big) : []), at + T.total[1], at + T.end];
   }
@@ -504,8 +523,9 @@ function fold(state, ev) {
  * it, in order ('heal' | 'gold' | 'feature'), and the next monster's stage when it is higher than the world's stage at
  * the kill and no enterFeature / exitFeature / boss / end comes first (else null); a kill that drops a gold chest also
  * gets `gold`: that chest's multiplier (hundredths: 1000 is ×10), for its popup's chip; a kill straight before the Undead
- * Lord also gets `boss: true`. Each chest gets `dropped`: true for the first chest after a kill (the kill beat already
- * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
+ * Lord also gets `boss: true`. A V7.2 Feature Spin's Reinforcement summon (after the legion's opening summons) gets
+ * `reinforcement: true`: it plays at the battle's speed (beatSpeed). Each chest gets `dropped`: true for the first
+ * chest after a kill (the kill beat already dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
  * of a round that won 10× or more (and was not capped) gets `big` { from, to }: the big win's multipliers, counted from
  * `from` (what an earlier big win of the round showed; 0 for now) to the round's total; the `end` of a capped round
  * gets `max` { to }: MAX WIN, counting to the cap's multiplier (total / PAY_UNIT). A V7.2 Feature Spin's exitFeature
@@ -526,8 +546,9 @@ export function annotate(events, rules = RULES) {
   const celebrate = !(Number.isFinite(last?.spent) && Number.isFinite(last?.total) && last.total < last.spent);
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
+    const was = s;
     const before = s.total;
-    s = fold(s, ev); // the stage and the total are all this needs
+    s = fold(s, ev); // the stage, the total and the legion's coffins are all this needs
     if (ev?.e === 'enterFeature') feature = { total: before, fall: null };
     if (ev?.e === 'bossFall' && feature) feature.fall = ev;
     if (ev?.e === 'reels') reels = ev;
@@ -536,6 +557,13 @@ export function annotate(events, rules = RULES) {
       const { from: _, ...rest } = ev;
       const order = readBoard(reels.cells).order;
       out.push(order.length ? { ...rest, from: order } : ev);
+    } else if (ev?.e === 'summon') {
+      // A Reinforcement (a purple chest's or the War Horn's): a V7.2 Feature Spin summon once the legion's coffins are
+      // all open, as the scene tells them apart. It is the battle's: it plays at the button's speed (beatSpeed).
+      stageUp = null;
+      const { reinforcement: _, ...rest } = ev;
+      const late = ev.world === 'feature' && ev.queued === true && was.world === 'feature' && was.legion != null && was.coffins === 0;
+      out.push(late ? { ...rest, reinforcement: true } : 'reinforcement' in ev ? rest : ev);
     } else if (ev?.e === 'kill') {
       const { boss, ...ahead } = { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage), boss: events[i + 1]?.e === 'boss' };
       stageUp = ahead.stage;
@@ -652,12 +680,16 @@ export function stateAt(events, i) {
   return s;
 }
 
-/** [{ i, at, ms }]: when each event starts and how long it lasts at this speed, in real ms (realMs). */
+/**
+ * [{ i, at, ms }]: when each event starts and how long it lasts with the button at `speed`, in real ms (realMs at the
+ * beat's own speed: beatSpeed).
+ */
 export function timeline(events, speed = 1) {
   const out = [];
   let at = 0;
   for (let i = 0; i < events.length; i++) {
-    const ms = realMs(beatMs(events[i], speed), speed);
+    const s = beatSpeed(events[i], speed);
+    const ms = realMs(beatMs(events[i], s), s);
     out.push({ i, at, ms });
     at += ms;
   }

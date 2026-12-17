@@ -1,5 +1,6 @@
-// Plays a round's event script on the scene, one beat per event, at 1×, 2× or 4×, with Skip. A beat of beatMs(ev)
-// beat ms lasts realMs(beatMs(ev), speed) real ms (src/playback.js: × PACE / speed).
+// Plays a round's event script on the scene, one beat per event, with the speed button at 1×, 2× or 4×, and Skip. A
+// beat of beatMs(ev) beat ms lasts realMs(beatMs(ev), s) real ms (src/playback.js: × PACE / s), s = beatSpeed(ev, speed):
+// the button's speed for a battle beat, 1 for every other (the spins, the summons, the full-screen screens).
 //
 // Convention: during beat i the scene is drawn as render(before, events[i], t), where `before` is the state with
 // events[0..i-1] applied and t runs 0..1 over the beat; the scene animates the change the event makes (an HP bar
@@ -20,11 +21,12 @@
 // 0), fires no onEvent, and a late frame cannot pass it (the time it overshoots is dropped). While held, whileHeld()
 // is called on each frame; true releases. release() starts the beat at now(). skip() while held ends the round as usual.
 //
-// Speed: a beat lasts realMs(beatMs(ev, speed), speed) real ms at the speed it started with (a change applies from the
-// next beat), and the scene is told that speed: render(state, beat, t, speed). Overlays (src/overlay.js) read it.
+// Speed: a beat plays at beatSpeed(ev, speed), the speed fixed as it starts (a change of the button applies from the
+// next beat): it lasts realMs(beatMs(ev, s), s) real ms, and the scene is told that speed: render(state, beat, t, s).
+// Overlays (src/overlay.js) read it; their beats always play at 1×.
 // jump() (a tap on an overlay) moves the beat's clock to its next tap mark (playback.js tapMarks), or ends the beat
 // after the last one; the state fold is unchanged.
-import { playbackBeats, apply, beatMs, initialState, realMs, SPEEDS, stateAt, tapMarks } from './playback.js';
+import { playbackBeats, apply, beatMs, beatSpeed, initialState, realMs, SPEEDS, stateAt, tapMarks } from './playback.js';
 
 export function createPlayer({
   scene, now = () => performance.now(), raf = cb => requestAnimationFrame(cb), onEvent = () => {}, onDone = () => {},
@@ -36,13 +38,12 @@ export function createPlayer({
   let i = 0; // the beat being played
   let beatStart = 0;
   let beatLen = 0;
-  let beatSpeed = 1; // the speed beat i started at: its length and its overlay's timeline are at it
+  let playedAt = 1; // the speed beat i plays at (beatSpeed, as it started): its length and its overlay's timeline are at it
   let playing = false;
   let held = false; // beat i has not started: the round waits (holdBefore) until release()
   let round = 0; // bumped by play() and skip(), so frames requested for an older round do nothing
 
   const okSpeed = s => (SPEEDS.includes(s) ? s : 1);
-  const lengthOf = ev => realMs(beatMs(ev, speed), speed);
 
   /**
    * Starts beat i at `at`, unless holdBefore holds it; `t` is the frame's time (late: this frame passes the whole beat,
@@ -51,6 +52,7 @@ export function createPlayer({
   function startBeat(at, t = at) {
     if (holdBefore(i, events[i])) {
       held = true;
+      playedAt = beatSpeed(events[i], speed); // drawn at t = 0 while held; it starts at the speed of the moment it is released
       return;
     }
     run(at, t);
@@ -59,8 +61,8 @@ export function createPlayer({
   function run(at, t = at) {
     held = false;
     beatStart = at;
-    beatSpeed = speed;
-    beatLen = lengthOf(events[i]); // fixed when the beat starts: a speed change applies from the next beat
+    playedAt = beatSpeed(events[i], speed);
+    beatLen = realMs(beatMs(events[i], playedAt), playedAt); // fixed when the beat starts: a speed change applies from the next beat
     onEvent(i, events[i], t - at >= beatLen && i < events.length - 1, Math.max(0, t - at));
   }
 
@@ -68,7 +70,9 @@ export function createPlayer({
     playing = false;
     held = false;
     round++;
-    scene.render(end, events.length ? events[events.length - 1] : null, events.length ? 1 : 0, beatSpeed);
+    const last = events.length ? events[events.length - 1] : null;
+    playedAt = beatSpeed(last, speed); // after a skip, too: the last beat's own speed
+    scene.render(end, last, events.length ? 1 : 0, playedAt);
     onDone(end);
   }
 
@@ -89,7 +93,7 @@ export function createPlayer({
     }
     return true;
   }
-  const draw = t => scene.render(state, events[i], held ? 0 : beatLen > 0 ? (t - beatStart) / beatLen : 1, beatSpeed);
+  const draw = t => scene.render(state, events[i], held ? 0 : beatLen > 0 ? (t - beatStart) / beatLen : 1, playedAt);
 
   function frame(id) {
     if (id !== round || !playing) return;
@@ -129,7 +133,7 @@ export function createPlayer({
       const id = round;
       startBeat(now());
       if (id !== round) return;
-      scene.render(state, events[0], 0, beatSpeed);
+      scene.render(state, events[0], 0, playedAt);
       raf(() => frame(id));
     },
     /** From the next beat on. */
@@ -154,10 +158,10 @@ export function createPlayer({
     jump() {
       if (!playing || held) return null;
       const ev = events[i];
-      const marks = tapMarks(ev, beatSpeed);
+      const marks = tapMarks(ev, playedAt);
       if (!marks.length) return null;
       const t = now();
-      const full = beatMs(ev, beatSpeed); // beat ms
+      const full = beatMs(ev, playedAt); // beat ms
       const at = beatLen > 0 ? ((t - beatStart) / beatLen) * full : full;
       const next = marks.find(m => m > at + 1e-6);
       if (next == null || next >= full) {
@@ -167,7 +171,7 @@ export function createPlayer({
         return 0;
       }
       beatStart = t - (next / full) * beatLen;
-      scene.render(state, ev, next / full, beatSpeed);
+      scene.render(state, ev, next / full, playedAt);
       return (next / full) * beatLen; // real ms (realMs of the mark)
     },
     /** Starts the held beat at now(). Does nothing unless the round is held. */

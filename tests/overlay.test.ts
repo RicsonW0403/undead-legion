@@ -112,9 +112,9 @@ describe('overlayAt', () => {
     expect(at(plan.count).value).toBe(1200)
     expect(at(len - 1)).toMatchObject({ screen: 'bigWin', value: 1200, tier: 3 })
     expect(at(1000).ms).toBeCloseTo(1000, 6)
-    // 4×: the final number and tier from the start, for 3600 beat ms
-    expect(overlayAt(st, b, 0, 4)).toMatchObject({ screen: 'bigWin', ms: 0, value: 1200, tier: 3 })
-    expect(overlayAt(st, b, 0.5, 4).ms).toBeCloseTo(1800, 6)
+    // 4×: no short cut (Task 4b): the big win counts in full, the same screen at every speed
+    expect(overlayAt(st, b, 0, 4)).toMatchObject({ screen: 'bigWin', ms: 0, value: 0, tier: -1 })
+    expect(overlayAt(st, b, 0.5, 4)).toEqual(overlayAt(st, b, 0.5, 1))
   })
 })
 
@@ -137,10 +137,11 @@ describe('createOverlay: the big win', () => {
     // the end: the final amount, and in the hold too
     expect(texts(callsAt(big63, plan.count).calls)).toContain('63.20×')
     expect(texts(callsAt(big63, plan.len - 1).calls)).toContain('63.20×')
-    // 4×: the final amount and its tier from the first frame
+    // 4×: the same count as 1× (Task 4b: the big win always counts in full)
     const fast = texts(callsAt(big63, 0, { speed: 4 }).calls)
-    expect(fast).toContain('63.20×')
-    expect(fast).toContain('MEGA WIN')
+    expect(fast).toContain('0.00×')
+    expect(fast).not.toContain('63.20×')
+    expect(JSON.stringify(callsAt(big63, ups[1].ms + 50, { speed: 4 }).calls)).toBe(JSON.stringify(callsAt(big63, ups[1].ms + 50).calls))
   })
   it('the amount turns pale gold at the end', () => {
     const fills = (calls: Call[]) => {

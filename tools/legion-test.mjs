@@ -66,12 +66,15 @@
 //   it), both at 2× with Auto on: the round lands on its end (the final total), WIN and the balance are right, seen()
 //   is asked once and the overlay hides; Auto goes on after the big win, stops after MAX WIN (≥ 100×), and the next
 //   round starts with no overlay. ?beat=<end> draws MAX WIN at three sizes (shots/maxwin-<size>.png).
+// - Task 4b, the speed button speeds up only the battle: the big-win round at 4×, each beat's real length read from
+//   the frames (its progress t against performance.now()): the spin and the big win take their 1× real time (± a
+//   frame), each hit a quarter of its 1× time.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { beatMs, featureBannerMs, PACE, playbackBeats, readBoard, stateAt, summonMoments, tapMarks, TL } from '../src/playback.js';
+import { BATTLE_BEATS, beatMs, beatSpeed, featureBannerMs, PACE, playbackBeats, readBoard, realMs, stateAt, summonMoments, tapMarks, TL } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
@@ -1968,6 +1971,65 @@ await group('big win: Auto goes on after it, the overlay hidden', `force=${BIG_R
   await page.click('#auto-btn'); // stop Auto
   await pressStop(page);
   await settled(page, 2);
+});
+
+// ---------- Task 4b: the speed button speeds up only the battle ----------
+// The big-win round at 4×: a recorder samples each frame the player drew (performance.now(), the beat, its t), from a
+// rAF callback chained through setTimeout so it runs after the player's in the same frame. A beat's real length is the
+// slope between its first and last samples: (now − now₀) / (t − t₀).
+await group('speed 4×: only the battle is sped up (Task 4b)', `force=${BIG_ROUND.force}&speed=4`, async ({ page }) => {
+  const samplesP = page.evaluate(() => new Promise((resolve) => {
+    const out = [];
+    let seen = -1;
+    let started = false;
+    const step = () => {
+      const L = window.__legion;
+      if (L.playing) {
+        started = true;
+        if (L.frames !== seen) out.push({ now: performance.now(), i: L.index, t: L.frame[2], speed: L.frame[3] });
+        seen = L.frames;
+      } else if (started) return resolve(out);
+      setTimeout(() => requestAnimationFrame(step), 0);
+    };
+    requestAnimationFrame(step);
+  }));
+  await pressSpin(page);
+  const samples = await samplesP;
+  await settled(page);
+  const FRAME = 1000 / 60;
+  /** Beat i's real length from its samples (t strictly inside the beat), or null with fewer than two. */
+  const measured = (i) => {
+    const s = samples.filter((x) => x.i === i && x.t > 0 && x.t < 1);
+    if (s.length < 2 || s.at(-1).t - s[0].t < 0.3) return null;
+    return (s.at(-1).now - s[0].now) / (s.at(-1).t - s[0].t);
+  };
+  const drawnAt = (i) => [...new Set(samples.filter((x) => x.i === i).map((x) => x.speed))];
+  const show = (ms) => (ms == null ? 'none' : ms.toFixed(1));
+  const reels = BIG_BEATS.findIndex((b) => b.e === 'reels');
+  const want1 = realMs(beatMs(BIG_BEATS[reels]), 1);
+  const got = measured(reels);
+  check(`4×: the spin (beat ${reels}) takes its 1× real time, ${want1} ms (± a frame), drawn at 1×`,
+    got != null && Math.abs(got - want1) <= FRAME && drawnAt(reels).every((x) => x === 1), `${show(got)} ms; drawn at ${drawnAt(reels)}`);
+  const hits = BIG_BEATS.flatMap((b, i) => (b.e === 'hit' ? [i] : [])).filter((i) => measured(i) != null);
+  check('4×: the round has hits to time', hits.length > 0, `${hits.length}`);
+  const off = hits.filter((i) => {
+    const want = realMs(beatMs(BIG_BEATS[i]), 4);
+    return !(Math.abs(measured(i) - want) <= FRAME && Math.abs(want - realMs(beatMs(BIG_BEATS[i]), 1) / 4) < 1e-9 && drawnAt(i).every((x) => x === 4));
+  });
+  check(`4×: each hit takes a quarter of its 1× real time (± a frame), drawn at 4× (${hits.length} hits)`, hits.length > 0 && off.length === 0,
+    off.map((i) => `beat ${i}: ${show(measured(i))} ms, want ${realMs(beatMs(BIG_BEATS[i]), 4)}; drawn at ${drawnAt(i)}`).join('; '));
+  const battle = BIG_BEATS.flatMap((b, i) => (BATTLE_BEATS.has(b.e) ? [i] : []));
+  check('4×: every battle beat is drawn at 4×, every other beat at 1× (beatSpeed)',
+    BIG_BEATS.every((b, i) => drawnAt(i).every((x) => x === beatSpeed(b, 4))) && battle.length > 0,
+    BIG_BEATS.map((b, i) => `${i} ${b.e} ${drawnAt(i)}`).filter((x, i) => drawnAt(i).some((v) => v !== beatSpeed(BIG_BEATS[i], 4))).join('; '));
+  const end = BIG_BEATS[BIG_END];
+  const wantEnd = realMs(beatMs(end), 1);
+  const gotEnd = measured(BIG_END);
+  check(`4×: the big win counts in full in its 1× real time, ${wantEnd} ms (± a frame), drawn at 1×`,
+    !!end.big && gotEnd != null && Math.abs(gotEnd - wantEnd) <= FRAME && drawnAt(BIG_END).every((x) => x === 1), `${show(gotEnd)} ms; drawn at ${drawnAt(BIG_END)}`);
+  const h = await hook(page);
+  check('4×: the round ends on its total and the balance is start − bet + payout',
+    !h.playing && await balanceText(page) === coins(START - BET + h.spin.payout), await balanceText(page));
 });
 
 // ---------- Part 3: MAX WIN, and Skip or STOP in the middle of an overlay (Review Focus 3) ----------
