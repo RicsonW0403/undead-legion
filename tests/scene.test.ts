@@ -2372,3 +2372,15 @@ describe('the speed button on small phones', () => {
     }
   })
 })
+
+it('lights the whole cabinet and lever only during recruitment in both orientations', () => {
+  const state = { ...initialState(), world: 'feature' }
+  const spin = { e: 'reels', world: 'feature', cells: [0, 0, 0, 1, 2, 4, 5, 1, 2] }
+  for (const [w, h] of [[390, 673], [844, 390]]) {
+    const frame = (recruit: boolean) => callsAt(state, { ...spin, recruit }, 500, {}, w, h)
+    const images = (calls: Call[]) => calls.filter(([k]) => k === 'drawImage').length
+    const lit = frame(true)
+    expect(images(lit)).toBe(images(frame(false)) + 1)
+    expect(lit).toContainEqual(['=shadowColor', ['#d577ff']])
+  }
+})

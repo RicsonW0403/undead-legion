@@ -20,8 +20,7 @@
 // Everything is seeded by the beat and the kills (never Math.random). prefers-reduced-motion turns off the screen shake,
 // the flashes and the hit-stop only (beatFx, beatClock).
 //
-// V7.2 Feature Spin (a `legion` beat sets state.legion; a V6.1 script has none and plays as it did): the coffins rise
-// on the platforms with the Legion Strength (or Lone Soldier) banner; each opening summon opens the next coffin and
+// V7.2 Feature Spin (a `legion` beat sets state.legion; a V6.1 script has none and plays as it did): each winning spin
 // raises its soldier with its type line only. Queued soldiers show "?" for their boosts, which are revealed when
 // the soldier enters the fight (the first opening summon, each takeover). Reinforcements walk to the back of the queue
 // with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back. The Undead Lord
@@ -52,7 +51,7 @@ import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
 import { BIG_BOOST, TL, TRAIL, beatClock, beatMs, featureBannerMs, readBoard, spinStops, summonMoments } from './playback.js';
-import { SPRITES, drawInBox, drawSprite, spriteInfo } from './sprites.js';
+import { drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
 // The slot cabinet, in art px at the reel scale: a crest standing on the body's top, three column windows (each a
@@ -92,9 +91,6 @@ const GAP_MAX = 46;
 const LANE_MIN = QUEUE_MARGIN + 4 * GAP_MIN + PLATFORM_W; // 152 art px: platforms 28 apart at the tightest
 const GIANT_H = 2.6; // an Armored Giant's height (fighter heights) where the window and its labels allow
 const GIANT_MIN = 2.0; // width-based minimum, subject to available height
-const COFFIN_W = 16;
-const COFFIN_H = 24;
-const COFFIN_LID = 'coffinLid'; // the coffin's lid alone, in the coffin's box (not a game role, so not in ASSETS)
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -105,14 +101,6 @@ function pictureSize(info, f, s) {
   return { w: Math.round((info.w * h) / info.h), h };
 }
 
-/** For each row of a sprite, its first and last visible columns ([-1, -1] for an empty row). */
-function rowSpans(name) {
-  return SPRITES[name].rows.map(r => {
-    const m = r.match(/[^.]/);
-    return m ? [m.index, r.search(/[^.]\.*$/)] : [-1, -1];
-  });
-}
-const COFFIN_ROWS = rowSpans(ASSETS.coffin);
 
 /**
  * Where everything goes, in device pixels, for a canvas of W×H device pixels. `lineRoom` (CSS px): in portrait, a
@@ -495,13 +483,13 @@ function paintFrame(g, L) {
 }
 
 /** The slot cabinet's body: iron, rivets, the three recessed column windows, the win markers' ledge, the crest and the lever's plate. */
-function paintCabinet(g, L, glowRgb) {
+function paintCabinet(g, L, glowRgb, halo = true) {
   const r = L.rs;
   const ox = L.cabX;
   const oy = L.cabY;
   const P = (x, y, w, h, color) => { g.fillStyle = color; g.fillRect(ox + x * r, oy + y * r, w * r, h * r); };
   const bodyH = CAB_H - BODY_Y;
-  glowAround(g, ox, oy + BODY_Y * r, BODY_W * r, bodyH * r, L.s, glowRgb, 3, 0.06);
+  if (halo) glowAround(g, ox, oy + BODY_Y * r, BODY_W * r, bodyH * r, L.s, glowRgb, 3, 0.06);
   // The body, its bevel and a brushed-iron grain.
   P(0, BODY_Y, BODY_W, bodyH, IRON.edge);
   P(1, BODY_Y + 1, BODY_W - 2, bodyH - 2, IRON.body);
@@ -956,6 +944,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const ctx = canvas.getContext('2d');
   let L = null;
   const backdrops = new Map();
+  let cabinetHalo;
   const chromes = new Map(); // the room, the cabinet and the window's frame, per world
   let leverOn = false;
   const motionQuery = reducedMotion === undefined ? globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
@@ -974,6 +963,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (area) placeSpeed(area, dpr);
     backdrops.clear();
     chromes.clear();
+    cabinetHalo = null;
   }
 
   /**
@@ -1027,6 +1017,28 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function chrome(world) {
     if (!chromes.has(world)) chromes.set(world, paintChrome(world, L));
     return chromes.get(world);
+  }
+
+  // Bake both shadows once per layout so the light follows the crest and shoulders.
+  function recruitmentHalo() {
+    if (cabinetHalo) return cabinetHalo;
+    const mask = document.createElement('canvas');
+    mask.width = L.W;
+    mask.height = L.H;
+    paintCabinet(mask.getContext('2d'), L, CAB_GLOW.feature, false);
+    cabinetHalo = document.createElement('canvas');
+    cabinetHalo.width = L.W;
+    cabinetHalo.height = L.H;
+    const g = cabinetHalo.getContext('2d');
+    for (const [color, blur] of [['#a628ff', 6], ['#cf65ff', 3], ['#f7d7ff', 1]]) {
+      g.shadowColor = color;
+      g.shadowBlur = blur * L.rs;
+      g.drawImage(mask, 0, 0);
+    }
+    g.shadowColor = 'transparent';
+    g.globalCompositeOperation = 'destination-out';
+    g.drawImage(mask, 0, 0);
+    return cabinetHalo;
   }
 
   /** Runs draw() at `alpha` (multiplied into the current alpha). */
@@ -1850,7 +1862,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   /**
    * The soldier's labels: its bar (fill `hp`, with `trail` or `gain`), the HP shown (the gain while it shows), and
-   * "type · ATK n". A soldier emerging from its coffin shows its type alone.
+   * "type · ATK n". A soldier appearing on its platform shows its type alone.
    */
   function drawSoldierLabels(sol, box, at, { hp = sol.hp, trail = null, gain = null, typeOnly = false } = {}) {
     const side = at.x === standAt(0).x ? 'left' : 'lane';
@@ -2159,46 +2171,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
   }
 
-  // ----- V7.2: the coffins and the Undead Lord -----
-  /** Top-left device pixel of coffin i's 16×24 box, on platform i. */
-  const coffinAt = i => ({ x: L.platforms[clamp(i, 0, 4)] + ((PLATFORM_W - COFFIN_W) / 2) * L.s, y: L.py + 2 * L.s - COFFIN_H * L.s });
-  /** A coffin: `open` (0..1) slides and tilts its lid off and shows the dark inside; `rise` brings it up out of the ground. */
-  function drawCoffin(i, { open = 0, alpha = 1, rise = 1 } = {}) {
-    const s = L.s;
-    const { x, y } = coffinAt(i);
-    const dy = Math.round((1 - rise) * COFFIN_H) * s;
-    faded(alpha, () => {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, L.W, y + COFFIN_H * s);
-      ctx.clip();
-      drawSprite(ctx, ASSETS.coffin, x, y + dy, s);
-      if (open > 0) {
-        // The inside: the lid's outline inset by two art px, dark, with a purple light rising out of it.
-        ctx.fillStyle = '#0b0609';
-        COFFIN_ROWS.forEach(([a, b], r) => { if (r >= 2 && r < COFFIN_H - 2 && b - a > 4) ctx.fillRect(x + (a + 2) * s, y + dy + r * s, (b - a - 3) * s, s); });
-        ctx.globalAlpha *= 0.35 * Math.sin(Math.PI * open);
-        ctx.fillStyle = '#c47aff';
-        ctx.fillRect(x + 4 * s, y + dy - 10 * s, (COFFIN_W - 8) * s, (COFFIN_H + 8) * s);
-      }
-      ctx.restore();
-      // The lid, sliding up and to the left and tipping over, fading once it is off.
-      faded(1 - span(open, 0.7, 1), () => {
-        ctx.save();
-        ctx.translate(Math.round(x - open * 9 * s), Math.round(y + dy - open * 7 * s));
-        ctx.rotate(-0.45 * open);
-        drawSprite(ctx, COFFIN_LID, 0, 0, s);
-        ctx.restore();
-      });
-    });
-  }
-  /** The closed coffins still on the lane (all but `except`, the one a beat is opening). */
-  function drawCoffins(st, except = -1) {
-    if (!st.legion) return;
-    const count = clamp(Math.trunc(num(st.legion.count)), 0, 4);
-    for (let i = Math.max(0, count - st.coffins); i < count; i++) if (i !== except) drawCoffin(i);
-  }
-
+  // ----- V7.2: the Undead Lord -----
   /** The boss tier whose Armored Giant this frame draws: a boss beat's, else the Feature Spin's (anything not 1..3 is 1). */
   const giantTier = (st, b) => {
     const t = b?.e === 'boss' ? b.tier : st.featureTier;
@@ -2398,7 +2371,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     let total = st.total;
     // On the way into Feature Spin the normal world fades; on the way out the Feature Spin world does.
     const worldFade = e === 'enterFeature' ? 1 - span(t, 0.15, 0.45) : e === 'exitFeature' ? 1 - span(t, 0.15, 0.45) : 1;
-    // A V7.2 Feature Spin (it began with a legion beat): coffins, hidden boosts, the entry reveal.
+    // A V7.2 Feature Spin (it began with a legion beat): recruitment spins, hidden boosts, the entry reveal.
     const legion = !!st.legion && st.world === 'feature';
     // Real and animation ms into the beat (beatClock): the bodies move, the bars drop and the flashes fade on the
     // animation's clock (held through the hit-stop); the trails, numbers and the strike's marks run in real ms from contact.
@@ -2437,15 +2410,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const struckHit = e === 'kill' && mon ? { e: 'hit', monsterHp: 0, crit: !!mon.struck?.crit } : null;
     const hitEnd = struckHit ? beatClock(struckHit, 1, reduced()) : null;
     const struck = hitEnd ? { real: hitEnd.ms - TL.hit.contact + ms, anim: hitEnd.anim - TL.hit.contact + anim } : null;
-
-    // ----- the coffins -----
-    if (e === 'legion') {
-      // They rise out of the ground one after another.
-      const count = clamp(Math.trunc(num(b.count)), 0, 4);
-      for (let i = 0; i < count; i++) drawCoffin(i, { rise: easeOut(span(t, 0.05 + i * 0.08, 0.3 + i * 0.08)) });
-    } else if (legion) {
-      faded(worldFade, () => drawCoffins(st, e === 'summon' && st.coffins > 0 ? num(st.legion.count) - st.coffins : -1));
-    }
 
     // ----- the queue -----
     queueMarks = [];
@@ -3010,9 +2974,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * A summon in a V7.2 Feature Spin. An opening one opens the next coffin and its soldier rises out of it with its
+   * A summon in a V7.2 Feature Spin. An opening soldier rises on its platform with its
    * type line only; the first goes into the fight (the entry reveal), the others walk back to the queue. A
-   * Reinforcement (no coffin left) walks in from the left to the back of the queue. Boosts stay hidden in the queue.
+   * Reinforcement walks in from the left to the back of the queue. Boosts stay hidden in the queue.
    */
   function legionSummon(st, b, t) {
     const s = L.s;
@@ -3026,11 +2990,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (st.coffins > 0) {
       const k = clamp(num(st.legion.count) - st.coffins, 0, 4);
       const at = standAt(k);
-      drawCoffin(k, { open: easeOut(span(t, 0, 0.3)), alpha: 1 - span(t, 0.55, 0.85) });
       glow(at, color, Math.sin(Math.PI * span(t, 0.1, 0.95)) * 0.9, t);
       const rise = easeOut(span(t, 0.15, 0.5));
       if (!b.queued) {
-        // Into the fight (from its coffin, on the front platform): the entry reveal.
+        // Into the fight (on the front platform): the entry reveal.
         const m = easeInOut(span(t, 0.5, 0.75));
         drawSoldier(b.soldier, first, { rise, dx: snap(lerp(at.x - first.x, 0, m)), labels: span(t, 0.45, 0.55), typeOnly: t < 0.55 });
         entryReveal(b.soldier, st, t, 0.55);
@@ -3390,10 +3353,22 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ctx.translate(Math.round((rand(step, 1) * 2 - 1) * amp), Math.round((rand(step, 3) * 2 - 1) * amp));
       ctx.drawImage(chrome(hell ? 'feature' : 'normal'), 0, 0); // all of it, so no unshifted edge shows inside the clip
     }
+    const recruiting = b?.recruit || (hell && (e === 'legion' || st.coffins > 0));
+    if (recruiting) {
+      const pulse = reduced() ? 0.9 : 0.75 + 0.25 * Math.sin(Math.PI * raw) ** 2;
+      const fade = e === 'legion' ? span(raw, 0, 0.35)
+        : b?.recruit && readBoard(b.cells).win == null ? 1 - span(raw, 0.8, 1) : 1;
+      faded(pulse * fade, () => ctx.drawImage(recruitmentHalo(), 0, 0));
+    }
+
     const order = r6 ? b.from.filter(i => Number.isInteger(i) && i >= 0 && i < 9) : [];
     const r6Reels = r6 ? { ms: r6ms, order, head: r6.head, land: r6.land } : null;
     drawReels(turning ? b.cells : still, hell, turning ? spin : null, r6Reels);
     const pull = leverFx(b, raw, reduced());
+    if (recruiting) {
+      ctx.shadowColor = '#d577ff';
+      ctx.shadowBlur = 2 * L.rs;
+    }
     drawLever(leverOn || pull.swing !== 0, pull.swing, pull.flash); // in hand while it swings
     ctx.restore();
 

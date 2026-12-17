@@ -4,7 +4,7 @@ import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { createPlayer } from '../src/player.js'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BEAT_MS, beatMs, initialState, stateAt } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatMs, initialState, stateAt } from '../src/playback.js'
 import { forced, openingDraw } from './draws.ts'
 
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
@@ -115,21 +115,21 @@ describe('createPlayer', () => {
     expect(took).toBe(a.reduce((n: number, x: any) => n + beatMs(x), 0))
   })
 
-  it('fires onEvent once per event, in order, and onDone once with stateAt(last)', () => {
+  it('fires onEvent once per playback beat, in order, and onDone once with stateAt(last)', () => {
     for (const ev of [fight(3), fight(4), featureRound()]) {
-      const a = annotate(ev) // the player plays the beats with their look-ahead
+      const a = playbackBeats(ev) // the player plays the beats with their look-ahead
       const r = rig()
       r.player.play(ev, 1)
       expect(r.player.playing).toBe(true)
       r.runOut(16)
-      expect(r.events.map(([i]) => i)).toEqual(ev.map((_: unknown, i: number) => i))
+      expect(r.events.map(([i]) => i)).toEqual(a.map((_: unknown, i: number) => i))
       r.events.forEach(([i, e]) => expect(e).toEqual(a[i]))
       expect(r.done).toHaveLength(1)
       expect(r.done[0]).toEqual(stateAt(a, a.length - 1))
       expect(r.player.playing).toBe(false)
       for (let k = 0; k < 20; k++) r.frame(1000)
       expect(r.done).toHaveLength(1)
-      expect(r.events).toHaveLength(ev.length)
+      expect(r.events).toHaveLength(a.length)
     }
   })
 
@@ -142,9 +142,9 @@ describe('createPlayer', () => {
   })
 
   it('renders the state before each beat, that beat and its progress', () => {
-    const ev = annotate(featureRound()) // as the player plays it
+    const ev = playbackBeats(featureRound()) // as the player plays it
     const r = rig()
-    r.player.play(ev, 1)
+    r.player.play(featureRound(), 1)
     // Halfway through each beat in turn.
     let before = initialState()
     for (let i = 0; i < ev.length; i++) {

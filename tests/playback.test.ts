@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, readBoard, resultLine, spinStops, shownBalance, stateAt, summonMoments, timeline, TRAIL } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, readBoard, resultLine, spinStops, shownBalance, stateAt, summonMoments, timeline, TRAIL } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 import { forced, openingDraw } from './draws.ts'
@@ -590,4 +590,21 @@ describe('reading the board and the spin and summon beats', () => {
     expect(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1]))).toBe(1270 + 240 + 700)
     expect(beatMs({ e: 'reels', cells: [3, 1, 3, 0, 4, 3, 2, 0, 1] })).toBe(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1])) + 900)
   })
+})
+
+it('plays one matching spin per legion soldier, then a blank, with no spins for reinforcements', () => {
+  const soldiers = [0, 1, 2].map(type => ({
+    e: 'summon', world: 'feature', queued: type > 0, soldier: { id: type + 1, type, level: type + 1 },
+  }))
+  const events = [{ e: 'enterFeature', tier: 2 }, { e: 'legion', count: 3, strength: 100 },
+    ...soldiers, { e: 'horn' }, soldiers[2]]
+  const beats = playbackBeats(events)
+  expect(beats).toEqual(playbackBeats(events))
+  expect(beats.map((b: any) => b.e)).toEqual(['enterFeature', 'legion', 'reels', 'summon',
+    'reels', 'summon', 'reels', 'summon', 'reels', 'horn', 'summon'])
+  soldiers.forEach(({ soldier }, i) => {
+    expect(readBoard(beats[2 + i * 2].cells)).toMatchObject({ win: soldier.type, level: soldier.level })
+  })
+  expect(readBoard(beats[8].cells).win).toBeNull()
+  expect(stateAt(beats, 8).queue).toHaveLength(2)
 })

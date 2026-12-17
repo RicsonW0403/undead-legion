@@ -2,8 +2,8 @@
 // event gets a duration, and the balance stays held back until the round has played.
 import { coins } from './format.js';
 import { trailValue, warp } from './fx.js';
-import { PAY_UNIT } from '../server/legion-rules.ts';
-import { LINES, linesOf } from '../server/reels.ts';
+import { PAY_UNIT, seededDraw } from '../server/legion-rules.ts';
+import { LINES, linesOf, layoutReels } from '../server/reels.ts';
 import { S } from './strings.js';
 
 /**
@@ -86,6 +86,7 @@ export function spinStops(read) {
 function reelsMs(ev) {
   const r = readBoard(ev.cells);
   const T = TL.spin;
+  if (ev.recruit && r.win == null) return T.empty;
   if (r.win === 3) return featureBannerMs(r) + T.featureHold;
   if (r.win != null) return r.nudge ? T.nudge[1] + T.verdict : T.stops[2] + T.verdict;
   return r.nearMiss || r.soldierMiss ? T.nearMiss.end : T.empty;
@@ -348,6 +349,26 @@ export function annotate(events) {
     }
   }
   return out;
+}
+
+// Expand only the opening legion. These cosmetic draws never consume game RNG.
+// Keep annotate one-to-one for tools that address the original event indexes.
+export function playbackBeats(events) {
+  const beats = [];
+  let remaining = 0;
+  for (const ev of annotate(events)) {
+    if (ev?.e === 'legion') remaining = ev.count;
+    else if (remaining > 0 && ev?.e === 'summon' && ev.world === 'feature') {
+      const { id, type, level } = ev.soldier;
+      const draw = seededDraw(id * 7919 + level * 101 + type + remaining);
+      const spin = result => ({ e: 'reels', world: 'feature', recruit: true, cells: layoutReels(result, draw) });
+      beats.push(spin({ kind: 'soldier', type, level }), ev);
+      if (--remaining === 0) beats.push(spin({ kind: 'blank' }));
+      continue;
+    } else remaining = 0;
+    beats.push(ev);
+  }
+  return beats;
 }
 
 function chestsAfter(events, i) {

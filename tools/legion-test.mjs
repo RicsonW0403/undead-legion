@@ -62,7 +62,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { annotate, beatMs, featureBannerMs, readBoard, stateAt, summonMoments, TL } from '../src/playback.js';
+import { annotate, beatMs, featureBannerMs, playbackBeats, readBoard, stateAt, summonMoments, TL } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
@@ -980,7 +980,7 @@ async function v72Round(label, tag, shape, size, ended, beats) {
     await pressSpin(page);
     await page.waitForFunction(() => window.__legion.playing);
     const asked = await playThrough(page, 1, PLAY_MS);
-    const bosses = events.flatMap((e, i) => (e.e === 'boss' ? [i] : []));
+    const bosses = playbackBeats(events).flatMap((e, i) => (e.e === 'boss' ? [i] : [])); // the player's beats (recruit spins included)
     check(`${label} ${sz}: the Auto / Manual Battle dialog came before each Boss fight, held on its boss beat (Auto Battle picked)`,
       bosses.length > 0 && JSON.stringify(asked.map((a) => a.index)) === JSON.stringify(bosses) && asked.every((a) => a.beat === 'boss' && a.t === 0 && a.held && a.shown),
       JSON.stringify({ bosses, asked }));
@@ -1106,9 +1106,10 @@ await fxShot(FX_BARS_320, { width: 320, height: 568 });
 
 // ---------- Auto / Manual Battle before the Undead Lord (decisions 5-7; Review Focus 1-3) ----------
 const BOSS_ROUND = findRound('boss');
-const BOSS_AT = BOSS_ROUND.events.findIndex((e) => e.e === 'boss');
+const BOSS_BEATS = playbackBeats(BOSS_ROUND.events); // the player's beats: its index counts the recruit spins
+const BOSS_AT = BOSS_BEATS.findIndex((e) => e.e === 'boss');
 /** The beat index of the k-th bossHit (from 0). */
-const bossHitAt = (k) => BOSS_ROUND.events.flatMap((e, i) => (e.e === 'bossHit' ? [i] : []))[k];
+const bossHitAt = (k) => BOSS_BEATS.flatMap((e, i) => (e.e === 'bossHit' ? [i] : []))[k];
 const battleOf = (page) => page.evaluate(() => ({ ...window.__legion.battle, held: window.__legion.held, index: window.__legion.index,
   playing: window.__legion.playing, seenCount: window.__legion.seenCount }));
 const spinBtn = (page) => page.$eval('#spin-btn', (b) => ({ name: b.querySelector('.act-name').textContent, price: b.querySelector('.act-price').textContent, disabled: b.disabled,

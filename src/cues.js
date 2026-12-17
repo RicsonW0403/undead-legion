@@ -57,12 +57,7 @@ export function beatCues(ev, before, { i, speed }) {
         add('orbFly', m.flight);
         note('summonLand', m.land, { level: m.level });
         if (m.level === 3) note('levelThree', m.land);
-      } else if (!legion) old(big(ev.soldier) ? 'boostBig' : 'summon');
-      else {
-        if (before.coffins > 0) old('coffin');
-        if (!ev.queued) old(big(ev.soldier) ? 'boostBig' : 'summon'); // into the fight
-        else if (before.coffins === 0) old('summon'); // a Reinforcement
-      }
+      } else old((!legion || !ev.queued) && big(ev.soldier) ? 'boostBig' : 'summon');
       break;
     }
     case 'takeover': {
