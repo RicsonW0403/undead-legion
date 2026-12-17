@@ -574,11 +574,6 @@ describe('V7.2 copy', () => {
   it('gives the spec copy for its example values', () => {
     expect(S.loneSoldier(163)).toBe('Lone Soldier ×1.63')
     expect(S.legionStrength(87)).toBe('Legion Strength ×0.87')
-    expect(S.notReached(12, 35)).toBe('The Giant was not reached · 12 / 35 kills')
-    expect(S.lordSurvives(3_210, 26_090)).toBe('Armored Giant survives · 3,210 / 26,090 HP')
-    expect(S.lordFalls).toBe('Armored Giant falls!')
-    expect(S.clearPrize(1_101 * PAY_UNIT, 200)).toBe("Clear Prize 1,101× · Giant's Treasure ×2")
-    expect(S.clearPrize(217 * PAY_UNIT, 150)).toBe("Clear Prize 217× · Giant's Treasure ×1.5")
     expect(S.revival).toBe('👻 Revival')
     expect(S.warHorn).toBe('📯 War Horn')
     expect(S.reinforcement).toBe('Reinforcement!')
@@ -704,24 +699,21 @@ describe('V7.2 beats', () => {
     expect(everywhere(lord, cases[11][2], 0.5, '−600')).toBe(true)
   })
 
-  it('the banners: War Horn, Revival, the Lord falling, the Clear Prize, and the failures before exitFeature', () => {
+  it('the banners: War Horn and Revival', () => {
     expect(everywhere(lord, cases[12][2], 0.5, '📯 War Horn')).toBe(true)
     expect(everywhere(cases[13][1], cases[13][2], 0.5, '👻 Revival')).toBe(true)
-    expect(everywhere(cases[14][1], cases[14][2], 0.2, 'Armored Giant falls!')).toBe(true)
-    expect(everywhere(cases[14][1], cases[14][2], 0.7, "Clear Prize 1,101× · Giant's Treasure ×2")).toBe(true)
-    expect(everywhere(cases[15][1], cases[15][2], 0.3, 'Armored Giant survives · 3,210 / 26,090 HP')).toBe(true)
-    expect(everywhere(cases[16][1], cases[16][2], 0.3, 'The Giant was not reached · 12 / 35 kills')).toBe(true)
-    // a V6.1 exitFeature has no `cleared`: no failure banner
-    const v61 = { e: 'exitFeature' }
-    expect(drawn(fighting, v61, 0.3).every((x) => !x.some((s) => s.startsWith('The Giant') || s.startsWith('Armored Giant survives')))).toBe(true)
   })
 
-  it('the failure banner stays up through its whole beat, and the Legion Strength banner through most of the legion beat', () => {
-    for (const t of [0.1, 0.5, 0.9]) {
-      expect(everywhere(cases[15][1], cases[15][2], t, 'Armored Giant survives · 3,210 / 26,090 HP'), `survives at ${t}`).toBe(true)
-      expect(everywhere(cases[16][1], cases[16][2], t, 'The Giant was not reached · 12 / 35 kills'), `not reached at ${t}`).toBe(true)
+  it('the old banners are gone: no "Armored Giant falls!", no Clear Prize line, no failure banner in the window (the Feature result says it)', () => {
+    const giantLine = (s: string) => /falls!|Clear Prize|Giant's Treasure|survives|not reached|^\+/.test(s)
+    for (const t of [0.05, 0.2, 0.5, 0.7, 0.9]) {
+      expect(drawn(cases[14][1], cases[14][2], t).every((x) => !x.some(giantLine)), `bossFall at ${t}`).toBe(true)
+      for (const k of [15, 16]) expect(drawn(cases[k][1], cases[k][2], t).every((x) => !x.some(giantLine)), `${cases[k][0]} at ${t}`).toBe(true)
     }
-    for (const t of [0.3, 0.9]) expect(everywhere(feature, cases[0][2], t, 'Legion Strength ×0.87'), `legion at ${t}`).toBe(true)
+    // the Giant still sinks in its bossFall, and the HUD total still rolls to the round's
+    const T = (t: number) => drawn(cases[14][1], cases[14][2], t)[0]
+    expect(T(0.95)).toContain(mult(2_300 * PAY_UNIT))
+    expect(T(0.2)).not.toContain(mult(2_300 * PAY_UNIT))
   })
 
   it('a round capped at bossFall ends with the Lord fallen, not standing', () => {

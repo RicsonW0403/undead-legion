@@ -1034,21 +1034,26 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
   await v72Round('Boss fight', 'boss', 'boss', size, async (h, sz, drawn) => {
     for (const s of ['legion', 'boss', 'bossHit', 'bossFall']) check(`Boss fight ${sz}: the ${s} sound played`, h.sounds.includes(s), h.sounds.join(' '));
     const fall = h.spin.events.find((e) => e.e === 'bossFall');
-    check(`Boss fight ${sz}: "Undead Lord falls!" and the Clear Prize were drawn`, drawn.includes(S.lordFalls) && drawn.includes(S.clearPrize(fall.prize, fall.treasure)));
+    // The Feature result on the overlay (Part 3 Task 3), with the Giant's reward, Treasure and pay; no banner in the window.
+    const want = [S.resultCleared, S.resultSlain(h.spin.events.find((e) => e.e === 'exitFeature').kills), S.resultReward,
+      S.resultWhole(fall.prize), S.resultTreasure, S.resultTreasureX(fall.treasure), S.resultBossTotal, S.resultWhole(fall.pay), S.resultTotal, S.resultCollect];
+    check(`Boss fight ${sz}: the Feature result was drawn (BOSS DEFEATED, the reward, the Treasure, TOTAL WIN, COLLECT), and no Clear Prize banner`,
+      want.every((x) => drawn.includes(x)) && !drawn.some((x) => /falls!|Clear Prize/.test(x)), want.filter((x) => !drawn.includes(x)).join(', '));
   }, [
     ...COFFIN_BEATS,
     { name: 'bossHit', texts: (ev, events) => [S.undeadLord, S.lordHp(ev.bossHp, lordOf(events).hp), ev.crit ? S.critDamage(ev.dmg) : S.lordDamage(ev.dmg)], state: (st, ev, events) => st.boss.hp === lordOf(events).hp },
-    { name: 'bossFall', texts: (ev) => [S.clearPrize(ev.prize, ev.treasure), S.reward(mult(ev.pay))], state: (st) => st.boss.hp === 0 },
+    { name: 'bossFall', texts: () => [], state: (st) => st.boss.hp === 0 }, // the Giant sinks; its reward is the Feature result's
   ]);
   await v72Round('bossFail', 'bossfail', 'bossFail', size, async (h, sz, drawn) => {
     for (const s of ['boss', 'bossHit', 'bossCounter']) check(`bossFail ${sz}: the ${s} sound played`, h.sounds.includes(s), h.sounds.join(' '));
     const exit = h.spin.events.find((e) => e.e === 'exitFeature');
-    check(`bossFail ${sz}: no bossFall, and the failure banner was drawn`, !h.sounds.includes('bossFall') && exit.cleared === false
-      && drawn.includes(S.lordSurvives(exit.bossHp, exit.bossMaxHp)), JSON.stringify(exit));
+    check(`bossFail ${sz}: no bossFall, and the Feature result was drawn: THE LEGION FALLS with the Giant's HP left`, !h.sounds.includes('bossFall') && exit.cleared === false
+      && [S.resultFailed, S.resultBossLeft(exit.bossHp, exit.bossMaxHp), S.resultTotal, S.resultCollect].every((x) => drawn.includes(x))
+      && !drawn.includes(S.resultCleared) && h.sounds.includes('exitFeature'), JSON.stringify(exit));
   }, [
     ...COFFIN_BEATS.slice(2),
     { name: 'bossCounter', texts: (ev) => [S.damage(ev.dmg)], state: (st) => st.boss.hp > 0 },
-    { name: 'exitFeature', texts: (ev) => [S.lordSurvives(ev.bossHp, ev.bossMaxHp)], state: (st) => st.boss.hp > 0 },
+    { name: 'exitFeature', texts: () => [], state: (st) => st.boss.hp > 0 }, // its big win (10× or more) opens the result
   ]);
 }
 
@@ -1396,7 +1401,7 @@ await group('V6.1 replay', 'speed=4', async ({ page }) => {
     && h.line === S.replayEnd(mult(fx.total)), `${end?.total} ≠ ${fx.total}; ${h.line}`);
   const drawn = await drawnTexts(page);
   check('the V6.1 round shows no V7.2 banner (no coffins, no Boss, no failure)', !drawn.some((x) => x.startsWith('Legion Strength') || x.startsWith('Lone Soldier')
-    || x === S.undeadLord || x.startsWith(S.notReached(0, 0).split(' · ')[0]) || x.startsWith(S.lordSurvives(0, 0).split(' · ')[0])), drawn.filter((x) => /Giant|Legion|Lone/.test(x)).join(', '));
+    || x === S.undeadLord || x === S.resultCleared || x === S.resultFailed || x.startsWith('KILLS ') || x.startsWith('BOSS · ')), drawn.filter((x) => /Giant|Legion|Lone|BOSS|KILLS/.test(x)).join(', '));
   check('the V6.1 round: no "couldn\'t be played" banner or error line, no money moved', !errorBanner(h) && await balanceText(page) === coins(START), errorBanner(h));
   await page.screenshot({ path: 'shots/game-v61-replay-390x844.png' });
 });

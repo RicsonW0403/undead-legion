@@ -313,6 +313,23 @@ export function bigWinTier(o) {
   nz(0.4, 5000, 9000, { ...o, at: at + 0.32 }, { type: 'highpass', vol: 0.04 });
 }
 
+// The Feature result, same { at, pitch } options.
+/** A row of the result pops in: a short square pop falling a fifth and a soft click. */
+export function resultRow(o) { t(660, 440, 0.07, o, { type: 'square', vol: 0.06 }); nz(0.03, 2500, 2500, o, { vol: 0.04 }); }
+/** A step of the Giant's Treasure flip: a dry high tick. */
+export function treasureFlip(o) { t(1760, 1760, 0.025, o, { type: 'square', vol: 0.035 }); }
+/** The treasure settles: a bright chime (a major triad up to the octave, ringing on). */
+export function treasureSettle(o) {
+  const at = o?.at ?? 0;
+  [1046.5, 1318.5, 1568, 2093].forEach((f, k) => t(f, f, 0.5, { ...o, at: at + k * 0.04 }, { vol: 0.07 }));
+  nz(0.3, 7000, 10000, o, { type: 'highpass', vol: 0.03 });
+}
+/** COLLECT appears: a soft bell (a sine and its fifth above the octave, fading slowly). */
+export function collect(o) {
+  t(880, 880, 1.2, o, { vol: 0.08 });
+  t(1318.5, 1318.5, 0.9, o, { vol: 0.03 });
+}
+
 // MAX WIN (a capped round), same { at, pitch } options.
 /** "MAX WIN" slams down: a low boom falling to a sub, and a crash of noise. */
 export function maxWinSlam(o) {

@@ -4,7 +4,7 @@
 // turned into real time as the player does (realMs: × PACE / speed), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, readBoard, realMs, spinStops, summonMoments, tapMarks, TL } from './playback.js';
+import { beatMs, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, readBoard, realMs, RESULT, resultBigLen, resultKind, spinStops, summonMoments, tapMarks, TL, treasureSteps } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
@@ -22,6 +22,13 @@ export function beatCues(ev, before, { i, speed }) {
   const old = (sfx, ...args) => cues.push({ sfx, args });
   const legion = !!before?.legion && before.world === 'feature';
   const big = (sol) => (sol?.hpMult ?? 0) >= BIG_BOOST || (sol?.atkMult ?? 0) >= BIG_BOOST;
+  // The big win (decision 18) from `from` beat ms: a tick every 90 ms while it counts, a fanfare as it passes each tier
+  // (at 4× only the final tier's, at once).
+  const bigWin = (b, from = 0) => {
+    const plan = bigWinPlan(b.from, b.to, speed);
+    for (let ms = 0; ms < plan.count; ms += BIG_TICK_MS) note('bigWinTick', from + ms);
+    for (const u of bigWinUps(b, plan)) note('bigWinTier', from + u.ms, { tier: u.tier });
+  };
   const chest = (kind) => {
     if (ev.dropped === true) return cues.push({ sfx: 'chest', args: [kind, { at: 0 }] });
     add('chestDrop', 0, { kind, sec: s(TL.drop.land) }); // it falls until it lands
@@ -100,6 +107,24 @@ export function beatCues(ev, before, { i, speed }) {
     case 'horn': old('horn'); break;
     case 'revive': old('revive'); break;
     case 'bossFall': old('bossFall', sec); break;
+    case 'exitFeature': {
+      // The Feature result (RESULT): its big win first, if any; then a pop on each row, a tick on each treasure flip
+      // step and a chime as it settles, the big win's tick while TOTAL WIN counts, and a soft bell with COLLECT.
+      const r = ev.result;
+      if (!r || typeof r.cleared !== 'boolean') break;
+      if (r.big) bigWin(r.big);
+      const at = resultBigLen(r, speed);
+      const T = RESULT[resultKind(r)];
+      const rows = r.cleared ? [...T.rows, T.boss, T.total[0]] : [...T.rows, T.total[0]]; // TOTAL WIN's row pops too
+      for (const ms of rows) add('resultRow', at + ms);
+      if (r.cleared) {
+        treasureSteps().forEach((ms) => add('treasureFlip', at + ms));
+        note('treasureSettle', at + T.flip[1]);
+      }
+      for (let ms = T.total[0]; ms < T.total[1]; ms += BIG_TICK_MS) note('bigWinTick', at + ms);
+      note('collect', at + T.collect);
+      break;
+    }
     case 'end': {
       if (ev.max) {
         // MAX WIN: the slam, a tick every 90 ms of the count (rising), the fanfare as it reaches the cap, and thunder
@@ -111,12 +136,7 @@ export function beatCues(ev, before, { i, speed }) {
         for (let k = 0; k * MAXWIN.step < MAXWIN.len; k++) if (maxWinBolts(ev, k)) add('thunder', k * MAXWIN.step);
         break;
       }
-      if (!ev.big) break;
-      // The big win (decision 18): a tick every 90 ms while it counts, a fanfare as it passes each tier (at 4× only
-      // the final tier's, at once).
-      const plan = bigWinPlan(ev.big.from, ev.big.to, speed);
-      for (let ms = 0; ms < plan.count; ms += BIG_TICK_MS) note('bigWinTick', ms);
-      for (const u of bigWinUps(ev.big, plan)) note('bigWinTier', u.ms, { tier: u.tier });
+      if (ev.big) bigWin(ev.big);
       break;
     }
   }

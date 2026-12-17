@@ -27,8 +27,9 @@
 // with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back. The Undead Lord
 // (twice a monster's height) stands on the monster's platform, kept inside the lane by its right edge; its name and
 // HP ("24,829 / 26,090", never a percentage) over its HP bar sit beside it over the walking room, as there is no room
-// above its head. It falls with "Undead Lord falls!" and the Clear Prize; a Feature Spin that fails shows why for its whole
-// (longer) exitFeature beat, alone first, then while the normal world returns. A round capped at bossFall ends with the Lord gone (its HP is 0).
+// above its head. It sinks back into the ground at its bossFall while the total rolls; the Feature result (cleared or
+// failed) is the full-screen overlay's (src/overlay.js), drawn over the exitFeature beat while the normal world returns
+// under it. A round capped at bossFall ends with the Lord gone (its HP is 0).
 //
 // Everything is drawn at an integer pixel scale chosen from the canvas size, with smoothing off, on a backing store of
 // CSS size × devicePixelRatio, so pixels stay crisp. Two framed objects on a dark wall: the slot cabinet (an iron body
@@ -628,8 +629,7 @@ const CHEST_OF = { heal: 'heal', gold: 'gold', featureChest: 'feature' }; // a c
 const isChestKind = k => typeof k === 'string' && Object.hasOwn(CHEST_GLOW, k);
 const CHEST = 16; // a chest picture's width, art px (its height in its own proportion)
 const LORD_RISE = [0.05, 0.4]; // the Undead Lord rises out of the ground
-const FALL_BANNER = 0.4; // bossFall: "Undead Lord falls!" until here, then the Clear Prize
-const FAIL_HOLD = 0.4; // a failed exitFeature (2400 ms): its banner alone for this part, then the world returns under it
+const FALL_BANNER = 0.4; // bossFall: the Lord has sunk by here; the total rolls after it
 const REVIVE_GLOW = '#b8f4ff';
 const BONE_SHARD = '#E8E2CF'; // FX-08's debris (gold on a crit)
 const CLAWS = { soul: '#8AFFC8', purple: '#C07BFF' }; // B4 / K6: soul-green, purple for the Lich King and the Lord
@@ -3246,9 +3246,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const b = isObj(beat) && typeof beat.e === 'string' ? beat : null;
     const raw = Number.isFinite(t) ? clamp01(t) : 0;
     const e = b ? b.e : null;
-    // A V7.2 Feature Spin that failed shows its banner alone first; the way back to the normal world plays under it after.
-    const failed = e === 'exitFeature' && b.cleared === false;
-    const k = failed ? span(raw, FAIL_HOLD, 1) : raw;
+    const k = raw;
     const fx = beatFx(b, raw, reduced(), spd);
     const sfx = spinFx(b, raw, reduced(), spd); // the cabinet's: a reels beat's
     const r6 = summonTimes(b); // the normal world's opening summon (R6), or null
@@ -3478,24 +3476,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       case 'revive':
         faded(inOut(), () => drawBanner(S.revival, { color: '#d8f8ff', edge: 'rgba(160, 230, 255, .5)' }));
-        break;
-      case 'bossFall':
-        if (t < FALL_BANNER) {
-          faded(inOut(0.02, FALL_BANNER), () => drawBanner(S.lordFalls, { scale: 1.8 }));
-        } else {
-          let at = null;
-          faded(span(t, FALL_BANNER, FALL_BANNER + 0.06), () => { at = drawBanner(S.clearPrize(num(b.prize), num(b.treasure, 100))); });
-          // The pay, under the banner.
-          if (at) popup(S.reward(mult(num(b.pay))), L.laneX + L.laneW / 2, at.cy + at.h / 2 + Math.round(L.font * 1.3), t, FALL_BANNER + 0.08,
-            { size: Math.round(L.font * 1.6), color: '#ffd04a', rise: 6 });
-        }
-        break;
-      case 'exitFeature':
-        if (b.cleared === false) {
-          // Up for the whole beat (the only place the player learns why Feature Spin ended), while the world returns under it.
-          const str = b.bossHp != null ? S.lordSurvives(num(b.bossHp), num(b.bossMaxHp)) : S.notReached(num(b.kills), num(b.quota));
-          faded(span(t, 0, 0.04) * (1 - span(t, 0.95, 1)), () => drawBanner(str, { color: '#e8c0b8', edge: 'rgba(210, 90, 80, .5)' }));
-        }
         break;
     }
   }

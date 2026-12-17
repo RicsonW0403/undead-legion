@@ -2,9 +2,11 @@
 import { describe, expect, it } from 'vitest'
 import { PAY_UNIT } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, beatMs, BIG_TIERS, bigWinPlan, bigWinUps, initialState, maxWinBolts } from '../src/playback.js'
+import { annotate, beatMs, BIG_TIERS, bigWinPlan, bigWinUps, initialState, maxWinBolts, RESULT, treasureSteps } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
+// @ts-expect-error plain JS module without types
+import { mult } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { createOverlay, overlayAt } from '../src/overlay.js'
 
@@ -21,7 +23,8 @@ const fontPx = (font: unknown) => Number(/(\d+(?:\.\d+)?)px/.exec(String(font))?
 function fakeContext(calls: Call[] = [], { em }: { em?: number } = {}) {
   const props: Record<string, unknown> = { globalAlpha: 1 }
   const saved: Record<string, unknown>[] = []
-  const gradient = () => ({ addColorStop: () => {} })
+  // a gradient keeps its colour stops, so a check can read a title's colours
+  const gradient = () => { const g = { stops: [] as unknown[][], addColorStop: (at: number, c: string) => { g.stops.push([at, c]) } }; return g }
   const methods: Record<string, (...a: any[]) => unknown> = {
     save: () => { saved.push({ ...props }) },
     restore: () => { const p = saved.pop(); if (p) { for (const k of Object.keys(props)) delete props[k]; Object.assign(props, p) } },
@@ -356,5 +359,198 @@ describe('MAX WIN (a capped round)', () => {
     expect(o.active).toBe(true)
     o.render(st, max, 1, 2)
     expect(o.active).toBe(false)
+  })
+})
+
+describe('the Feature result (Part 3 Task 3)', () => {
+  /** An annotated exitFeature: a Feature Spin from 0 winning `slain` pay units from kills, then the Giant's pay. */
+  function exitBeat({ cleared = true, slain = 734_000, kills = 35, bossHp = 0 as number | null, max = 26_090, quota = 35, spent = PAY_UNIT } = {}) {
+    const ev: any[] = [{ e: 'enterFeature', tier: 3 }, { e: 'kill', pay: slain, total: slain, streak: 1, mult: 100 }]
+    let total = slain
+    if (cleared) { total += 22_020_000; ev.push({ e: 'bossFall', prize: 11_010_000, treasure: 200, pay: 22_020_000, total }) }
+    ev.push({ e: 'exitFeature', cleared, kills, quota, bossHp: cleared ? 0 : bossHp, bossMaxHp: bossHp == null ? null : max })
+    ev.push({ e: 'end', total, normal: 0, feature: total, capped: false, spent })
+    return annotate(ev).find((e: any) => e.e === 'exitFeature')
+  }
+  const cleared = exitBeat()
+  const failed = exitBeat({ cleared: false, bossHp: 3_210 })
+  const short = exitBeat({ cleared: false, bossHp: null, kills: 12, slain: 45_000 })
+  const bigLen = (b: any, speed = 1) => (b.result.big ? bigWinPlan(b.result.big.from, b.result.big.to, speed).len : 0)
+  /** The calls of one render `ms` beat ms into the result (after its big win, if any). */
+  const resultCalls = (b: any, ms: number, opts: any = {}) => callsAt(b, bigLen(b, opts.speed) + ms, opts)
+  const shown = (b: any, ms: number, opts: any = {}) => texts(resultCalls(b, ms, opts).calls)
+  /** The fillStyle in effect at the last fillText of `str`. */
+  const styleOf = (calls: Call[], str: string) => {
+    let fill: unknown = null, out: unknown = undefined
+    for (const [k, a] of calls) { if (k === '=fillStyle') fill = a[0]; if (k === 'fillText' && a[0] === str) out = fill }
+    return out as any
+  }
+  /** The fillStyle at each fillText of `str`, in order, but the #07040a outline's. */
+  const stylesOf = (calls: Call[], str: string) => {
+    let fill: unknown = null
+    const out: unknown[] = []
+    for (const [k, a] of calls) { if (k === '=fillStyle') fill = a[0]; if (k === 'fillText' && a[0] === str && fill !== '#07040a') out.push(fill) }
+    return out
+  }
+  /** Full-canvas fills in a plain colour (the veil is a gradient): the flashes. */
+  const flashFills = (calls: Call[], w: number, h: number) => {
+    let fill: unknown = null
+    const out: unknown[] = []
+    for (const [k, a] of calls) {
+      if (k === '=fillStyle') fill = a[0]
+      if (k === 'fillRect' && typeof fill === 'string' && Number(a[0]) <= 0 && Number(a[1]) <= 0 && Number(a[2]) >= w && Number(a[3]) >= h) out.push(fill)
+    }
+    return out
+  }
+
+  it('overlayAt: the big win first (10× or more), then the result from its own 0; none on a V6.1 exitFeature or once the beat is over', () => {
+    expect(cleared.result.big).toEqual({ from: 0, to: 2275.4 })
+    const len = beatMs(cleared, 1)
+    const b = bigLen(cleared)
+    expect(overlayAt(st, cleared, 100 / len, 1)).toMatchObject({ screen: 'bigWin', big: { from: 0, to: 2275.4 } })
+    expect(overlayAt(st, cleared, (b - 1) / len, 1)).toMatchObject({ screen: 'bigWin', value: 2275.4, tier: 3 })
+    const r = overlayAt(st, cleared, (b + 600) / len, 1)
+    expect(r.screen).toBe('result')
+    expect(r.ms).toBeCloseTo(600, 6)
+    expect(overlayAt(st, cleared, 1, 1)).toBeNull()
+    // no big win under 10×: the result from the beat's start
+    expect(short.result.big).toBeNull()
+    expect(overlayAt(st, short, 0, 1)).toMatchObject({ screen: 'result', ms: 0 })
+    expect(overlayAt(st, short, 0.5, 4).ms).toBeCloseTo(RESULT.failed.end / 2, 6)
+    expect(overlayAt(st, { e: 'exitFeature' }, 0.5, 1)).toBeNull()
+    expect(overlayAt(st, { e: 'exitFeature', cleared: true, kills: 1, quota: 1, bossHp: 0, bossMaxHp: 1 }, 0.5, 1)).toBeNull() // not annotated
+  })
+  it('cleared: BOSS DEFEATED, the rows in turn, the treasure flipping then ×2, BOSS TOTAL, TOTAL WIN counting to 2,275.40×, then COLLECT', () => {
+    expect(shown(cleared, 300)).toContain('BOSS DEFEATED')
+    expect(shown(cleared, 499)).not.toContain('MONSTERS SLAIN · 35')
+    expect(shown(cleared, 600)).toEqual(expect.arrayContaining(['BOSS DEFEATED', 'MONSTERS SLAIN · 35', '73.40×']))
+    expect(shown(cleared, 600)).not.toContain('BOSS REWARD')
+    expect(shown(cleared, 900)).toEqual(expect.arrayContaining(['BOSS REWARD', '1,101×']))
+    expect(shown(cleared, 900)).not.toContain("GIANT'S TREASURE")
+    // the flip: ×1, ×1.5, ×2, ×3, ×5 in turn, then the real ×2
+    const steps = treasureSteps()
+    const flips = steps.map((at: number) => shown(cleared, at + 5).find((x) => /^×/.test(x)))
+    expect(flips).toEqual(['×1', '×1.5', '×2', '×3', '×5', '×1', '×1.5', '×2', '×3', '×5', '×1', '×1.5', '×2', '×3'])
+    expect(shown(cleared, 1300)).toContain("GIANT'S TREASURE")
+    expect([...new Set(shown(cleared, 3140).filter((x) => /^×/.test(x)))]).toEqual(['×2'])
+    expect(styleOf(resultCalls(cleared, 3140).calls, '×2')).toBe('#b46aff')
+    expect(shown(cleared, 3531)).not.toContain('BOSS TOTAL')
+    expect(shown(cleared, 3600)).toEqual(expect.arrayContaining(['BOSS TOTAL', '2,202×']))
+    expect(shown(cleared, 3881)).not.toContain('TOTAL WIN')
+    const counting = shown(cleared, 4500)
+    expect(counting).toContain('TOTAL WIN')
+    expect(counting).not.toContain('2,275.40×')
+    expect(shown(cleared, 5682)).toContain('2,275.40×')
+    expect(shown(cleared, 5881)).not.toContain('COLLECT')
+    for (const ms of [5882, 7000, 8881]) expect(shown(cleared, ms), `${ms}`).toEqual(expect.arrayContaining(['COLLECT', '2,275.40×', 'BOSS DEFEATED', '2,202×']))
+    // the rows' labels are muted, their numbers gold
+    const c = resultCalls(cleared, 7000).calls
+    expect(styleOf(c, 'MONSTERS SLAIN · 35')).toBe('#a89fb8')
+    expect(styleOf(c, '73.40×')).toBe('#ffd04a')
+    // the title's gradient is gold
+    expect(styleOf(c, 'BOSS DEFEATED').stops.map((x: any) => x[1])).toContain('#ffd04a')
+  })
+  it('failed: THE LEGION FALLS in grey-red, MONSTERS SLAIN, the dimmed BOSS or KILLS row, TOTAL WIN, then COLLECT', () => {
+    expect(failed.result.big).toEqual({ from: 0, to: 73.4 })
+    const c = resultCalls(failed, 3500).calls
+    const t = texts(c)
+    expect(t).toEqual(expect.arrayContaining(['THE LEGION FALLS', 'MONSTERS SLAIN · 35', '73.40×', 'BOSS · 3,210 / 26,090 HP LEFT', 'TOTAL WIN', '73.40×', 'COLLECT']))
+    expect(t).not.toContain('BOSS DEFEATED')
+    expect(t.some((x) => /REWARD|TREASURE|BOSS TOTAL/.test(x))).toBe(false)
+    const stops = styleOf(c, 'THE LEGION FALLS').stops.map((x: any) => x[1])
+    expect(stops[0]).toBe('#d8d0d8')
+    expect(stops.at(-1)).toBe('#a0302a')
+    expect(styleOf(c, 'BOSS · 3,210 / 26,090 HP LEFT')).toBe('#a89fb8')
+    expect(styleOf(c, 'MONSTERS SLAIN · 35')).toBe('#a89fb8')
+    expect(stylesOf(c, '73.40×')[0]).toBe('#a89fb8') // the rows are muted (the first 73.40× is the row's, the last TOTAL WIN's)
+    // by ms
+    expect(shown(failed, 849)).not.toContain('BOSS · 3,210 / 26,090 HP LEFT')
+    expect(shown(failed, 1199)).not.toContain('TOTAL WIN')
+    expect(shown(failed, 3000)).toContain('73.40×')
+    expect(shown(failed, 3199)).not.toContain('COLLECT')
+    expect(shown(failed, 3200)).toContain('COLLECT')
+    // the kills short of the quota
+    expect(shown(short, 2000)).toEqual(expect.arrayContaining(['THE LEGION FALLS', 'MONSTERS SLAIN · 12', 'KILLS 12 / 35']))
+    expect(texts(callsAt(short, 0).calls)).toContain('THE LEGION FALLS') // no big win before it: the result from 0
+  })
+  it('the panel and every number in it fit at 390×844, 844×390 and 320×568: nothing leaves the canvas, each row stays in its panel, label and number apart', () => {
+    const huge = exitBeat({ cleared: false, bossHp: 26_090, max: 26_090, slain: 12_345_600, kills: 1_234 })
+    const rich = exitBeat({ slain: 49_999_900, kills: 35 }) // 4,999.99× of kills, 7,201.99× in all
+    for (const [w, h] of [[390, 844], [844, 390], [320, 568]]) {
+      for (const b of [cleared, failed, short, huge, rich]) {
+        const T = RESULT[b.result.cleared ? 'cleared' : 'failed']
+        for (const ms of [0, 250, 520, 900, 1300, 2000, 3140, 3300, 3700, 4200, T.total[1], T.total[1] + 100, T.collect + 50, T.end - 1]) {
+          if (ms >= T.end) continue
+          const { calls } = resultCalls(b, ms, { w, h })
+          const all = boxes(calls)
+          const out = all.filter(({ box: [x0, y0, x1, y1] }) => x0 < -0.5 || y0 < -0.5 || x1 > w + 0.5 || y1 > h + 0.5)
+          expect(out, `${w}x${h} ${b.result.win}× at ${ms} ms`).toEqual([])
+        }
+        // settled (no pop, no bump): every row's label and number inside the panel's inside, the number right of the label
+        const ms = T.end - 1
+        const { calls } = resultCalls(b, ms, { w, h })
+        const all = boxes(calls)
+        let fill: unknown = null
+        const panels: number[][] = []
+        for (const [k, a] of calls) {
+          if (k === '=fillStyle') fill = a[0]
+          if (k === 'fillRect' && fill === '#1a0f2a') panels.push([Number(a[0]), Number(a[1]), Number(a[0]) + Number(a[2]), Number(a[1]) + Number(a[3])])
+        }
+        const panel = panels.sort((p, q) => (q[2] - q[0]) * (q[3] - q[1]) - (p[2] - p[0]) * (p[3] - p[1]))[0]
+        expect(panel, `${w}x${h} a panel`).toBeTruthy()
+        const inside = ([x0, y0, x1, y1]: number[]) => x0 >= panel[0] - 0.5 && y0 >= panel[1] - 0.5 && x1 <= panel[2] + 0.5 && y1 <= panel[3] + 0.5
+        const r = b.result
+        const labels = [S.resultSlain(r.slain.n), ...(r.cleared ? [S.resultReward, S.resultTreasure, S.resultBossTotal]
+          : [r.left.hp != null ? S.resultBossLeft(r.left.hp, r.left.max) : S.resultKills(r.left.kills, r.left.quota)]), S.resultTotal]
+        const nums = all.filter((x) => x.what.startsWith('text ') && /[×]$|^text ×/.test(x.what) && inside(x.box))
+        for (const l of labels) {
+          const lb = all.filter((x) => x.what === `text ${l}`).at(-1)
+          expect(lb && inside(lb.box), `${w}x${h} ${l} in the panel`).toBe(true)
+          // the number on its row (overlapping it vertically) starts right of the label's end
+          const row = nums.filter((n) => n.box[1] < lb!.box[3] && n.box[3] > lb!.box[1])
+          for (const n of row) expect(n.box[0] >= lb!.box[2] - 0.5, `${w}x${h} ${l} | ${n.what}`).toBe(true)
+        }
+        const total = all.filter((x) => x.what === `text ${mult(Math.round(r.win * PAY_UNIT))}`).at(-1)
+        expect(total && inside(total.box), `${w}x${h} ${r.win}× TOTAL WIN in the panel`).toBe(true)
+      }
+    }
+  })
+  it('reduced motion: no flash fill and no shake; the rows, the flips and the count still play', () => {
+    const W = 390, H = 844
+    const settle = RESULT.cleared.flip[1]
+    // with motion: the treasure's purple flash as it settles
+    expect(flashFills(resultCalls(cleared, settle + 40, { w: W, h: H }).calls, W, H).length).toBeGreaterThan(0)
+    for (const ms of [0, 100, 300, 520, settle + 10, settle + 40, settle + 120, RESULT.cleared.total[1] + 20, RESULT.cleared.total[1] + 100]) {
+      const c = resultCalls(cleared, ms, { w: W, h: H, reducedMotion: true }).calls
+      expect(flashFills(c, W, H), `${ms}`).toEqual([])
+      expect(lastAt(c, 'BOSS DEFEATED')!.x, `${ms}`).toBe(W / 2)
+    }
+    const flipping = shown(cleared, treasureSteps()[3] + 5, { reducedMotion: true })
+    expect(flipping).toContain('×3')
+    expect(shown(cleared, 4500, { reducedMotion: true })).toContain('TOTAL WIN')
+    expect(shown(cleared, 600, { reducedMotion: true })).toContain('MONSTERS SLAIN · 35')
+  })
+  it('draws the same frame for the same arguments; active while it shows, gone when the beat ends', () => {
+    for (const ms of [300, 1500, 3200, 5700]) expect(JSON.stringify(resultCalls(cleared, ms).calls)).toBe(JSON.stringify(resultCalls(cleared, ms).calls))
+    const o = createOverlay(fakeCanvas(390, 844, []), { reducedMotion: false })
+    o.render(st, short, 0.5, 1)
+    expect(o.active).toBe(true)
+    o.render(st, short, 1, 1)
+    expect(o.active).toBe(false)
+  })
+  it('after a big win the result\'s veil is fully on from its first frame (the scene never shows through)', () => {
+    const W = 390, H = 844
+    const c = resultCalls(cleared, 0, { w: W, h: H }).calls
+    // the veil: a full-canvas fill at globalAlpha 1 before anything else
+    let alpha = 1
+    const stack: number[] = []
+    let veil = false
+    for (const [k, a] of c) {
+      if (k === 'save') stack.push(alpha)
+      if (k === 'restore') alpha = stack.pop() ?? 1
+      if (k === '=globalAlpha') alpha = Number(a[0])
+      if (k === 'fillRect') { veil = Number(a[0]) <= 0 && Number(a[1]) <= 0 && Number(a[2]) >= W && Number(a[3]) >= H && alpha === 1; break }
+    }
+    expect(veil).toBe(true)
   })
 })

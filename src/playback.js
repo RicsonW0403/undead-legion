@@ -131,8 +131,6 @@ export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, count
  */
 const KILL_MS = { plain: TL.kill.souls[1], chest: TL.kill.chest.end + 200, stage: TL.kill.stage[1] };
 const CHESTS = { heal: 'heal', gold: 'gold', featureChest: 'feature' };
-/** A V7.2 Feature Spin that failed (exitFeature with cleared false) holds its reason banner: 2400 ms (a cleared or V6.1 one keeps 1400). */
-const FAILED_EXIT_MS = 2400;
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
 const ENTER_FEATURE_MS = [2000, 2600, 3200];
 export const SPEEDS = [1, 2, 4];
@@ -158,7 +156,7 @@ export function beatMs(ev, speed = 1) {
   if (e === 'end' && isBig(ev.big)) return bigWinPlan(ev.big.from, ev.big.to, speed).len;
   if (e === 'end' && isMax(ev.max)) return MAXWIN.len;
   if (e === 'end' && noWinEnd(ev)) return 0;
-  if (e === 'exitFeature' && ev.cleared === false) return FAILED_EXIT_MS;
+  if (e === 'exitFeature' && isResult(ev.result)) return resultBigLen(ev.result, speed) + RESULT[resultKind(ev.result)].end;
   if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
   // A killing hit hands over to the kill beat after its hit-stop (the soldier walks back during the kill).
   if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
@@ -297,15 +295,68 @@ function endMax(ev) {
   return ev.capped === true && Number.isFinite(ev.total) && ev.total > 0 ? { to: ev.total / PAY_UNIT } : null;
 }
 
+// ---------- the Feature result (a V7.2 Feature Spin's exitFeature) ----------
+
+/**
+ * The Feature result's timeline in beat ms from its start (after the big win before it, if any), the same at every
+ * speed (2× and 4× play it faster). Cleared: the title slams over `title`; the rows pop at `rows` (MONSTERS SLAIN,
+ * BOSS REWARD, GIANT'S TREASURE), the treasure flipping over `flip`; BOSS TOTAL at `boss`; TOTAL WIN counts over
+ * `total`; COLLECT at `collect`; the screen ends at `end`. Failed: the same with MONSTERS SLAIN and the BOSS or KILLS
+ * row. The flip: `steps` steps, step i lasting first + grow·i ms, through `cycle` (hundredths) and settling on the real
+ * treasure; the count eases out (1 − (1 − k)^ease).
+ */
+export const RESULT = {
+  cleared: { title: 500, rows: [500, 850, 1200], flip: [1200, 3132], boss: 3532, total: [3882, 5682], collect: 5882, end: 8882 },
+  failed: { title: 500, rows: [500, 850], total: [1200, 3000], collect: 3200, end: 6200 },
+  flip: { steps: 14, first: 60, grow: 12, cycle: [100, 150, 200, 300, 500] },
+  ease: 2.5,
+};
+const isResult = (r) => r != null && typeof r === 'object' && typeof r.cleared === 'boolean';
+/** 'cleared' or 'failed': which of RESULT's timelines a result plays. */
+export const resultKind = (r) => (r?.cleared === true ? 'cleared' : 'failed');
+/** The big win before a result: its length in beat ms at `speed`, 0 without one. */
+export const resultBigLen = (r, speed = 1) => (isBig(r?.big) ? bigWinPlan(r.big.from, r.big.to, speed).len : 0);
+/** The treasure flip's steps: the beat ms (from the result's start) each one starts at. */
+export function treasureSteps() {
+  const F = RESULT.flip;
+  const out = [];
+  for (let i = 0, at = RESULT.cleared.flip[0]; i < F.steps; at += F.first + F.grow * i, i++) out.push(at);
+  return out;
+}
+const FLIP_STEPS = treasureSteps();
+/** The treasure the flip shows `ms` into the result (hundredths): null before it, the cycle while it flips, then `treasure`. */
+export function treasureShown(treasure, ms) {
+  if (!(ms >= RESULT.cleared.flip[0])) return null;
+  if (ms >= RESULT.cleared.flip[1]) return treasure;
+  const i = FLIP_STEPS.findLastIndex((at) => at <= ms);
+  return RESULT.flip.cycle[i % RESULT.flip.cycle.length];
+}
+/** TOTAL WIN's count `ms` into the result: 0 before it, eased out to `r.win` over RESULT[kind].total, then `r.win`. */
+export function resultCount(r, ms) {
+  const [a, b] = RESULT[resultKind(r)].total;
+  const k = Math.min(1, Math.max(0, (ms - a) / (b - a)));
+  return k >= 1 ? r.win : r.win * (1 - (1 - k) ** RESULT.ease);
+}
+
 /**
  * The beat ms a tap on its overlay jumps to, ascending (none for a beat with no overlay): the big win's count end,
- * then its end (a mark at 0, 4× with no count, is dropped); MAX WIN's count end, then its end, at every speed.
+ * then its end (a mark at 0, 4× with no count, is dropped); MAX WIN's count end, then its end, at every speed; a
+ * Feature result's big win's marks, then its TOTAL WIN's end and its end.
  */
 export function tapMarks(ev, speed = 1) {
   if (ev?.e === 'end' && isMax(ev.max)) return [MAXWIN.count[1], MAXWIN.len];
+  const bigMarks = (big) => {
+    const p = bigWinPlan(big.from, big.to, speed);
+    return [p.count, p.len].filter((m, k, a) => m > 0 && a.indexOf(m) === k);
+  };
+  if (ev?.e === 'exitFeature' && isResult(ev.result)) {
+    const r = ev.result;
+    const at = resultBigLen(r, speed);
+    const T = RESULT[resultKind(r)];
+    return [...(isBig(r.big) ? bigMarks(r.big) : []), at + T.total[1], at + T.end];
+  }
   if (ev?.e !== 'end' || !isBig(ev.big)) return [];
-  const p = bigWinPlan(ev.big.from, ev.big.to, speed);
-  return [p.count, p.len].filter((m, k, a) => m > 0 && a.indexOf(m) === k);
+  return bigMarks(ev.big);
 }
 
 /** The end of a round that won nothing (and wasn't capped): no end banner, no hold. */
@@ -444,8 +495,10 @@ function fold(state, ev) {
  * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
  * of a round that won 10× or more (and was not capped) gets `big` { from, to }: the big win's multipliers, counted from
  * `from` (what an earlier big win of the round showed; 0 for now) to the round's total; the `end` of a capped round
- * gets `max` { to }: MAX WIN, counting to the cap's multiplier (total / PAY_UNIT). Every other event is the same
- * object. `rules`: the round's rules (null for the defaults), for the banners that quote them.
+ * gets `max` { to }: MAX WIN, counting to the cap's multiplier (total / PAY_UNIT). A V7.2 Feature Spin's exitFeature
+ * (its `cleared` a boolean) gets `result` (featureResult): its result screen, with the big win before it; the end's
+ * `from` is the highest such big win's `to`. Every other event is the same object. `rules`: the round's rules (null
+ * for the defaults), for the banners that quote them.
  */
 export function annotate(events, rules = RULES) {
   rules ??= RULES; // null: the defaults (the stage and boss banners of later parts read them)
@@ -453,9 +506,17 @@ export function annotate(events, rules = RULES) {
   let s = initialState();
   let stageUp = null; // the stage a kill's banner announced, while its chests play
   let reels = null; // the round's last reels event: what the normal world's opening summon was drawn from
+  let feature = null; // the Feature Spin playing: { total (the round's at its start), fall (its bossFall) }
+  let shown = 0; // the highest big win a Feature result has shown: the end's big win counts on from it
+  // A round that paid less than it cost (a buy below its price) is never celebrated: no big win anywhere in it.
+  const last = events.findLast((x) => x?.e === 'end');
+  const celebrate = !(Number.isFinite(last?.spent) && Number.isFinite(last?.total) && last.total < last.spent);
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
-    s = fold(s, ev); // the stage is all this needs
+    const before = s.total;
+    s = fold(s, ev); // the stage and the total are all this needs
+    if (ev?.e === 'enterFeature') feature = { total: before, fall: null };
+    if (ev?.e === 'bossFall' && feature) feature.fall = ev;
     if (ev?.e === 'reels') reels = ev;
     if (ev?.e === 'summon' && ev.world === 'normal' && ev.queued !== true && reels) {
       stageUp = null;
@@ -467,13 +528,22 @@ export function annotate(events, rules = RULES) {
       stageUp = ahead.stage;
       out.push({ ...ev, ahead: boss ? { ...ahead, boss } : ahead });
     } else if (ev?.e === 'end') {
-      // The big win, unless MAX WIN plays (capped: `max`). `from`: what a Feature result's big win already showed (0
-      // for now).
+      // The big win, unless MAX WIN plays (capped: `max`). `from`: what a Feature result's big win already showed.
       stageUp = null;
       const { big: _, max: __, ...rest } = ev;
-      const big = endBig(ev, 0);
+      const big = endBig(ev, shown);
       const max = endMax(ev);
       out.push(big ? { ...rest, big } : max ? { ...rest, max } : 'big' in ev || 'max' in ev ? rest : ev);
+    } else if (ev?.e === 'exitFeature') {
+      stageUp = null;
+      const { result: _, ...rest } = ev;
+      if (typeof ev.cleared !== 'boolean') out.push('result' in ev ? rest : ev);
+      else {
+        const result = featureResult(ev, feature, s.total, celebrate);
+        if (result.big) shown = Math.max(shown, result.big.to);
+        out.push({ ...rest, result });
+      }
+      feature = null;
     } else if (Object.hasOwn(CHESTS, ev?.e)) {
       const { stageAhead: _, ...chest } = ev;
       out.push(stageUp != null ? { ...chest, dropped: events[i - 1]?.e === 'kill', stageAhead: stageUp } : { ...chest, dropped: events[i - 1]?.e === 'kill' });
@@ -483,6 +553,34 @@ export function annotate(events, rules = RULES) {
     }
   }
   return out;
+}
+
+/**
+ * A V7.2 Feature Spin's result (its exitFeature `ev`; `feature` { total, fall } from its enterFeature; `total` the
+ * round's now; `celebrate` false when the round paid less than it cost), multipliers in bets:
+ * { cleared, slain { n, x }, reward, treasure, boss, win, big, left }. `win` is the Feature Spin's whole win (the round's
+ * total now minus at its start); `boss` the Giant's pay (bossFall.pay), `reward` its Clear Prize, `treasure` its
+ * Treasure (null when failed); `slain` its kills (exitFeature.kills) and the rest of `win` (their pay with the gold
+ * chests' extras), so the rows add up to TOTAL WIN; `big` { from: 0, to: win } at 10× or more, else null; `left`
+ * (failed only) the Giant's HP left { hp, max }, or the kills short of the quota { kills, quota }.
+ */
+function featureResult(ev, feature, total, celebrate) {
+  const units = total - (feature?.total ?? 0);
+  const fall = ev.cleared ? feature?.fall : null;
+  const pay = Number.isFinite(fall?.pay) ? fall.pay : 0;
+  const n = Number.isFinite(ev.kills) ? ev.kills : 0;
+  const win = units / PAY_UNIT;
+  const result = {
+    cleared: ev.cleared,
+    slain: { n, x: (units - pay) / PAY_UNIT },
+    reward: fall && Number.isFinite(fall.prize) ? fall.prize / PAY_UNIT : null,
+    treasure: fall && Number.isFinite(fall.treasure) ? fall.treasure / 100 : null,
+    boss: fall ? pay / PAY_UNIT : null,
+    win,
+    big: celebrate && bigWinTier(win) >= 0 ? { from: 0, to: win } : null,
+  };
+  if (!ev.cleared) result.left = ev.bossHp != null ? { hp: ev.bossHp, max: ev.bossMaxHp } : { kills: n, quota: ev.quota };
+  return result;
 }
 
 // Expand only the opening legion. These cosmetic draws never consume game RNG.

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TRAIL } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TRAIL, treasureShown, treasureSteps } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 // @ts-expect-error plain JS module without types
@@ -354,9 +354,12 @@ describe('V7.2 events', () => {
     expect(BEAT_MS).toMatchObject({ legion: 1400, boss: 1800, horn: 1100, bossHit: 600, bossCounter: 640, revive: 1300, bossFall: 2400 })
     for (const e of ['legion', 'boss', 'horn', 'bossHit', 'bossCounter', 'revive', 'bossFall']) expect(beatMs({ e })).toBe(BEAT_MS[e])
   })
-  it('a failed exitFeature holds its banner longer: 2400 ms; a cleared or V6.1 one keeps 1400', () => {
-    expect(beatMs({ e: 'exitFeature', cleared: false, kills: 12, quota: 35, bossHp: null, bossMaxHp: null })).toBe(2400)
+  it('an exitFeature lasts its Feature result once annotated (6200 failed, 8882 cleared, with no big win); un-annotated or V6.1, 1400', () => {
+    const failed = { e: 'exitFeature', cleared: false, kills: 12, quota: 35, bossHp: null, bossMaxHp: null }
+    expect(beatMs(failed)).toBe(1400) // no failure banner to hold any more: the result screen has its length
+    expect(beatMs(annotate([failed])[0])).toBe(6200)
     expect(beatMs({ e: 'exitFeature', cleared: true, kills: 35, quota: 35, bossHp: 0, bossMaxHp: 26_090 })).toBe(1400)
+    expect(beatMs(annotate([{ e: 'exitFeature', cleared: true, kills: 35, quota: 35, bossHp: 0, bossMaxHp: 26_090 }])[0])).toBe(8882)
     expect(beatMs({ e: 'exitFeature' })).toBe(1400)
     expect(BEAT_MS.exitFeature).toBe(1400)
   })
@@ -769,5 +772,116 @@ describe('MAX WIN (a capped round)', () => {
     expect(on).toBeLessThan(0.22)
     expect(Array.from({ length: 2000 }, (_, k) => maxWinBolts(a, k))).toEqual(steps)
     expect(maxWinBolts({ e: 'hit' }, 5)).toBe(false)
+  })
+})
+
+describe('the Feature result (Part 3 Task 3)', () => {
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
+  /**
+   * A Feature Spin from a chest, after a normal kill paying 0.5×: 35 kills (34 × 2× and one 2.4×) and a gold chest's
+   * 3× extra, 73.40× in all, then the Giant falls (Clear Prize 1,101× × the Treasure ×2 = 2,202×) and the round ends.
+   */
+  function featureRound({ cleared = true, bossHp = 0 as number | null, kills = 35, spent = PAY_UNIT, tail = 0 } = {}) {
+    let total = 5_000
+    const ev: any[] = [
+      { e: 'kill', pay: 5_000, total, streak: 1, mult: 100 },
+      { e: 'featureChest', world: 'normal' },
+      { e: 'enterFeature', tier: 3 },
+      { e: 'legion', tier: 3, count: 1, strength: 163 },
+    ]
+    for (let k = 0; k < kills; k++) {
+      const pay = k === kills - 1 ? 24_000 : 20_000
+      total += pay
+      ev.push({ e: 'kill', pay, total, streak: k + 1, mult: 100 })
+      if (k === 0) { total += 30_000; ev.push({ e: 'gold', mult: 300, extra: 30_000, total }) }
+    }
+    if (cleared) {
+      total += 22_020_000
+      ev.push({ e: 'bossFall', prize: 11_010_000, treasure: 200, pay: 22_020_000, total })
+    }
+    ev.push({ e: 'exitFeature', cleared, kills, quota: 35, bossHp: cleared ? 0 : bossHp, bossMaxHp: bossHp == null ? null : 26_090 })
+    total += tail
+    ev.push({ e: 'end', total, normal: 5_000 + tail, feature: total - 5_000 - tail, capped: false, spent })
+    return ev
+  }
+  const exitOf = (a: any[]) => a.find((e: any) => e.e === 'exitFeature')
+
+  it('a cleared Feature Spin ends on its result: big win first when its win is 10× or more', () => {
+    const script = featureRound()
+    const a = annotate(deepFreeze(script))
+    const r = exitOf(a).result
+    expect(r).toMatchObject({ cleared: true, slain: { n: 35, x: 73.4 }, reward: 1101, treasure: 2, boss: 2202, win: 2275.4 })
+    expect(r.big).toEqual({ from: 0, to: 2275.4 })
+    expect(r.left).toBeUndefined()
+    expect(a.at(-1).big).toBeUndefined() // the round total is in the same tier: no second big win
+    expect(beatMs(exitOf(a), 1)).toBe(bigWinPlan(0, 2275.4, 1).len + RESULT.cleared.end)
+    expect(beatMs(exitOf(a), 2)).toBe(bigWinPlan(0, 2275.4, 2).len + RESULT.cleared.end)
+    expect(beatMs(exitOf(a), 4)).toBe(3600 + RESULT.cleared.end)
+    // annotating twice changes nothing
+    expect(annotate(a)).toEqual(a)
+  })
+  it('the result timeline (beat ms from its start): rows 500 / 850 / 1200, the flip to 3132, BOSS TOTAL, TOTAL WIN, COLLECT, the end', () => {
+    expect(RESULT.cleared).toEqual({ title: 500, rows: [500, 850, 1200], flip: [1200, 3132], boss: 3532, total: [3882, 5682], collect: 5882, end: 8882 })
+    expect(RESULT.failed).toEqual({ title: 500, rows: [500, 850], total: [1200, 3000], collect: 3200, end: 6200 })
+    // 14 flip steps, step i lasting 60 + 12·i ms, from 1200 to 3132
+    const steps = treasureSteps()
+    expect(steps.length).toBe(14)
+    expect(steps[0]).toBe(1200)
+    steps.forEach((at: number, i: number) => expect((steps[i + 1] ?? 3132) - at).toBe(60 + 12 * i))
+    expect(sum(Array.from({ length: 14 }, (_, i) => 60 + 12 * i))).toBe(1932)
+    // the flip cycles ×1, ×1.5, ×2, ×3, ×5 and settles on the real treasure
+    expect(steps.map((ms: number) => treasureShown(200, ms + 1))).toEqual([100, 150, 200, 300, 500, 100, 150, 200, 300, 500, 100, 150, 200, 300])
+    expect(treasureShown(200, 1199)).toBeNull()
+    expect(treasureShown(200, 3132)).toBe(200)
+    expect(treasureShown(150, 9000)).toBe(150)
+    // TOTAL WIN counts 1800 ms, 1 − (1 − k)^2.5
+    const r = { cleared: true, win: 2275.4 }
+    expect(resultCount(r, 3881)).toBe(0)
+    expect(resultCount(r, 3882 + 900)).toBeCloseTo(2275.4 * (1 - 0.5 ** 2.5), 6)
+    expect(resultCount(r, 5682)).toBe(2275.4)
+    expect(resultCount({ cleared: false, win: 12.3 }, 3000)).toBe(12.3)
+    expect(resultCount({ cleared: false, win: 12.3 }, 2100)).toBeCloseTo(12.3 * (1 - 0.5 ** 2.5), 6)
+  })
+  it('tap marks: the big win\'s, then the result\'s TOTAL WIN end and its end', () => {
+    const e = exitOf(annotate(featureRound()))
+    const p = bigWinPlan(0, 2275.4, 1)
+    expect(tapMarks(e, 1)).toEqual([p.count, p.len, p.len + 5682, p.len + 8882])
+    expect(tapMarks(e, 4)).toEqual([3600, 3600 + 5682, 3600 + 8882])
+    const failed = exitOf(annotate(featureRound({ cleared: false, bossHp: 3_210, kills: 3 })))
+    expect(failed.result.big).toBeNull()
+    expect(tapMarks(failed, 1)).toEqual([3000, 6200])
+    expect(beatMs(failed, 1)).toBe(6200)
+    expect(beatMs(failed, 4)).toBe(6200)
+  })
+  it('a failed Feature Spin: THE LEGION FALLS with the Giant left standing, or the kills short of the quota', () => {
+    const giant = exitOf(annotate(featureRound({ cleared: false, bossHp: 3_210 }))).result
+    expect(giant).toMatchObject({ cleared: false, slain: { n: 35, x: 73.4 }, reward: null, treasure: null, boss: null, win: 73.4, left: { hp: 3_210, max: 26_090 } })
+    expect(giant.big).toEqual({ from: 0, to: 73.4 })
+    const short = exitOf(annotate(featureRound({ cleared: false, bossHp: null, kills: 12 }))).result
+    expect(short.left).toEqual({ kills: 12, quota: 35 })
+    expect(short.slain.n).toBe(12)
+    expect(short.slain.x).toBe(27.4) // 11 × 2×, 2.4× and the gold's 3×
+  })
+  it('a buy that pays less than its price: the result shows, with no big win before it and none carried to the end', () => {
+    const a = annotate(featureRound({ cleared: false, bossHp: 3_210, spent: 513 * PAY_UNIT }))
+    const r = exitOf(a).result
+    expect(r.win).toBe(73.4)
+    expect(r.big).toBeNull()
+    expect(beatMs(exitOf(a), 1)).toBe(RESULT.failed.end)
+    expect(a.at(-1).big).toBeUndefined()
+  })
+  it('the round\'s end counts on from the Feature result\'s big win, only when it reaches a higher tier', () => {
+    // the normal world wins 1,000× more after the Feature Spin: LEGENDARY → still LEGENDARY, no second big win
+    expect(annotate(featureRound({ tail: 1_000 * PAY_UNIT })).at(-1).big).toBeUndefined()
+    // a failed Feature Spin's 73.40× (MEGA), then the round reaches 250× (EPIC): the end counts on from 73.4
+    const a = annotate(featureRound({ cleared: false, bossHp: 3_210, tail: 176.1 * PAY_UNIT }))
+    expect(a.at(-1).big).toEqual({ from: 73.4, to: 250 })
+  })
+  it('a V6.1 exitFeature (no cleared) gets no result and keeps its old length; it stays the same object', () => {
+    const v61 = { e: 'exitFeature' }
+    const [x] = annotate([v61])
+    expect(x).toBe(v61)
+    expect(beatMs(x, 1)).toBe(BEAT_MS.exitFeature)
+    expect(tapMarks(x, 1)).toEqual([])
   })
 })

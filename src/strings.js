@@ -65,11 +65,23 @@ Object.assign(S, {
   // V7.2: the coffins, the Boss fight, Revival and the War Horn (drawn on the canvas).
   loneSoldier: (strength) => `Lone Soldier ${strengthX(strength)}`,
   legionStrength: (strength) => `Legion Strength ${strengthX(strength)}`,
-  notReached: (kills, quota) => `The Giant was not reached · ${grouped(kills)} / ${grouped(quota)} kills`,
-  lordSurvives: (hp, max) => `Armored Giant survives · ${grouped(hp)} / ${grouped(max)} HP`,
-  lordFalls: 'Armored Giant falls!',
-  /** `prize` in pay units (by mult(), a whole multiple without ".00"), `treasure` in hundredths. */
-  clearPrize: (prize, treasure) => `Clear Prize ${mult(prize).replace(/\.00×$/, '×')} · Giant's Treasure ${treasureX(treasure)}`,
+  // The Feature result (the full-screen overlay at a V7.2 Feature Spin's end): cleared, or failed.
+  resultCleared: 'BOSS DEFEATED',
+  resultFailed: 'THE LEGION FALLS',
+  resultSlain: (n) => `MONSTERS SLAIN · ${grouped(n)}`,
+  resultReward: 'BOSS REWARD',
+  resultTreasure: "GIANT'S TREASURE",
+  resultBossTotal: 'BOSS TOTAL',
+  resultTotal: 'TOTAL WIN',
+  resultCollect: 'COLLECT',
+  /** A failed Feature Spin's Giant left standing: "BOSS · 3,210 / 26,090 HP LEFT". */
+  resultBossLeft: (hp, max) => `BOSS · ${grouped(hp)} / ${grouped(max)} HP LEFT`,
+  /** A failed Feature Spin's kills short of the quota: "KILLS 12 / 35". */
+  resultKills: (kills, quota) => `KILLS ${grouped(kills)} / ${grouped(quota)}`,
+  /** A whole multiple without ".00", `units` in pay units: "1,101×" (else as mult: "325.50×"). */
+  resultWhole: (units) => mult(units).replace(/\.00×$/, '×'),
+  /** The Giant's Treasure in hundredths: 200 → "×2", 150 → "×1.5". */
+  resultTreasureX: (h) => treasureX(h),
   revival: '👻 Revival',
   warHorn: '📯 War Horn',
   lordHp: (hp, max) => `${grouped(hp)} / ${grouped(max)}`,

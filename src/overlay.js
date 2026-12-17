@@ -3,17 +3,19 @@
 // (src/fx.js) from the beat, never Math.random or a clock. `speed` is the speed the beat started at (src/player.js):
 // a screen's beat ms are t · beatMs(beat, speed).
 //
-// The screens: the big win on a round's end beat (annotate's `end.big`), and MAX WIN on a capped round's (`end.max`).
-// Later parts add theirs to SCREENS.
+// The screens: the big win on a round's end beat (annotate's `end.big`), MAX WIN on a capped round's (`end.max`), and
+// the Feature result on a V7.2 Feature Spin's exitFeature (`exitFeature.result`), after its own big win when it won 10×
+// or more. Later parts add theirs to SCREENS.
 //
 // Layout: a design box, 1920×1080 in landscape and 1080×1920 in portrait, fitted (contain) to the canvas and centred;
 // the dark veil covers the whole canvas. Everything is clipped to the canvas and every rect is cut to it.
 // Reduced motion (prefers-reduced-motion, or `reducedMotion`) turns off the shake and the full-screen flashes; the
-// pops, the slams, the count, the rays, the rain and the lightning's bolts still play.
+// pops, the slams, the count, the rays, the rain, the lightning's bolts and the result's rows and flips still play.
 import { PAY_UNIT } from '../server/legion-rules.ts';
 import { mult } from './format.js';
 import { hash, rand } from './fx.js';
-import { beatMs, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, MAXWIN, maxWinBolts, maxWinSeed, maxWinValue } from './playback.js';
+import { beatMs, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, MAXWIN, maxWinBolts, maxWinSeed, maxWinValue, RESULT, resultBigLen,
+  resultCount, resultKind, treasureShown } from './playback.js';
 import { S } from './strings.js';
 
 const FONT = 'Jersey, Impact, sans-serif';
@@ -21,6 +23,9 @@ const INK = '#07040a';
 const PALE = '#fff3b0';
 const GOLD = '#ffd04a';
 const PANEL = '#1a0f2a';
+const MUTED = '#a89fb8';
+const CREAM = '#efe6d2';
+const PURPLE = '#b46aff';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const easeOut = (u) => 1 - (1 - clamp(u, 0, 1)) ** 2;
 
@@ -53,18 +58,50 @@ const MAX_LOOK = { ray: ['#ffd04a', '#ff2a14'], gem: 'rgem', rate: MAXWIN.rain }
 const RED = '#a00a0a';
 const FIRE = ['#fff3b0', GOLD, '#ff6a1a', RED]; // the fire strip's bands, from its base up
 const BOLT = ['#ffd04a', '#fff6c8']; // a bolt's pixels: gold every fifth, else pale
+/**
+ * The Feature result's look (demo result), in design px and beat ms: the veil's fade-in (none after a big win), the
+ * title's slam, a row's pop, the bumps, the treasure's purple flash, the burst at TOTAL WIN's end, COLLECT's breathing.
+ * The column (landscape, the demo's): the title's top at 50, the panel from 275 (1000 wide; its border, padding and
+ * rows of 76), COLLECT from 930. Portrait: the same column, centred.
+ */
+const RES = {
+  veil: 200, slam: 500, pop: 300, bump: 400, flash: 250, burst: 120, breathe: 1600,
+  titleTop: 50, title: 150, panelTop: 275, pw: 1000, border: 8, padY: 26, padX: 50, row: 76, rowText: 52, gap: 30,
+  totalGap: 18, totalH: 140, totalLabel: 64, collectTop: 930, collectText: 62, collectH: 86,
+};
+const RES_LOOK = { gem: false }; // the burst: coins only
+const TITLE_LOOK = {
+  cleared: { stops: [[0, '#fffbe0'], [0.55, GOLD], [1, '#d8861a']], shadow: GOLD },
+  failed: { stops: [[0, '#d8d0d8'], [1, '#a0302a']], shadow: '#5a1612' },
+};
 
 // ---------- which screen a beat shows ----------
 
-/** The screens: `on(beat)` whether the beat has one, `at(beat, ms, speed, state)` its fields at beat ms `ms`. */
+/** The big win { from, to } `ms` beat ms in at `speed`: { value, tier, big, plan, ups }. */
+function bigWinAt(big, ms, speed) {
+  const plan = bigWinPlan(big.from, big.to, speed);
+  const value = bigWinValue(big.from, big.to, ms, plan);
+  return { value, tier: Math.max(bigWinTier(value), bigWinTier(big.from)), big, plan, ups: bigWinUps(big, plan) };
+}
+
+/**
+ * The screens: `on(beat)` whether the beat has one, `at(beat, ms, speed, state)` its fields at beat ms `ms` (a beat with
+ * two screens in turn, the Feature result's, also gives the `screen` and its own `ms`).
+ */
 const SCREENS = {
   bigWin: {
     on: (b) => b?.e === 'end' && b.big != null && Number.isFinite(b.big.to),
+    at: (b, ms, speed) => bigWinAt(b.big, ms, speed),
+  },
+  result: {
+    on: (b) => b?.e === 'exitFeature' && b.result != null && typeof b.result.cleared === 'boolean',
     at(b, ms, speed) {
-      const { from, to } = b.big;
-      const plan = bigWinPlan(from, to, speed);
-      const value = bigWinValue(from, to, ms, plan);
-      return { value, tier: Math.max(bigWinTier(value), bigWinTier(from)), big: b.big, plan, ups: bigWinUps(b.big, plan) };
+      const r = b.result;
+      const pre = resultBigLen(r, speed);
+      if (ms < pre) return { screen: 'bigWin', ...bigWinAt(r.big, ms, speed) };
+      const at = ms - pre;
+      return { screen: 'result', ms: at, result: r, kind: resultKind(r), after: pre > 0, count: resultCount(r, at),
+        treasure: r.cleared ? treasureShown(Math.round(r.treasure * 100), at) : null };
     },
   },
   maxWin: {
@@ -81,6 +118,9 @@ const SCREENS = {
  * Null once the beat is over (t = 1): a round that ended (or was skipped) leaves no screen up.
  * - bigWin: { value (the count's multiplier), tier (−1 below 10×, else 0..3), big { from, to }, plan, ups }
  * - maxWin: { value (the count), to (the cap's multiplier), seed, step (the lightning's), bolts (whether it has any) }
+ * - result: { ms (from the result's start, after its big win), result (annotate's), kind ('cleared' | 'failed'),
+ *   after (a big win came first), count (TOTAL WIN's), treasure (the flip's, hundredths; null before it or failed) }.
+ *   An exitFeature's big win shows first as bigWin, its ms from the beat's start.
  */
 export function overlayAt(state, beat, t, speed = 1) {
   const name = Object.keys(SCREENS).find((k) => SCREENS[k].on(beat));
@@ -88,7 +128,7 @@ export function overlayAt(state, beat, t, speed = 1) {
   const len = beatMs(beat, speed);
   const ms = clamp(Number(t) || 0, 0, 1) * len;
   if (!(ms < len)) return null;
-  return { screen: name, ms, ...SCREENS[name].at(beat, ms, speed, state) };
+  return { screen: name, ms, ...SCREENS[name].at(beat, ms, speed, state) }; // a result's big win says its own screen
 }
 
 // ---------- the canvas ----------
@@ -177,10 +217,13 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     const w = ctx.measureText(str).width;
     return Math.max(1, Math.floor(w > maxW ? (size * maxW) / w : size));
   }
-  /** `str` centred at (x, y) device px in `fillStyle`, with copies at the `offsets` (device px) in their colours first. */
-  function text(str, x, y, size, fillStyle, layers = []) {
+  /**
+   * `str` at (x, y) device px in `fillStyle`, with copies at the `offsets` (device px) in their colours first; centred,
+   * or `align` 'left' / 'right' of x.
+   */
+  function text(str, x, y, size, fillStyle, layers = [], align = 'center') {
     ctx.font = `${size}px ${FONT}`;
-    ctx.textAlign = 'center';
+    ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     for (const { color, at } of layers) {
       ctx.fillStyle = color;
@@ -606,7 +649,158 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     }
   }
 
-  const DRAW = { bigWin: drawBigWin, maxWin: drawMaxWin };
+  // ----- the Feature result (demo result) -----
+  /** A dashed line (the demo's 4 px dashed row border) from x0 to x1 design px at y, in dashes of 12 every 20. */
+  function dashes(x0, x1, y, k, ox, oy) {
+    for (let x = x0; x < x1; x += 20) box(x, y, Math.min(12, x1 - x), 4, '#3a2a50', k, ox, oy);
+  }
+  /** The width of `str` at `size` design px, in design px. */
+  function widthOf(str, size) {
+    ctx.font = `${Math.max(1, Math.round(size * L.s))}px ${FONT}`;
+    return ctx.measureText(str).width / L.s;
+  }
+
+  function drawResult(o) {
+    const { ms, result: r, kind, after, count } = o;
+    const T = RESULT[kind];
+    const won = r.cleared;
+    const still = reduced();
+    const seed = hash(Math.round(r.win * 100) + 7919) * 1e6 | 0;
+    // The veil: at once after a big win (it was already dark), else fading in.
+    veil(after ? 1 : clamp(ms / RES.veil, 0, 1), [[0, 'rgba(0, 0, 0, .84)'], [1, 'rgba(0, 0, 0, .94)']]);
+
+    const span = RES.collectTop + RES.collectH + 12 - RES.titleTop;
+    const top = L.portrait ? Math.round((L.DH - span) / 2) - RES.titleTop : 0;
+    const cx = L.DW / 2;
+    const titleY = top + RES.titleTop + RES.title * 0.45;
+    const pw = RES.pw, px = cx - pw / 2, pTop = top + RES.panelTop;
+    const inX0 = px + RES.border + RES.padX, inX1 = px + pw - RES.border - RES.padX, inW = inX1 - inX0;
+
+    // The rows: label (muted) and number, each popping at its time. A failed Feature Spin's rows are muted, its BOSS
+    // or KILLS row dimmed.
+    const units = (x) => Math.round(x * PAY_UNIT);
+    const rows = won
+      ? [
+        { at: T.rows[0], label: S.resultSlain(r.slain.n), value: mult(units(r.slain.x)), color: GOLD },
+        { at: T.rows[1], label: S.resultReward, value: S.resultWhole(units(r.reward)), color: GOLD },
+        { at: T.rows[2], label: S.resultTreasure, value: S.resultTreasureX(o.treasure ?? 100), color: PURPLE, bump: T.flip[1] },
+        { at: T.boss, label: S.resultBossTotal, value: S.resultWhole(units(r.boss)), color: GOLD },
+      ]
+      : [
+        { at: T.rows[0], label: S.resultSlain(r.slain.n), value: mult(units(r.slain.x)), color: MUTED },
+        { at: T.rows[1], label: r.left?.hp != null ? S.resultBossLeft(r.left.hp, r.left.max) : S.resultKills(r.left?.kills ?? 0, r.left?.quota ?? 0),
+          value: null, color: MUTED, dim: 0.7 },
+      ];
+    const shown = rows.filter((row) => ms >= row.at);
+    const totalOn = ms >= T.total[0];
+    const ph = 2 * (RES.border + RES.padY) + shown.length * RES.row + (totalOn ? RES.totalGap + RES.totalH : 0);
+
+    // The panel: a glow, the rings (#07040a, gold, #07040a) round its #07040a border, the panel; it grows as rows come.
+    const g = ctx.createRadialGradient(X(cx), Y(pTop + ph / 2), 0, X(cx), Y(pTop + ph / 2), (pw / 2 + 60) * L.s);
+    g.addColorStop(0, 'rgba(255, 208, 74, .22)');
+    g.addColorStop(1, 'rgba(255, 208, 74, 0)');
+    fill(X(px - 60), Y(pTop - 60), (pw + 120) * L.s, (ph + 120) * L.s, g);
+    rings(px, pTop, pw, ph, [[12, INK], [6, GOLD], [0, INK], [-RES.border, PANEL]], 1, cx, pTop);
+
+    shown.forEach((row, i) => {
+      const rowTop = pTop + RES.border + RES.padY + i * RES.row;
+      const cy = rowTop + 10 + RES.rowText / 2;
+      const p = pop(ms - row.at, RES.pop);
+      // Label and number fitted together in the panel's inside, the number at most 1.14× (its bump) wider.
+      const lw = widthOf(row.label, RES.rowText);
+      const vw = row.value ? widthOf(row.value, RES.rowText) * 1.14 : 0;
+      const room = inW - (row.value ? RES.gap : 0);
+      const size = RES.rowText * Math.min(1, room / (lw + vw));
+      const k = p.k;
+      ctx.save();
+      ctx.globalAlpha = p.a * (row.dim ?? 1);
+      dashes(inX0, inX1, rowTop + RES.row - 4, k, cx, cy);
+      const fs = Math.max(1, Math.round(size * L.s * k));
+      text(row.label, X(cx + (inX0 - cx) * k), Y(cy - 3 * k), fs, MUTED, [], 'left');
+      if (row.value) {
+        const b = row.bump != null && ms >= row.bump ? bump(ms - row.bump, RES.bump) : 1;
+        const vs = Math.max(1, Math.round(size * L.s * k * b));
+        const d = 3 * L.s * k;
+        text(row.value, X(cx + (inX1 - cx) * k), Y(cy - 3 * k), vs, row.color, [{ color: INK, at: [[0, Math.max(1, Math.round(d))], [Math.max(1, Math.round(d)), 0], [-Math.max(1, Math.round(d)), 0]] }], 'right');
+      }
+      ctx.restore();
+    });
+
+    // TOTAL WIN: the label (64 px, cream) and the count (140 px, gold on a dark gold drop and a #07040a outline),
+    // bumped and bursting at its end.
+    if (totalOn) {
+      const tTop = pTop + RES.border + RES.padY + shown.length * RES.row + RES.totalGap;
+      const cy = tTop + RES.totalH / 2;
+      const p = pop(ms - T.total[0], RES.pop);
+      const final = mult(units(r.win));
+      const lw = widthOf(S.resultTotal, RES.totalLabel);
+      const lsize = RES.totalLabel * Math.min(1, (inW * 0.45) / lw);
+      const vroom = inW - Math.min(lw, inW * 0.45) - RES.gap;
+      const vsize = Math.min(RES.totalH, (RES.totalH * vroom) / (widthOf(final, RES.totalH) * 1.14));
+      const ended = ms >= T.total[1];
+      const b = ended ? bump(ms - T.total[1], RES.bump) : 1;
+      const k = p.k;
+      ctx.save();
+      ctx.globalAlpha = p.a;
+      text(S.resultTotal, X(cx + (inX0 - cx) * k), Y(cy - 4 * k), Math.max(1, Math.round(lsize * L.s * k)), CREAM, [], 'left');
+      const vs = Math.max(1, Math.round(vsize * L.s * k * b));
+      const d = 5 * L.s * k * b;
+      text(mult(units(count)), X(cx + (inX1 - cx) * k), Y(cy - 4 * k), vs, GOLD, [
+        { color: INK, at: [...ring(d), ...ring(d, 8 * L.s * k * b)] },
+        { color: '#8a5a00', at: [[0, Math.max(1, Math.round(8 * L.s * k * b))]] },
+      ], 'right');
+      ctx.restore();
+      if (ended && won) burst(seed + 997, RES.burst, inX1 - vsize * 2, cy, 1100, RES_LOOK, ms - T.total[1]);
+    }
+
+    // COLLECT: gold on a #07040a border and a pale gold ring, popping in, then breathing (its glow pulsing).
+    if (ms >= T.collect) {
+      const p = pop(ms - T.collect, RES.pop);
+      const tsize = RES.collectText;
+      const w = widthOf(S.resultCollect, tsize) + 160 + 2 * RES.border, h = RES.collectH;
+      const x = cx - w / 2, y = top + RES.collectTop, oy = y + h / 2;
+      const glow = Math.sin(Math.PI * (((ms - T.collect) % RES.breathe) / RES.breathe));
+      ctx.save();
+      ctx.globalAlpha = p.a;
+      for (const [d, a] of [[30, 0.12], [20, 0.2], [12, 0.3]]) {
+        ctx.globalAlpha = p.a * (0.25 + 0.75 * glow) * a;
+        box(x - d, y - d, w + 2 * d, h + 2 * d, GOLD, p.k, cx, oy);
+      }
+      ctx.globalAlpha = p.a;
+      rings(x, y, w, h, [[6, PALE], [0, INK], [-RES.border, GOLD]], p.k, cx, oy);
+      text(S.resultCollect, X(cx), Y(oy - 4 * p.k), Math.max(1, Math.round(tsize * L.s * p.k)), INK);
+      ctx.restore();
+    }
+
+    // The title slams down (3.2× → 1, capped to the canvas): cleared in gold, failed grey to red, over a #07040a
+    // outline and a drop in its colour.
+    {
+      const sl = slam(ms, RES.slam);
+      const title = won ? S.resultCleared : S.resultFailed;
+      const look = TITLE_LOOK[kind];
+      const base = fitSize(title, RES.title * L.s, ((L.DW - 60) * L.s) / 1.05);
+      const x = X(cx), y = Y(titleY);
+      const room = Math.min(fitSize(title, base * sl.k, (L.DW - 60) * L.s), 2 * (y - 30 * L.s) - 24 * L.s);
+      const size = Math.max(1, Math.round(Math.min(base * sl.k, room)));
+      const k = size / base;
+      ctx.save();
+      ctx.globalAlpha = sl.a;
+      const grad = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+      for (const [at, c] of look.stops) grad.addColorStop(at, c);
+      const d = 8 * L.s * k;
+      text(title, x, y, size, grad, [{ color: look.shadow, at: ring(d, 12 * L.s * k) }, { color: INK, at: ring(d) }]);
+      if (sl.white > 0) { // brightness 3 → 1 over the slam
+        ctx.globalAlpha = sl.a * sl.white;
+        text(title, x, y, size, '#ffffff');
+      }
+      ctx.restore();
+    }
+
+    // The treasure's purple flash as it settles (not under reduced motion).
+    if (!still && won && ms >= T.flip[1] && ms - T.flip[1] < RES.flash) flash(PURPLE, 0.5 * (1 - easeOut((ms - T.flip[1]) / RES.flash)));
+  }
+
+  const DRAW = { bigWin: drawBigWin, maxWin: drawMaxWin, result: drawResult };
 
   return {
     /** Draws the screen beat `beat` shows at t and `speed` (or clears the canvas); returns overlayAt's answer. */

@@ -7,7 +7,7 @@ import { beatCues, cuesFrom, lagCues, lateCues } from '../src/cues.js'
 // @ts-expect-error plain JS module without types
 import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, MAXWIN, maxWinBolts, PACE, realMs, summonMoments, TL } from '../src/playback.js'
+import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, MAXWIN, maxWinBolts, PACE, realMs, RESULT, summonMoments, TL, treasureSteps } from '../src/playback.js'
 
 const st = initialState()
 const hitEv = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
@@ -137,6 +137,7 @@ describe('beat cues', () => {
       ev.forEach((e: any, i: number) => {
         const cues = beatCues(e, s, { i, speed: 1 })
         if (e.e === 'end') expect(cues.length > 0, 'end').toBe(!!e.big) // the big win's ticks and fanfares
+        else if (e.e === 'exitFeature') expect(cues.length > 0, 'exitFeature').toBe(!!e.result) // the Feature result's
         else if (e.e !== 'takeover' && e.e !== 'summon') expect(cues.length > 0, e.e).toBe(OLD.has(e.e))
         if (e.e === 'summon') expect(cues.length > 0).toBe(true)
         for (const c of cues) expect(typeof c.sfx).toBe('string')
@@ -341,5 +342,55 @@ describe('MAX WIN\'s sounds', () => {
     expect(names(rest)).not.toContain('maxWinSlam')
     expect(rest.find((c: any) => c.sfx === 'maxWinDone').args[0].at).toBeCloseTo(0, 9)
     expect(lateCues(max, cues, 3000, 2)).toEqual(cuesFrom(cues, 3000))
+  })
+})
+
+describe('the Feature result\'s sounds', () => {
+  const feature = (cleared: boolean, win: number, spent = PAY_UNIT) => {
+    const fall = cleared ? [{ e: 'bossFall', prize: 11_010_000, treasure: 200, pay: 22_020_000, total: 22_020_000 + win * PAY_UNIT }] : []
+    const total = (cleared ? 22_020_000 : 0) + win * PAY_UNIT
+    return annotate([
+      { e: 'enterFeature', tier: 3 },
+      { e: 'kill', pay: win * PAY_UNIT, total: win * PAY_UNIT, streak: 1, mult: 100 },
+      ...fall,
+      { e: 'exitFeature', cleared, kills: 1, quota: 35, bossHp: cleared ? 0 : 3_210, bossMaxHp: 26_090 },
+      { e: 'end', total, normal: 0, feature: total, capped: false, spent },
+    ]).find((e: any) => e.e === 'exitFeature')
+  }
+  it('cleared: the big win first, then a pop per row, a tick per flip step, the settle chime, the count\'s ticks and the COLLECT bell', () => {
+    const ex = feature(true, 73.4)
+    const plan = bigWinPlan(0, 2275.4, 1)
+    const cues = beatCues(ex, st, { i: 40, speed: 1 })
+    const base = plan.len
+    const ticks = beatAt(cues, 'bigWinTick')
+    // the big win's ticks over its count, then TOTAL WIN's over 3882–5682 after it
+    expect(ticks.filter((ms: number) => ms < plan.count).length).toBeGreaterThan(10)
+    const countTicks = ticks.filter((ms: number) => ms >= base)
+    expect(countTicks[0]).toBe(base + 3882)
+    expect(countTicks.every((ms: number) => ms < base + 5682)).toBe(true)
+    expect(Math.abs(countTicks.length - 1800 / 90)).toBeLessThanOrEqual(1)
+    expect(beatAt(cues, 'bigWinTier').length).toBe(4)
+    expect(beatAt(cues, 'resultRow')).toEqual([500, 850, 1200, 3532, 3882].map((ms) => base + ms))
+    expect(beatAt(cues, 'treasureFlip')).toEqual(treasureSteps().map((ms: number) => base + ms))
+    expect(beatAt(cues, 'treasureSettle')).toEqual([base + 3132])
+    expect(beatAt(cues, 'collect')).toEqual([base + RESULT.cleared.collect])
+    // 4×: the big win is its 3600, the result plays four times as fast
+    const four = beatCues(ex, st, { i: 40, speed: 4 })
+    expect(at(four, 'collect')).toBeCloseTo(realMs(3600 + 5882, 4) / 1000, 9)
+  })
+  it('failed, under 10×: no big win; rows at 500 and 850, TOTAL WIN from 1200, COLLECT at 3200', () => {
+    const ex = feature(false, 4.5)
+    expect(ex.result.big).toBeNull()
+    const cues = beatCues(ex, st, { i: 40, speed: 1 })
+    expect(beatAt(cues, 'resultRow')).toEqual([500, 850, 1200])
+    expect(beatAt(cues, 'treasureFlip')).toEqual([])
+    expect(beatAt(cues, 'treasureSettle')).toEqual([])
+    expect(beatAt(cues, 'bigWinTier')).toEqual([])
+    expect(beatAt(cues, 'bigWinTick')[0]).toBe(1200)
+    expect(beatAt(cues, 'bigWinTick').every((ms: number) => ms < 3000)).toBe(true)
+    expect(beatAt(cues, 'collect')).toEqual([3200])
+    // a late start drops what it missed (an overlay beat), and a V6.1 exitFeature has no sound
+    expect(lateCues(ex, cues, realMs(2000), 1)).toEqual(cuesFrom(cues, realMs(2000)))
+    expect(beatCues({ e: 'exitFeature' }, st, { i: 4, speed: 1 })).toEqual([])
   })
 })

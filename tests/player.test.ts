@@ -270,12 +270,12 @@ describe('createPlayer', () => {
     at4.player.setSpeed(4)
     const rest2 = at2.runOut(1)
     const rest4 = at4.runOut(1)
-    // The beat already running keeps its 2× length; every later beat is half as long, but the big win at its end,
-    // which at 4× shows only its final number (beatMs(ev, 4)).
+    // The beat already running keeps its 2× length; every later beat is half as long, but a big win (here the Feature
+    // result's, on its exitFeature), which at 4× shows only its final number (beatMs(ev, 4)).
     const a = playbackBeats(ev)
     const current = real(a[0], 2) + real(a[1], 2) - into
     const later = (s: number) => a.slice(2).reduce((n: number, x: any) => n + realMs(beatMs(x, s), s), 0)
-    expect(a.at(-1).big).toBeDefined()
+    expect(a.some((x: any) => x.big || x.result?.big)).toBe(true)
     expect(rest2 - current).toBeCloseTo(later(2), -1)
     expect(rest4 - current).toBeCloseTo(later(4), -1)
     expect(at4.done[0]).toEqual(at2.done[0])
