@@ -4,6 +4,8 @@ import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { createPlayer } from '../src/player.js'
 // @ts-expect-error plain JS module without types
+import { overlayAt } from '../src/overlay.js'
+// @ts-expect-error plain JS module without types
 import { annotate, playbackBeats, apply, BEAT_MS, beatMs, initialState, realMs, stateAt, tapMarks } from '../src/playback.js'
 import { forced, openingDraw } from './draws.ts'
 
@@ -543,4 +545,51 @@ describe('jump: a tap on an overlay moves the beat to its next tap mark', () => 
     // and playbackBeats hands them to annotate (its look-ahead is one-to-one with the events)
     expect(playbackBeats(list, rules)).toEqual(annotate(list, rules))
   })
+})
+
+describe('Skip or STOP in the middle of an overlay (Review Focus 3)', () => {
+  const summon = { e: 'summon', world: 'normal', soldier: { id: 1, type: 0, level: 1, hp: 100, atk: 10, hpMult: 100, atkMult: 100 }, queued: false }
+  const bigEnd = { e: 'end', total: 381.62 * PAY_UNIT, normal: 381.62 * PAY_UNIT, feature: 0, capped: false, spent: PAY_UNIT }
+  const capEnd = { e: 'end', total: 5000 * PAY_UNIT, normal: 5000 * PAY_UNIT, feature: 0, capped: true, spent: PAY_UNIT }
+  for (const [name, end] of [['the big win', bigEnd], ['MAX WIN', capEnd]] as const) {
+    it(`${name} mid-count at 2×: skip lands on the end state with the final number, onDone once, the overlay gone; the next round starts with none`, () => {
+      const renders: any[] = []
+      const r = rig({ scene: { render: (...a: any[]) => { renders.push(a) } } })
+      r.player.play([summon, end], 2)
+      const ev = playbackBeats([summon, end])[1]
+      const [count] = tapMarks(ev, 2)
+      expect(count).toBeGreaterThan(0)
+      // half-way through the count, at 2×
+      r.frame(realMs(BEAT_MS.summon, 2) + realMs(count / 2, 2))
+      expect(r.player.beat).toBe(1)
+      const [state, beat, t, speed] = renders.at(-1)
+      expect(beat.e).toBe('end')
+      expect(speed).toBe(2)
+      const shown = overlayAt(state, beat, t, speed)
+      expect(shown?.screen).toBe(end.capped ? 'maxWin' : 'bigWin')
+      expect(shown.value).toBeGreaterThan(0)
+      expect(shown.value).toBeLessThan(end.total / PAY_UNIT)
+      r.player.skip()
+      expect(r.done).toHaveLength(1)
+      expect(r.done[0].total).toBe(end.total)
+      expect(r.player.playing).toBe(false)
+      // the round's end is drawn at t = 1: no overlay
+      const last = renders.at(-1)
+      expect(last[1].e).toBe('end')
+      expect(last[2]).toBe(1)
+      expect(overlayAt(last[0], last[1], last[2], last[3])).toBeNull()
+      // nothing more fires: no second onDone, no frames
+      r.player.skip()
+      r.frame(20_000)
+      expect(r.done).toHaveLength(1)
+      // the next round (Auto, say) starts on its first beat: no overlay
+      r.player.play([summon, bigEnd], 2)
+      const next = renders.at(-1)
+      expect(next[1].e).toBe('summon')
+      expect(overlayAt(next[0], next[1], next[2], next[3])).toBeNull()
+      for (let n = 0; n < 5000 && r.done.length < 2; n++) r.frame(16)
+      expect(r.done).toHaveLength(2)
+      expect(overlayAt(...(renders.at(-1) as [any, any, number, number]))).toBeNull()
+    })
+  }
 })

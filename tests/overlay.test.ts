@@ -2,7 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { PAY_UNIT } from '../server/legion-rules.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, beatMs, BIG_TIERS, bigWinPlan, bigWinUps, initialState } from '../src/playback.js'
+import { annotate, beatMs, BIG_TIERS, bigWinPlan, bigWinUps, initialState, maxWinBolts } from '../src/playback.js'
+// @ts-expect-error plain JS module without types
+import { S } from '../src/strings.js'
 // @ts-expect-error plain JS module without types
 import { createOverlay, overlayAt } from '../src/overlay.js'
 
@@ -234,5 +236,125 @@ describe('createOverlay: the big win', () => {
     const r = callsAt(b, epic.ms + 120, { w: 390, h: 844, reducedMotion: true }).calls
     expect(texts(r)).toContain(title)
     expect(r.filter(([k]) => k === 'fillRect').length).toBeGreaterThan(50)
+  })
+})
+
+describe('MAX WIN (a capped round)', () => {
+  const CAP = { e: 'end', total: 5000 * PAY_UNIT, normal: 0, feature: 5000 * PAY_UNIT, capped: true, spent: PAY_UNIT }
+  const max = annotate([CAP])[0]
+  const max2300 = annotate([{ ...CAP, total: 2300 * PAY_UNIT }])[0]
+  const TITLES = [S.maxWinTitle, S.maxWinRibbon, S.maxWinReached]
+  /** Full-canvas fills in a flash colour (white or gold). */
+  const flashes = (calls: Call[], w: number, h: number) => {
+    let fill: unknown = null
+    const out: unknown[] = []
+    for (const [k, a] of calls) {
+      if (k === '=fillStyle') fill = a[0]
+      if (k === 'fillRect' && Number(a[0]) <= 0 && Number(a[1]) <= 0 && Number(a[2]) >= w && Number(a[3]) >= h && /^#f/i.test(String(fill))) out.push(fill)
+    }
+    return out
+  }
+  /** The rects filled in `color`. */
+  const rectsOf = (calls: Call[], color: string) => {
+    let fill: unknown = null
+    const out: number[][] = []
+    for (const [k, a] of calls) {
+      if (k === '=fillStyle') fill = a[0]
+      if (k === 'fillRect' && fill === color) out.push(a.map(Number))
+    }
+    return out
+  }
+
+  it('overlayAt: a capped end beat is { screen: "maxWin", ms, value, to }, its count racing to the cap', () => {
+    const len = beatMs(max, 1)
+    expect(len).toBe(10000)
+    expect(overlayAt(st, max, 0, 1)).toMatchObject({ screen: 'maxWin', ms: 0, value: 0, to: 5000 })
+    expect(overlayAt(st, max, 2180 / len, 1)).toMatchObject({ screen: 'maxWin', value: 4375 })
+    expect(overlayAt(st, max, 2980 / len, 1)).toMatchObject({ screen: 'maxWin', value: 5000 })
+    expect(overlayAt(st, max, 0.5, 4).ms).toBeCloseTo(5000, 6) // 4× plays the same 10 s, four times as fast
+    expect(overlayAt(st, max, 1, 1)).toBeNull()
+    expect(overlayAt(st, CAP, 0.5, 1)).toBeNull() // not annotated
+    expect(overlayAt(st, max, 0.5, 1).screen).not.toBe('bigWin')
+  })
+  it('the count reads round(to · (1 − (1 − k)³)) with en-US grouping and "×", and "5,000×" from 2980 ms', () => {
+    expect(texts(callsAt(max, 1380).calls)).toContain('0×')
+    expect(texts(callsAt(max, 2180).calls)).toContain('4,375×')
+    for (const ms of [2980, 3000, 6000, 9999]) expect(texts(callsAt(max, ms).calls), `${ms}`).toContain('5,000×')
+    expect(texts(callsAt(max, 2800).calls)).toContain('4,993×') // still counting
+    expect(texts(callsAt(max, 2800).calls)).not.toContain('5,000×')
+    expect(texts(callsAt(max2300, 2980).calls)).toContain('2,300×')
+    expect(texts(callsAt(max, 1000).calls).some((s) => s.endsWith('×'))).toBe(false) // no plaque before 1380
+  })
+  it('"MAX WIN" is drawn from 500 ms, "THE LEGION CONQUERS" from 1080 and "MAXIMUM WIN REACHED" from 1380', () => {
+    const shown = (ms: number) => TITLES.filter((s: string) => texts(callsAt(max, ms).calls).includes(s))
+    expect(shown(0)).toEqual([])
+    expect(shown(490)).toEqual([])
+    expect(shown(500)).toEqual([S.maxWinTitle])
+    expect(shown(1070)).toEqual([S.maxWinTitle])
+    expect(shown(1080)).toEqual([S.maxWinTitle, S.maxWinRibbon])
+    expect(shown(1370)).toEqual([S.maxWinTitle, S.maxWinRibbon])
+    expect(shown(1380)).toEqual(TITLES)
+    expect(shown(9999)).toEqual(TITLES)
+    expect(TITLES).toEqual(['MAX WIN', 'THE LEGION CONQUERS', 'MAXIMUM WIN REACHED'])
+  })
+  it('flashes white at 500, gold at 830 and white at 2980, and shakes; under reduced motion no flash fill and no shake offset', () => {
+    const W = 390, H = 844
+    expect(flashes(callsAt(max, 520, { w: W, h: H }).calls, W, H)).toContain('#ffffff')
+    expect(flashes(callsAt(max, 850, { w: W, h: H }).calls, W, H)).toContain('#ffd04a')
+    expect(flashes(callsAt(max, 3000, { w: W, h: H }).calls, W, H)).toContain('#ffffff')
+    const centre = (calls: Call[], s: string) => lastAt(calls, s)!.x
+    const moving = [1100, 1150, 3050, 3100, 3200].map((ms) => callsAt(max, ms, { w: W, h: H }).calls)
+    expect(moving.some((c) => centre(c, S.maxWinTitle) !== W / 2)).toBe(true)
+    for (const ms of [520, 600, 700, 850, 900, 1000, 1100, 1150, 3000, 3050, 3100, 3200, 3300]) {
+      const c = callsAt(max, ms, { w: W, h: H, reducedMotion: true }).calls
+      expect(flashes(c, W, H), `${ms}`).toEqual([])
+      expect(centre(c, S.maxWinTitle), `${ms}`).toBe(W / 2)
+    }
+    // the rest plays: the slam, the count, the rays and the rain
+    const r = callsAt(max, 3300, { w: W, h: H, reducedMotion: true }).calls
+    expect(texts(r)).toEqual(expect.arrayContaining([...TITLES, '5,000×']))
+    expect(texts(callsAt(max, 600, { reducedMotion: true }).calls)).toContain(S.maxWinTitle)
+    expect(r.filter(([k]) => k === 'fillRect').length).toBeGreaterThan(300)
+  })
+  it('lightning: a 60 ms step with bolts draws them (under reduced motion too: a bolt is not a full-screen flash)', () => {
+    const on = Array.from({ length: 40 }, (_, k) => k).filter((k) => k * 60 >= 200 && k * 60 < 480 && maxWinBolts(max, k))
+    const off = Array.from({ length: 40 }, (_, k) => k).filter((k) => k * 60 >= 200 && k * 60 < 480 && !maxWinBolts(max, k))
+    expect(on.length).toBeGreaterThan(0)
+    expect(off.length).toBeGreaterThan(0)
+    const pale = (k: number, reducedMotion: boolean) => rectsOf(callsAt(max, k * 60 + 10, { reducedMotion }).calls, '#fff6c8').length
+    for (const rm of [false, true]) expect(pale(on[0], rm) - pale(off[0], rm)).toBeGreaterThan(40)
+  })
+  it('draws the same frame for the same arguments (seeded, no clock)', () => {
+    for (const ms of [300, 900, 2500, 4000]) expect(JSON.stringify(callsAt(max, ms).calls)).toBe(JSON.stringify(callsAt(max, ms).calls))
+  })
+  it('once the slam has landed, nothing drawn leaves the canvas at 390×844, 844×390 and 320×568; the count stays in its plaque, the ribbon\'s words in the ribbon', () => {
+    for (const [w, h] of [[390, 844], [844, 390], [320, 568]]) {
+      for (const b of [max, max2300]) {
+        for (const ms of [1050, 1100, 1200, 1300, 1400, 1500, 1620, 2180, 2980, 3000, 3050, 3100, 3120, 3300, 6000, 9999]) {
+          const { calls } = callsAt(b, ms, { w, h })
+          const all = boxes(calls)
+          const out = all.filter(({ box: [x0, y0, x1, y1] }) => x0 < -0.5 || y0 < -0.5 || x1 > w + 0.5 || y1 > h + 0.5)
+          expect(out, `${w}x${h} ${b.max.to}× at ${ms} ms`).toEqual([])
+          if (ms < 1500) continue // the pops have settled
+          const inside = ([x0, y0, x1, y1]: number[], [a0, b0, a1, b1]: number[]) => x0 >= a0 - 0.5 && y0 >= b0 - 0.5 && x1 <= a1 + 0.5 && y1 <= b1 + 0.5
+          const [top] = rectsOf(calls, '#3a0606'), [bottom] = rectsOf(calls, '#1a0202')
+          const panel = [top[0], top[1], top[0] + top[2], bottom[1] + bottom[3]]
+          const count = all.filter((x) => x.what.startsWith('text ') && x.what.endsWith('×'))
+          expect(count.length).toBeGreaterThan(0)
+          for (const c of count) expect(inside(c.box, panel), `${w}x${h} ${c.what} in ${panel} at ${ms}`).toBe(true)
+          const ribs = rectsOf(calls, '#a00a0a').map((r) => [r[0], r[1], r[0] + r[2], r[1] + r[3]])
+          const words = all.filter((x) => x.what === `text ${S.maxWinRibbon}`)
+          expect(words.length).toBeGreaterThan(0)
+          for (const c of words) expect(ribs.some((r) => inside(c.box, r)), `${w}x${h} ribbon at ${ms}`).toBe(true)
+        }
+      }
+    }
+  })
+  it('active while it shows; gone when the beat ends', () => {
+    const o = createOverlay(fakeCanvas(390, 844, []), { reducedMotion: false })
+    o.render(st, max, 0.5, 2)
+    expect(o.active).toBe(true)
+    o.render(st, max, 1, 2)
+    expect(o.active).toBe(false)
   })
 })

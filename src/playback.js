@@ -1,7 +1,7 @@
 // The playback model: pure, no DOM. An event script is folded into a SceneState (the shape src/scene.js reads), each
 // event gets a duration, and the balance stays held back until the round has played.
 import { coins, mult } from './format.js';
-import { trailValue, warp } from './fx.js';
+import { hash, rand, trailValue, warp } from './fx.js';
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts';
 import { LINES, linesOf, layoutReels } from '../server/reels.ts';
 import { S } from './strings.js';
@@ -156,6 +156,7 @@ export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or
 export function beatMs(ev, speed = 1) {
   const e = ev?.e;
   if (e === 'end' && isBig(ev.big)) return bigWinPlan(ev.big.from, ev.big.to, speed).len;
+  if (e === 'end' && isMax(ev.max)) return MAXWIN.len;
   if (e === 'end' && noWinEnd(ev)) return 0;
   if (e === 'exitFeature' && ev.cleared === false) return FAILED_EXIT_MS;
   if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
@@ -260,11 +261,48 @@ function endBig(ev, from) {
   const to = Math.round(ev.total) / PAY_UNIT;
   return bigWinTier(to) > bigWinTier(from) ? { from, to } : null;
 }
+// ---------- MAX WIN (a capped round) ----------
+
+/**
+ * MAX WIN's timeline in beat ms (the owner's demo, maxWin), the same at every speed (2× and 4× play it faster): the
+ * red veil fades in over `veil`; "MAX WIN" slams at `slam` (for `slamLen`) with a white flash and a shake; at `hit` a
+ * shake, a gold flash and a burst; at `ribbon` the ribbon and the crown; the plaque and its count over `count`, which
+ * ends with a bump, a shake, a white flash, a burst, the rain and the coin piles; it ends at `len`. The lightning is
+ * drawn per `step` from the veil's start: a step has bolts with chance `bolts` (maxWinBolts).
+ */
+export const MAXWIN = {
+  len: 10_000, veil: [150, 550], slam: 500, slamLen: 550, hit: 830, ribbon: 1080, count: [1380, 2980],
+  step: 60, bolts: 0.18, flash: { slam: 500, hit: 300, done: 400 }, burst: { hit: 160, done: 220 }, rain: 120,
+  pile: { every: 60, by: 2, max: 90 }, rays: 32, rayTurn: 18_000, rayAlpha: 0.28,
+};
+const isMax = (max) => max != null && typeof max === 'object' && Number.isFinite(max.to);
+/** The count's multiplier `ms` beat ms into MAX WIN: round(to · (1 − (1 − k)³)) over MAXWIN.count, then `to` itself. */
+export function maxWinValue(to, ms) {
+  const [a, b] = MAXWIN.count;
+  const k = Math.min(1, Math.max(0, (ms - a) / (b - a)));
+  return k >= 1 ? to : Math.round(to * (1 - (1 - k) ** 3));
+}
+/** MAX WIN's seed: from its beat (the cap and the round's split of it), so a replay draws and sounds the same. */
+export const maxWinSeed = (ev) => Math.floor(hash(Math.round(ev.max.to * 100) ^ Math.imul(Math.round(Number(ev.normal) || 0), 31)) * 1e6);
+/**
+ * Whether MAX WIN's lightning step `step` (MAXWIN.step ms each, from 0) has bolts: none before the veil, then each
+ * with chance MAXWIN.bolts, seeded by the beat (maxWinSeed) and the step. The overlay draws them; each has its thunder.
+ */
+export function maxWinBolts(ev, step) {
+  if (ev?.e !== 'end' || !isMax(ev.max) || step * MAXWIN.step < MAXWIN.veil[0]) return false;
+  return rand(maxWinSeed(ev), step) < MAXWIN.bolts;
+}
+/** The end beat's MAX WIN: { to } (the cap's multiplier) for a capped round that won something, else null. */
+function endMax(ev) {
+  return ev.capped === true && Number.isFinite(ev.total) && ev.total > 0 ? { to: ev.total / PAY_UNIT } : null;
+}
+
 /**
  * The beat ms a tap on its overlay jumps to, ascending (none for a beat with no overlay): the big win's count end,
- * then its end. A mark at 0 (4×, no count) is dropped.
+ * then its end (a mark at 0, 4× with no count, is dropped); MAX WIN's count end, then its end, at every speed.
  */
 export function tapMarks(ev, speed = 1) {
+  if (ev?.e === 'end' && isMax(ev.max)) return [MAXWIN.count[1], MAXWIN.len];
   if (ev?.e !== 'end' || !isBig(ev.big)) return [];
   const p = bigWinPlan(ev.big.from, ev.big.to, speed);
   return [p.count, p.len].filter((m, k, a) => m > 0 && a.indexOf(m) === k);
@@ -405,7 +443,8 @@ function fold(state, ev) {
  * Lord also gets `boss: true`. Each chest gets `dropped`: true for the first chest after a kill (the kill beat already
  * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
  * of a round that won 10× or more (and was not capped) gets `big` { from, to }: the big win's multipliers, counted from
- * `from` (what an earlier big win of the round showed; 0 for now) to the round's total. Every other event is the same
+ * `from` (what an earlier big win of the round showed; 0 for now) to the round's total; the `end` of a capped round
+ * gets `max` { to }: MAX WIN, counting to the cap's multiplier (total / PAY_UNIT). Every other event is the same
  * object. `rules`: the round's rules (null for the defaults), for the banners that quote them.
  */
 export function annotate(events, rules = RULES) {
@@ -428,11 +467,13 @@ export function annotate(events, rules = RULES) {
       stageUp = ahead.stage;
       out.push({ ...ev, ahead: boss ? { ...ahead, boss } : ahead });
     } else if (ev?.e === 'end') {
-      // The big win, unless MAX WIN plays (capped). `from`: what a Feature result's big win already showed (0 for now).
+      // The big win, unless MAX WIN plays (capped: `max`). `from`: what a Feature result's big win already showed (0
+      // for now).
       stageUp = null;
-      const { big: _, ...rest } = ev;
+      const { big: _, max: __, ...rest } = ev;
       const big = endBig(ev, 0);
-      out.push(big ? { ...rest, big } : 'big' in ev ? rest : ev);
+      const max = endMax(ev);
+      out.push(big ? { ...rest, big } : max ? { ...rest, max } : 'big' in ev || 'max' in ev ? rest : ev);
     } else if (Object.hasOwn(CHESTS, ev?.e)) {
       const { stageAhead: _, ...chest } = ev;
       out.push(stageUp != null ? { ...chest, dropped: events[i - 1]?.e === 'kill', stageAhead: stageUp } : { ...chest, dropped: events[i - 1]?.e === 'kill' });

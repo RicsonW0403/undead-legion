@@ -729,7 +729,21 @@ describe('V7.2 beats', () => {
     expect(end.boss).not.toBe(null)
     const beat = { e: 'end', total: 2_300 * PAY_UNIT, normal: 0, feature: 2_300 * PAY_UNIT, capped: true, spent: PAY_UNIT }
     expect(nowhere(end, beat, 1, 'Armored Giant')).toBe(true)
-    expect(everywhere(end, beat, 1, 'MAX WIN 2,300.00×')).toBe(true)
+  })
+
+  it('a capped round draws no "MAX WIN" (nor "Total") banner in the window: MAX WIN is the overlay\'s (src/overlay.js)', () => {
+    const end = apply(cases[14][1], cases[14][2])
+    const beat = { e: 'end', total: 2_300 * PAY_UNIT, normal: 0, feature: 2_300 * PAY_UNIT, capped: true, spent: PAY_UNIT }
+    /** No text drawn at any layout contains `str`. */
+    const none = (b: object, t: number, str: string) => drawn(end, b, t).every((x) => x.every((s) => !s.includes(str)))
+    for (const b of [beat, annotate([beat])[0]]) {
+      for (const t of [0, 0.1, 0.5, 1]) {
+        expect(none(b, t, 'MAX WIN'), `t ${t}`).toBe(true)
+        expect(none(b, t, 'Total'), `t ${t}`).toBe(true)
+      }
+    }
+    // an uncapped win keeps its Total banner
+    expect(everywhere(end, { ...beat, capped: false, total: 3 * PAY_UNIT }, 0.5, 'Total 3.00×')).toBe(true)
   })
 
   it('beatFx: hits on the Lord flash it, its counter flashes the soldier, a crit shakes; reduced motion none', () => {

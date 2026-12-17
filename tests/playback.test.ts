@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, PACE, readBoard, realMs, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TRAIL } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TRAIL } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 // @ts-expect-error plain JS module without types
@@ -714,4 +714,52 @@ it('plays one matching spin per legion soldier, then a blank, with no spins for 
   })
   expect(readBoard(beats[8].cells).win).toBeNull()
   expect(stateAt(beats, 8).queue).toHaveLength(2)
+})
+
+describe('MAX WIN (a capped round)', () => {
+  const capped = { e: 'end', total: 5000 * PAY_UNIT, normal: 0, feature: 0, capped: true, spent: PAY_UNIT }
+  it('a capped end beat is MAX WIN: 10 s, its count racing to the cap in 1.6 s', () => {
+    const [a] = annotate([{ e: 'end', total: 5000 * PAY_UNIT, normal: 0, feature: 0, capped: true, spent: PAY_UNIT }])
+    expect(a.max).toEqual({ to: 5000 })
+    expect(beatMs(a, 1)).toBe(10000)
+    expect(MAXWIN.count).toEqual([1380, 2980])
+    expect(tapMarks(a, 1)).toEqual([2980, 10000])
+  })
+  it('the same 10 s and marks at every speed (no 4× short cut), and never a big win', () => {
+    const [a] = annotate([capped])
+    expect(a.big).toBeUndefined()
+    for (const speed of [2, 4]) {
+      expect(beatMs(a, speed)).toBe(10000)
+      expect(tapMarks(a, speed)).toEqual([2980, 10000])
+    }
+    expect(timeline([a], 2)[0].ms).toBe(realMs(10000, 2)) // 7500 real ms
+    expect(beatClock(a, 0.5, false, 4).ms).toBe(5000)
+    // the cap's multiplier, whatever it is (a round capped under other rules)
+    expect(annotate([{ ...capped, total: 2300 * PAY_UNIT }])[0].max).toEqual({ to: 2300 })
+  })
+  it('only a capped end gets it; un-annotated it is the old end; annotating twice changes nothing', () => {
+    expect(beatMs(capped, 1)).toBe(BEAT_MS.end)
+    expect(tapMarks(capped, 1)).toEqual([])
+    expect(annotate([{ ...capped, capped: false }])[0].max).toBeUndefined()
+    expect(annotate([{ ...capped, capped: false, max: { to: 5000 } }])[0].max).toBeUndefined() // a stale one goes
+    expect(annotate(annotate([capped]))).toEqual(annotate([capped]))
+    expect(annotate([{ ...capped, total: 0 }])[0].max).toBeUndefined()
+  })
+  it('the count: round(to · (1 − (1 − k)³)) over 1380–2980 beat ms, then the cap', () => {
+    expect(maxWinValue(5000, 0)).toBe(0)
+    expect(maxWinValue(5000, 1380)).toBe(0)
+    expect(maxWinValue(5000, 2180)).toBe(Math.round(5000 * (1 - 0.5 ** 3))) // 4375
+    expect(maxWinValue(5000, 2980)).toBe(5000)
+    expect(maxWinValue(5000, 9999)).toBe(5000)
+    expect(maxWinValue(2500.5, 2980)).toBe(2500.5) // the cap itself at the end, never rounded off
+  })
+  it('the lightning: a 60 ms step has bolts about 18 % of the time, seeded by the beat (the same every call)', () => {
+    const [a] = annotate([capped])
+    const steps = Array.from({ length: 2000 }, (_, k) => maxWinBolts(a, k))
+    const on = steps.filter(Boolean).length / steps.length
+    expect(on).toBeGreaterThan(0.14)
+    expect(on).toBeLessThan(0.22)
+    expect(Array.from({ length: 2000 }, (_, k) => maxWinBolts(a, k))).toEqual(steps)
+    expect(maxWinBolts({ e: 'hit' }, 5)).toBe(false)
+  })
 })

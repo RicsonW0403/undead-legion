@@ -61,6 +61,11 @@
 //   the count to its end and the next ends the round, never reaching SPIN (one spin saved); S skips; ?beat=<end> and
 //   __legion.show(<end>) (the player's beats) draw it at three sizes (shots/bigwin-<size>.png); Auto goes on after it
 //   with the overlay hidden.
+// - Part 3's MAX WIN and Review Focus 3: STOP in the middle of the big win's count, and the S key in the middle of MAX
+//   WIN's (a synthetic capped round: the forced big-win round with its end capped at 5,000×, as backend.spin answers
+//   it), both at 2× with Auto on: the round lands on its end (the final total), WIN and the balance are right, seen()
+//   is asked once and the overlay hides; Auto goes on after the big win, stops after MAX WIN (≥ 100×), and the next
+//   round starts with no overlay. ?beat=<end> draws MAX WIN at three sizes (shots/maxwin-<size>.png).
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -70,7 +75,7 @@ import { beatMs, featureBannerMs, PACE, playbackBeats, readBoard, stateAt, summo
 import { S } from '../src/strings.js';
 import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
-import { PPM, RULES } from '../server/legion-rules.ts';
+import { PAY_UNIT, PPM, RULES } from '../server/legion-rules.ts';
 import { ASSETS } from '../src/assets.js';
 
 const base = process.argv[2] ?? 'http://localhost:5178';
@@ -1959,6 +1964,116 @@ await group('big win: Auto goes on after it, the overlay hidden', `force=${BIG_R
   await pressStop(page);
   await settled(page, 2);
 });
+
+// ---------- Part 3: MAX WIN, and Skip or STOP in the middle of an overlay (Review Focus 3) ----------
+const CAP = 5000 * PAY_UNIT;
+const CAP_PAYOUT = Number(BigInt(BET) * BigInt(CAP) / BigInt(PAY_UNIT));
+/** backend.spin answers its next spin as a capped round: the forced round's events with the end capped at 5,000×. */
+const capNextSpin = (page) => page.evaluate(([cap, unit]) => {
+  const b = window.__legion.backend;
+  const real = b.spin.bind(b);
+  let first = true;
+  b.spin = async (input) => {
+    const r = await real(input);
+    if (!first || r.spin.refunded) return r;
+    first = false;
+    const payout = Number(BigInt(input.bet) * BigInt(cap) / BigInt(unit));
+    const end = { ...r.spin.events.at(-1), total: cap, normal: cap, feature: 0, capped: true };
+    return { spin: { ...r.spin, total: cap, normal: cap, feature: 0, capped: true, payout, events: [...r.spin.events.slice(0, -1), end] },
+      balance: r.balance - r.spin.payout + payout };
+  };
+}, [CAP, PAY_UNIT]);
+/** backend.seen is held (and counted) until window.__releaseSeen(), which lets it through and restores it. */
+const holdSeen = (page) => page.evaluate(() => {
+  const b = window.__legion.backend;
+  const seen = b.seen.bind(b);
+  window.__seenCalls = 0;
+  b.seen = (id) => {
+    window.__seenCalls++;
+    return new Promise((res, rej) => { window.__releaseSeen = () => { b.seen = seen; seen(id).then(res, rej); }; });
+  };
+});
+/**
+ * On the first frame of the round's last beat with the overlay up and the beat's progress in [lo, hi): STOP pressed
+ * (the Spin button's click, as a press on it) or the S key. Resolves { t (the progress it skipped at), playing (after) },
+ * or null if the round ended first.
+ */
+const skipMidCount = (page, lo, hi, how) => page.evaluate(([lo, hi, how]) => new Promise((resolve) => {
+  const step = () => {
+    const L = window.__legion;
+    const [, beat, t] = L.frame;
+    if (L.playing && L.index === L.events.length - 1 && L.overlay && beat?.e === 'end' && t >= lo && t < hi) {
+      if (how === 'stop') document.getElementById('spin-btn').click();
+      else dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+      return resolve({ t, playing: L.playing });
+    }
+    if (!L.playing && L.done) return resolve(null);
+    requestAnimationFrame(step);
+  };
+  step();
+}), [lo, hi, how]);
+const MAX_BEATS = playbackBeats([...BIG_ROUND.events.slice(0, -1), { ...BIG_ROUND.events.at(-1), total: CAP, normal: CAP, feature: 0, capped: true }]);
+for (const [what, how] of [['big win', 'stop'], ['MAX WIN', 's']]) {
+  const capped = what === 'MAX WIN';
+  const end = capped ? MAX_BEATS.at(-1) : BIG_BEATS[BIG_END];
+  const [count, len] = tapMarks(end, 2);
+  const from = capped ? 1380 : 0; // the count's start (beat ms)
+  const total = capped ? CAP : BIG_ROUND.events.at(-1).total;
+  await group(`${what}: ${how === 'stop' ? 'STOP' : 'the S key'} mid-count at 2× with Auto on (Review Focus 3)`, `force=${BIG_ROUND.force}&speed=2`, async ({ page }) => {
+    if (capped) await capNextSpin(page);
+    await holdSeen(page);
+    await page.click('#auto-btn');
+    await page.click('#auto-menu button[data-n="10"]');
+    const at = await skipMidCount(page, (from + (count - from) * 0.3) / len, (from + (count - from) * 0.7) / len, how);
+    check(`${what}: skipped in the middle of its count (t ${at?.t?.toFixed(3)} of ${(count / len).toFixed(3)}) and the round stopped at once`,
+      at != null && at.t * len > from && at.t * len < count && !at.playing, JSON.stringify(at));
+    await page.waitForFunction(() => window.__legion.done && !window.__legion.playing);
+    const endTotal = await page.evaluate(() => window.__legion.endState.total);
+    const spin = (await hook(page)).spin;
+    const payout = capped ? CAP_PAYOUT : spin.payout;
+    check(`${what}: the round lands on its end state with the final number (${mult(total)})`, endTotal === total && spin.total === total && spin.capped === capped,
+      JSON.stringify({ endTotal, total: spin.total }));
+    check(`${what}: the overlay hides at once`, !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)));
+    check(`${what}: WIN is the payout (${coins(payout)}) and the balance start − bet + payout`,
+      await winText(page) === coins(payout) && await balanceText(page) === coins(START - BET + payout), `${await winText(page)} ${await balanceText(page)}`);
+    check(`${what}: onDone once: seen() asked once`, await page.evaluate(() => window.__seenCalls) === 1, String(await page.evaluate(() => window.__seenCalls)));
+    await page.evaluate(() => window.__releaseSeen());
+    await page.waitForFunction(() => window.__legion.seenCount >= 1);
+    if (capped) {
+      // ≥ 100×: Auto stops (design decision 13); the next round is started by hand.
+      const h = await hook(page);
+      check('MAX WIN: Auto stops after it (big win), the overlay hidden', h.auto === null && h.line.includes(S.stopped.bigWin) && !h.playing && !(await overlayShown(page)), h.line);
+      await pressSpin(page);
+    }
+    await page.waitForFunction(() => window.__legion.playing && window.__legion.seenCount >= 1, null, { timeout: 60_000 });
+    const h = await hook(page);
+    check(`${what}: the next round starts with the overlay hidden; seen once for the first`,
+      h.playing && h.seenCount === 1 && (await save(page)).spins.length === 2 && !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay))
+        && (capped || await text(page, '#auto-btn') === S.autoStop(9)), JSON.stringify({ n: (await save(page)).spins.length, seen: h.seenCount, auto: await text(page, '#auto-btn') }));
+    if (!capped) await page.click('#auto-btn'); // stop Auto
+    await pressStop(page);
+    await settled(page, 2);
+  });
+}
+for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
+  const sz = `${size.width}x${size.height}`;
+  const END = MAX_BEATS.length - 1;
+  await group(`MAX WIN: ?beat=${END} draws it ${sz}`, `force=${BIG_ROUND.force}&speed=1&beat=${END}`, async ({ page }) => {
+    await capNextSpin(page);
+    await pressSpin(page);
+    await page.waitForFunction((n) => window.__legion.paused === n, END);
+    const [, ev, t] = await page.evaluate(() => window.__legion.frame);
+    const texts = await drawnTexts(page);
+    check(`MAX WIN ${sz}: held on the end beat at t = 0.5 (5 s in), the overlay shows MAX WIN at the cap`,
+      ev.e === 'end' && ev.max?.to === 5000 && !ev.big && t === 0.5 && await overlayShown(page)
+        && [S.maxWinTitle, S.maxWinRibbon, S.maxWinReached, '5,000×'].every((x) => texts.includes(x)), JSON.stringify({ e: ev.e, max: ev.max, t, texts: texts.filter((x) => /×|MAX|LEGION/.test(x)) }));
+    await page.screenshot({ path: `shots/maxwin-${sz}.png` });
+    await page.evaluate(([n, t]) => { window.__texts.clear(); window.__legion.show(n, t); }, [END, 0.2]);
+    const mid = await drawnTexts(page);
+    check(`MAX WIN ${sz}: at 2 s it is still counting`, mid.some((x) => /^\d[\d,]*×$/.test(x) && x !== '5,000×'), mid.join(' | '));
+    await page.screenshot({ path: `shots/maxwin-${sz}-count.png` });
+  }, size);
+}
 
 await browser.close();
 console.log(failed ? `${failed} check(s) FAILED` : 'all checks passed');

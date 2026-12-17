@@ -312,3 +312,30 @@ export function bigWinTier(o) {
   [523.25, 659.25, 783.99].forEach((f) => t(f * up, f * up, 0.7, { ...o, at: at + 0.32 }, { type: 'triangle', vol: 0.07 }));
   nz(0.4, 5000, 9000, { ...o, at: at + 0.32 }, { type: 'highpass', vol: 0.04 });
 }
+
+// MAX WIN (a capped round), same { at, pitch } options.
+/** "MAX WIN" slams down: a low boom falling to a sub, and a crash of noise. */
+export function maxWinSlam(o) {
+  t(90, 30, 0.9, o, { vol: 0.35 });
+  t(180, 45, 0.5, o, { type: 'sawtooth', vol: 0.08 });
+  nz(0.7, 5000, 600, o, { vol: 0.2 });
+  nz(0.5, 300, 120, o, { type: 'lowpass', vol: 0.22 });
+}
+/** MAX WIN's count tick: a short square blip that rises an octave over the count (`o.k` 0..1). */
+export function maxWinCount(o) {
+  const f = 1046.5 * 2 ** Math.min(1, Math.max(0, o?.k ?? 0));
+  t(f, f, 0.04, o, { type: 'square', vol: 0.04 });
+}
+/** MAX WIN reached: a fanfare (C major up to C6, then a held chord over a low C) and a bright shimmer. */
+export function maxWinDone(o) {
+  const at = o?.at ?? 0;
+  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, k) => t(f, f, 0.14, { ...o, at: at + k * 0.09 }, { type: 'square', vol: 0.07 }));
+  [523.25, 659.25, 783.99, 1046.5].forEach((f) => t(f, f, 1.4, { ...o, at: at + 0.45 }, { type: 'triangle', vol: 0.07 }));
+  t(65.41, 65.41, 1.4, { ...o, at: at + 0.45 }, { type: 'sawtooth', vol: 0.06 });
+  nz(0.9, 6000, 10000, { ...o, at: at + 0.45 }, { type: 'highpass', vol: 0.05 });
+}
+/** Thunder with a lightning step's bolts: a crack of noise and a low rumble rolling off. */
+export function thunder(o) {
+  nz(0.12, 3000, 1500, o, { vol: 0.12 });
+  nz(0.9, 400, 90, { ...o, at: (o?.at ?? 0) + 0.04 }, { type: 'lowpass', vol: 0.16 });
+}

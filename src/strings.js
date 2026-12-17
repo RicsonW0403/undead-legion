@@ -31,6 +31,11 @@ Object.assign(S, {
   // The big win's tiers (decision 18) and its result line, e.g. "MEGA WIN 63.20×!".
   bigWinTiers: ['BIG WIN', 'MEGA WIN', 'EPIC WIN', 'LEGENDARY'],
   bigWinLine: (title, multiplier) => `${title} ${multiplier}!`,
+  // MAX WIN (a capped round, src/overlay.js): its title, ribbon, plaque line and count, e.g. "5,000×".
+  maxWinTitle: 'MAX WIN',
+  maxWinRibbon: 'THE LEGION CONQUERS',
+  maxWinReached: 'MAXIMUM WIN REACHED',
+  maxWinCount: (x) => `${x.toLocaleString('en-US', { maximumFractionDigits: 2 })}×`,
 });
 Object.assign(S, {
   // Drawn on the canvas during playback.
@@ -48,7 +53,6 @@ Object.assign(S, {
   summoned: (type, level) => `${(S.soldiers[type] ?? '').toUpperCase()} LV${level} SUMMONED!`, // the winning cells framed
   levelThreeBanner: (type) => `LV3 ${(S.soldiers[type] ?? '').toUpperCase()} · ALL NINE!`, // a level 3 soldier lands
   totalBanner: (multiplier) => `Total ${multiplier}`,
-  maxWin: (multiplier) => `MAX WIN ${multiplier}`,
 });
 /** A whole number grouped by thousands: 26090 → "26,090". */
 const grouped = (n) => Math.trunc(n).toLocaleString('en');

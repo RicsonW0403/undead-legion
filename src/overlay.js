@@ -3,16 +3,18 @@
 // (src/fx.js) from the beat, never Math.random or a clock. `speed` is the speed the beat started at (src/player.js):
 // a screen's beat ms are t · beatMs(beat, speed).
 //
-// The screens: the big win on a round's end beat (annotate's `end.big`). Later parts add theirs to SCREENS.
+// The screens: the big win on a round's end beat (annotate's `end.big`), and MAX WIN on a capped round's (`end.max`).
+// Later parts add theirs to SCREENS.
 //
 // Layout: a design box, 1920×1080 in landscape and 1080×1920 in portrait, fitted (contain) to the canvas and centred;
 // the dark veil covers the whole canvas. Everything is clipped to the canvas and every rect is cut to it.
 // Reduced motion (prefers-reduced-motion, or `reducedMotion`) turns off the shake and the full-screen flashes; the
-// pops, the count, the rays and the rain still play.
+// pops, the slams, the count, the rays, the rain and the lightning's bolts still play.
 import { PAY_UNIT } from '../server/legion-rules.ts';
 import { mult } from './format.js';
 import { hash, rand } from './fx.js';
-import { beatMs, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue } from './playback.js';
+import { beatMs, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, MAXWIN, maxWinBolts, maxWinSeed, maxWinValue } from './playback.js';
+import { S } from './strings.js';
 
 const FONT = 'Jersey, Impact, sans-serif';
 const INK = '#07040a';
@@ -44,6 +46,13 @@ const CROWN_P = { K: '#2a1400', Y: '#ffd04a', O: '#d8861a', R: '#c81e2a', W: '#f
 const SKULL = ['....KKKKKKKK....', '..KKWWWWWWWWKK..', '.KWWWWWWWWWWWWK.', 'KWWWWWWWWWWWWWWK', 'KWWKKKKWWKKKKWWK', 'KWKKEEKWWKEEKKWK',
   'KWKKEEKWWKEEKKWK', 'KWWKKKKWWKKKKWWK', 'KWWWWWWKKWWWWWWK', '.KWWWWWKKWWWWWK.', '..KWKWKWKWKWKK..', '..KWWWWWWWWWWK..', '...KKKKKKKKKK...'];
 const skullPal = (tier) => ({ K: INK, W: '#ece4cc', E: tier === 2 ? '#ff8a2a' : '#ff3a2a' });
+const GEM = ['...KK...', '..KPPK..', '.KPWPPK.', 'KPWPPPPK', 'KPPPPPDK', '.KPPPDK.', '..KPDK..', '...KK...'];
+const RED_GEM_P = { K: '#10061a', P: '#ff2a2a', W: '#ffffff', D: '#7a0a0a' };
+/** MAX WIN's look (demo maxWin): its rays, its coins and red gems, its reds. */
+const MAX_LOOK = { ray: ['#ffd04a', '#ff2a14'], gem: 'rgem', rate: MAXWIN.rain };
+const RED = '#a00a0a';
+const FIRE = ['#fff3b0', GOLD, '#ff6a1a', RED]; // the fire strip's bands, from its base up
+const BOLT = ['#ffd04a', '#fff6c8']; // a bolt's pixels: gold every fifth, else pale
 
 // ---------- which screen a beat shows ----------
 
@@ -58,12 +67,20 @@ const SCREENS = {
       return { value, tier: Math.max(bigWinTier(value), bigWinTier(from)), big: b.big, plan, ups: bigWinUps(b.big, plan) };
     },
   },
+  maxWin: {
+    on: (b) => b?.e === 'end' && b.max != null && Number.isFinite(b.max.to),
+    at(b, ms) {
+      const step = Math.floor(ms / MAXWIN.step);
+      return { value: maxWinValue(b.max.to, ms), to: b.max.to, seed: maxWinSeed(b), step, bolts: maxWinBolts(b, step) };
+    },
+  },
 };
 
 /**
  * The screen beat `beat` shows at progress t (0..1) and `speed`, or null: { screen, ms (beat ms into it), ... }.
  * Null once the beat is over (t = 1): a round that ended (or was skipped) leaves no screen up.
  * - bigWin: { value (the count's multiplier), tier (−1 below 10×, else 0..3), big { from, to }, plan, ups }
+ * - maxWin: { value (the count), to (the cap's multiplier), seed, step (the lightning's), bolts (whether it has any) }
  */
 export function overlayAt(state, beat, t, speed = 1) {
   const name = Object.keys(SCREENS).find((k) => SCREENS[k].on(beat));
@@ -128,6 +145,18 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     ctx.fillRect(0, 0, L.W, L.H);
     ctx.restore();
   }
+  /** The veil over the whole canvas at `alpha`: a radial gradient from (fx, fy) (fractions of the canvas) of `stops`. */
+  function veil(alpha, stops, fx = 0.5, fy = 0.5) {
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, alpha);
+    const cx = L.W * fx, cy = L.H * fy;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(Math.max(cx, L.W - cx), Math.max(cy, L.H - cy)));
+    for (const [at, color] of stops) g.addColorStop(at, color);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, L.W, L.H);
+    ctx.restore();
+  }
   /** A pixel sprite centred on (cx, y-bottom) device px, `px` device px a sprite pixel. */
   function sprite(rows, pal, cx, bottom, px) {
     const w = rows[0].length * px;
@@ -176,11 +205,12 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     const h = 8 * p;
     const cx = X(x), cy = Y(y);
     if (cx + w / 2 < 0 || cx - w / 2 > L.W || cy + h / 2 < 0 || cy - h / 2 > L.H) return;
-    if (kind === 'gem') {
+    if (kind === 'gem' || kind === 'rgem') {
+      const body = kind === 'rgem' ? RED_GEM_P.P : '#b46aff';
       fill(cx - w / 4, cy - h / 2, w / 2, h, '#10061a');
       fill(cx - w / 2, cy - h / 4, w, h / 2, '#10061a');
-      fill(cx - w / 4 + p / 2, cy - h / 2 + p, w / 2 - p, h - 2 * p, '#b46aff');
-      fill(cx - w / 2 + p, cy - h / 4 + p / 2, w - 2 * p, h / 2 - p, '#b46aff');
+      fill(cx - w / 4 + p / 2, cy - h / 2 + p, w / 2 - p, h - 2 * p, body);
+      fill(cx - w / 2 + p, cy - h / 4 + p / 2, w - 2 * p, h / 2 - p, body);
       fill(cx - w / 4 + p / 2, cy - h / 4, p, p, '#ffffff');
       return;
     }
@@ -190,7 +220,8 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     fill(cx + w / 2 - 2 * p, cy - h / 2 + 2 * p, p, h - 4 * p, '#d8861a');
     fill(cx - w / 2 + 2 * p, cy - h / 2 + 2 * p, p, h / 3, '#fff6c8');
   }
-  const kindOf = (look, r) => (look.gem && r < 1 / 3 ? 'gem' : 'coin');
+  /** A third of a look's pieces are gems (purple, or MAX WIN's red: look.gem 'rgem'), if it has any. */
+  const kindOf = (look, r) => (look.gem && r < 1 / 3 ? (look.gem === 'rgem' ? 'rgem' : 'gem') : 'coin');
   /** A burst of `n` from (cx, cy) design px, `age` ms after it, seeded by `seed`. */
   function burst(seed, n, cx, cy, sp, look, age) {
     if (age < 0) return;
@@ -222,14 +253,13 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
   /**
    * The rays, pixel style (the demo draws them on a 240 px canvas blown up 12×): the canvas in blocks of 12 design px,
    * each block the colour of the ray its centre falls in (ray i spans [turn + 2πi/n, + π/n) round (cx, cy) device px),
-   * each row's runs of one ray drawn as one rect, at the rays' alpha.
+   * each row's runs of one ray drawn as one rect, at the rays' alpha. `n` rays (the big win's 24), at `alpha` (0.2).
    */
-  function pixelRays(cx, cy, turn, colors) {
+  function pixelRays(cx, cy, turn, colors, n = BIG.rays, alpha = BIG.rayAlpha) {
     const B = Math.max(2, Math.round(12 * L.s));
-    const n = BIG.rays;
     const slot = (Math.PI * 2) / n;
     ctx.save();
-    ctx.globalAlpha = BIG.rayAlpha;
+    ctx.globalAlpha = alpha;
     for (let y = 0; y < L.H; y += B) {
       let from = 0;
       let run = -1;
@@ -276,15 +306,7 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     const last = ups.filter((u) => u.ms <= ms).at(-1); // the last tier-up so far
     const ended = ms >= plan.count;
     // The veil (unshaken).
-    ctx.save();
-    ctx.globalAlpha = clamp(ms / BIG.veil, 0, 1);
-    const veil = ctx.createRadialGradient(L.W / 2, L.H / 2, 0, L.W / 2, L.H / 2, Math.hypot(L.W, L.H) / 2);
-    veil.addColorStop(0, 'rgba(0, 0, 0, .55)');
-    veil.addColorStop(0.7, 'rgba(0, 0, 0, .85)');
-    veil.addColorStop(1, 'rgba(0, 0, 0, .85)');
-    ctx.fillStyle = veil;
-    ctx.fillRect(0, 0, L.W, L.H);
-    ctx.restore();
+    veil(clamp(ms / BIG.veil, 0, 1), [[0, 'rgba(0, 0, 0, .55)'], [0.7, 'rgba(0, 0, 0, .85)'], [1, 'rgba(0, 0, 0, .85)']]);
     // The shake: from EPIC, after each tier-up.
     const shaking = !still && last && last.tier >= BIG.shakeFrom ? shakeAt(ms - last.ms) : [0, 0];
     [L.dx, L.dy] = shaking;
@@ -372,7 +394,219 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     }
   }
 
-  const DRAW = { bigWin: drawBigWin };
+  // ----- MAX WIN (demo maxWin) -----
+  /** The slam (CSS `slam`, 3.2 → .92 at 55 % → 1.05 at 75 % → 1, eased out): its scale, alpha and brightness left. */
+  function slam(ms, len) {
+    const e = (u) => 1 - (1 - clamp(u, 0, 1)) ** 3;
+    const u = ms / len;
+    if (!(u < 1)) return { k: 1, a: 1, white: 0 };
+    if (u < 0.55) return { k: 3.2 - 2.28 * e(u / 0.55), a: e(u / 0.55), white: 1 - u };
+    if (u < 0.75) return { k: 0.92 + 0.13 * e((u - 0.55) / 0.2), a: 1, white: 1 - u };
+    return { k: 1.05 - 0.05 * e((u - 0.75) / 0.25), a: 1, white: 1 - u };
+  }
+  /** A filled rect in design px through the fit and the shake, scaled by `k` round (ox, oy) design px. */
+  function box(x, y, w, h, style, k = 1, ox = 0, oy = 0) {
+    fill(X(ox + (x - ox) * k), Y(oy + (y - oy) * k), w * k * L.s, h * k * L.s, style);
+  }
+  /** A design rect and its rings, scaled by `k` round (ox, oy): [d, colour] layers from the outermost in (d < 0 inset). */
+  function rings(x, y, w, h, layers, k, ox, oy) {
+    for (const [d, color] of layers) box(x - d, y - d, w + 2 * d, h + 2 * d, color, k, ox, oy);
+  }
+  /** One coin of the piles: the demo's 8 × 8 coin as five rects, `u` device px a pixel, its top-left at (x, y) device px. */
+  function pileCoin(x, y, u) {
+    fill(x + u, y, 6 * u, 8 * u, '#3a1c00');
+    fill(x, y + u, 8 * u, 6 * u, '#3a1c00');
+    fill(x + u, y + u, 6 * u, 6 * u, GOLD);
+    fill(x + 5 * u, y + 2 * u, u, 4 * u, '#d8861a');
+    fill(x + 2 * u, y + 2 * u, u, 3 * u, '#fff6c8');
+  }
+
+  function drawMaxWin(o) {
+    const { ms, value, to, seed, step, bolts } = o;
+    const T = MAXWIN;
+    const still = reduced();
+    const done = ms >= T.count[1];
+    const u = Math.max(1, 5 * L.s); // the demo's effects canvas: 5 design px a pixel, over the whole canvas
+    const fxW = Math.ceil(L.W / u), fxH = L.H / u;
+    // The red veil (unshaken), fading in over 150–550.
+    const on = clamp((ms - T.veil[0]) / (T.veil[1] - T.veil[0]), 0, 1);
+    veil(on, [[0, 'rgba(140, 10, 10, .9)'], [0.5, 'rgba(40, 0, 0, .92)'], [1, 'rgba(0, 0, 0, .96)']], 0.5, 0.55);
+
+    // The column (demo, landscape): the crown 18–198, the ribbon from 232, "MAX WIN" from 300 (330 px, line .8), the
+    // plaque from 640, the line "MAXIMUM WIN REACHED" from 975. Portrait: the same column, centred; the plaque narrower.
+    const M = 24; // the margin it keeps from the box's sides (more than the shake's 14)
+    const top = L.portrait ? Math.round((L.DH - 1023) / 2) - 18 : 0;
+    const cx = L.DW / 2;
+    const crownBottom = top + 198;
+    const ribTop = top + 232;
+    const titleY = top + 432;
+    const plqTop = top + 640, plqH = 306;
+    const amountY = plqTop + 12 + 10 + 125;
+    const subTop = top + 975;
+    // The shake: 500 ms after the slam, the hit and the count's end (the latest started).
+    const shakeFrom = [T.slam, T.hit, T.count[1]].filter((t) => ms >= t).at(-1);
+    [L.dx, L.dy] = !still && shakeFrom != null ? shakeAt(ms - shakeFrom) : [0, 0];
+
+    // The rays: 32, a turn every 18 s, round the title, from the veil's start.
+    if (ms >= T.veil[0]) pixelRays(X(cx), Y(titleY + 48), ((ms / T.rayTurn) % 1) * Math.PI * 2, MAX_LOOK.ray, T.rays, T.rayAlpha * on);
+    // The bursts (160 from the title at the hit, 220 from the count at its end) and the rain from the end.
+    burst(seed + 101, T.burst.hit, cx, titleY - 12, 1500, MAX_LOOK, ms - T.hit);
+    if (done) {
+      burst(seed + 997, T.burst.done, cx, amountY - 27, 1700, MAX_LOOK, ms - T.count[1]);
+      rain(seed + 7, T.count[1], Infinity, T.rain, MAX_LOOK, ms);
+    }
+
+    // The effects layer (unshaken, over the whole canvas): the fire strip, the coin piles, the bolts, the sparkles.
+    if (ms >= T.veil[0]) {
+      const ft = (ms - T.veil[0]) / 1000;
+      ctx.save();
+      ctx.globalAlpha = 0.88 * on;
+      for (let c = 0; c < fxW; c++) {
+        const h = Math.floor(12 + Math.abs(Math.sin(c * 0.21 + ft * 5) * 14) + Math.abs(Math.sin(c * 0.07 + 1 + ft * 2.3) * 12) + rand(seed + 31 * step + 3, c) * 5);
+        let y = 0;
+        FIRE.forEach((color, b) => {
+          const y1 = Math.ceil(h * (b + 1) / 4);
+          if (y1 > y) fill(c * u, L.H - y1 * u, u, (y1 - y) * u, color);
+          y = y1;
+        });
+      }
+      ctx.restore();
+      // The coin piles: 2 more every 60 ms from the count's end, up to 90, in the bottom corners.
+      const pile = done ? Math.min(T.pile.max, T.pile.by * Math.floor((ms - T.count[1]) / T.pile.every)) : 0;
+      for (let i = 0; i < pile; i++) {
+        const sx = ((i * 7919) % 100) / 100;
+        const x = i % 2 ? sx * 95 : fxW - 95 + sx * 95 - 8;
+        const y = fxH - 8 - ((i * 31) % 40) * (((i * 13) % 100) / 100);
+        pileCoin(Math.floor(x) * u, Math.floor(y) * u, u);
+      }
+      // Lightning: two bolts from the top in a step that has them (maxWinBolts), seeded by the step.
+      if (bolts) {
+        let k = 0;
+        const r = () => rand(seed + 7 * step + 5, k++);
+        const bolt = (x0, len, dir) => {
+          let px = x0, py = 0;
+          for (let i = 0; i < len; i++) {
+            const color = BOLT[i % 5 ? 1 : 0];
+            fill(px * u, py * u, 2 * u, 2 * u, color);
+            py += 2;
+            if (r() < 0.5) px += dir;
+            if (r() < 0.25) px -= dir * 2;
+            if (r() < 0.1) for (let j = 0; j < 8; j++) fill((px + j * dir) * u, (py + j) * u, u, u, color); // a branch
+          }
+        };
+        bolt(20 + Math.floor(r() * 80), 40 + Math.floor(r() * 40), 1);
+        bolt(fxW - 100 + Math.floor(r() * 80), 40 + Math.floor(r() * 40), -1);
+      }
+      // Sparkles: 60 pixels, new every step.
+      for (let i = 0; i < 60; i++) {
+        fill(Math.floor(rand(seed + 11 * step + 9, 3 * i) * fxW) * u, Math.floor(rand(seed + 11 * step + 9, 3 * i + 1) * fxH) * u, u, u,
+          rand(seed + 11 * step + 9, 3 * i + 2) < 0.5 ? '#fff6c8' : GOLD);
+      }
+    }
+
+    // The crown (pops at the ribbon, 500 ms), on a glow.
+    if (ms >= T.ribbon) {
+      const p = pop(ms - T.ribbon, 500);
+      const g = ctx.createRadialGradient(X(cx), Y(crownBottom - 90), 0, X(cx), Y(crownBottom - 90), 200 * L.s);
+      g.addColorStop(0, 'rgba(255, 208, 74, .55)');
+      g.addColorStop(1, 'rgba(255, 208, 74, 0)');
+      ctx.save();
+      ctx.globalAlpha = p.a;
+      fill(X(cx - 200), Y(crownBottom - 290), 400 * L.s, 400 * L.s, g);
+      sprite(CROWN, CROWN_P, X(cx), Y(crownBottom - 90 + 90 * p.k), 20 * L.s * p.k);
+      ctx.restore();
+    }
+    // The ribbon: "THE LEGION CONQUERS" (56 px) on red, a #07040a border, a gold ring and a #07040a ring; pops at 1080.
+    if (ms >= T.ribbon) {
+      const p = pop(ms - T.ribbon, 400);
+      const tsize = fitSize(S.maxWinRibbon, 56 * L.s, ((L.DW - 2 * M) / 1.18 - 160) * L.s);
+      ctx.font = `${tsize}px ${FONT}`;
+      const tw = ctx.measureText(S.maxWinRibbon).width / L.s;
+      const w = tw + 120 + 16, h = 82;
+      const x = cx - w / 2, oy = ribTop + h / 2;
+      ctx.save();
+      ctx.globalAlpha = p.a;
+      rings(x, ribTop, w, h, [[12, INK], [6, GOLD], [0, INK], [-8, RED]], p.k, cx, oy);
+      text(S.maxWinRibbon, X(cx), Y(oy - 3 * p.k), Math.max(1, Math.round(tsize * p.k)), PALE);
+      ctx.restore();
+    }
+    // "MAX WIN": slams down at 500 (3.2× → 1, the canvas clips its first frames), in its gradient over a #07040a
+    // outline, a dark red and a #07040a drop, on a gold glow.
+    if (ms >= T.slam) {
+      const sl = slam(ms - T.slam, T.slamLen);
+      const base = fitSize(S.maxWinTitle, 330 * L.s, ((L.DW - 2 * M) * L.s) / 1.05);
+      const size = Math.max(1, Math.round(base * sl.k));
+      const x = X(cx), y = Y(titleY);
+      ctx.save();
+      ctx.globalAlpha = sl.a;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, 600 * L.s);
+      g.addColorStop(0, 'rgba(255, 208, 74, .5)');
+      g.addColorStop(1, 'rgba(255, 208, 74, 0)');
+      fill(X(cx - 600), Y(titleY - 400), 1200 * L.s, 800 * L.s, g);
+      const grad = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.22, '#fff6c8');
+      grad.addColorStop(0.48, GOLD);
+      grad.addColorStop(0.7, '#ff9a1a');
+      grad.addColorStop(1, '#c8321a');
+      const d = 12 * L.s * sl.k;
+      text(S.maxWinTitle, x, y, size, grad, [{ color: INK, at: ring(d, 24 * L.s * sl.k) }, { color: '#7a0a0a', at: ring(d, 18 * L.s * sl.k) }, { color: INK, at: ring(d) }]);
+      if (sl.white > 0) { // brightness 3 → 1 over the slam
+        ctx.globalAlpha = sl.a * sl.white;
+        text(S.maxWinTitle, x, y, size, '#ffffff');
+      }
+      ctx.restore();
+    }
+    // The plaque (pops at 1380): rings #07040a, red, #07040a, gold round a #07040a border, a dark red panel (four
+    // bands), a red gem each side; the count in it, bumped at its end.
+    if (ms >= T.count[0]) {
+      const p = pop(ms - T.count[0], 400);
+      const pw = Math.min(1104, (L.DW - 2 * M) / 1.18 - 2 * 58);
+      const pad = L.portrait ? 50 : 90;
+      const x = cx - pw / 2, oy = plqTop + plqH / 2;
+      ctx.save();
+      ctx.globalAlpha = p.a;
+      const g = ctx.createRadialGradient(X(cx), Y(oy), 0, X(cx), Y(oy), (pw / 2 + 90) * L.s);
+      g.addColorStop(0, 'rgba(255, 208, 74, .5)');
+      g.addColorStop(1, 'rgba(255, 208, 74, 0)');
+      fill(X(cx - pw / 2 - 90), Y(oy - plqH / 2 - 90), (pw + 180) * L.s, (plqH + 180) * L.s, g);
+      rings(x, plqTop, pw, plqH, [[32, INK], [26, RED], [18, INK], [10, GOLD], [0, INK]], p.k, cx, oy);
+      const inH = plqH - 24;
+      ['#3a0606', '#320505', '#260303', '#1a0202'].forEach((c, b) => box(x + 12, plqTop + 12 + (b * inH) / 4, pw - 24, inH / 4, c, p.k, cx, oy));
+      const gp = 12 * L.s * p.k;
+      for (const gx of [x + 12 - 70 + 48, x + pw - 12 + 70 - 48]) sprite(GEM, RED_GEM_P, X(cx + (gx - cx) * p.k), Y(oy) + 4 * gp, gp);
+      const amount = S.maxWinCount(value);
+      const b = done ? bump(ms - T.count[1], 400) : 1;
+      const asize = Math.max(1, Math.round(fitSize(amount, 250 * L.s, ((pw - 24 - 2 * pad) * L.s) / 1.14) * b * p.k));
+      const ay = Y(oy + (amountY - oy) * p.k);
+      const ag = ctx.createLinearGradient(0, ay - asize / 2, 0, ay + asize / 2);
+      ag.addColorStop(0, '#fffbe0');
+      ag.addColorStop(0.55, GOLD);
+      ag.addColorStop(1, '#e8901a');
+      const d = 6 * L.s * b * p.k;
+      text(amount, X(cx), ay, asize, ag, [{ color: INK, at: ring(d, 10 * L.s * b * p.k) }, { color: '#7a3a00', at: [[0, Math.max(1, Math.round(10 * L.s * b * p.k))]] }, { color: INK, at: ring(d) }]);
+      ctx.restore();
+    }
+    // "MAXIMUM WIN REACHED" (48 px gold on #07040a in a gold border) from 1380.
+    if (ms >= T.count[0]) {
+      const tsize = fitSize(S.maxWinReached, 48 * L.s, (L.DW - 2 * M - 80) * L.s);
+      ctx.font = `${tsize}px ${FONT}`;
+      const tw = ctx.measureText(S.maxWinReached).width / L.s;
+      const w = tw + 60 + 12, h = 66;
+      rings(cx - w / 2, subTop, w, h, [[0, GOLD], [-6, INK]], 1, cx, subTop);
+      text(S.maxWinReached, X(cx), Y(subTop + h / 2 - 3), tsize, GOLD);
+    }
+    [L.dx, L.dy] = [0, 0];
+
+    // Flashes (not under reduced motion): white at the slam (500 ms), gold at the hit (300), white at the end (400).
+    if (!still) {
+      for (const [at, len, color] of [[T.slam, T.flash.slam, '#ffffff'], [T.hit, T.flash.hit, GOLD], [T.count[1], T.flash.done, '#ffffff']]) {
+        if (ms >= at && ms - at < len) flash(color, 0.95 * (1 - easeOut((ms - at) / len)));
+      }
+    }
+  }
+
+  const DRAW = { bigWin: drawBigWin, maxWin: drawMaxWin };
 
   return {
     /** Draws the screen beat `beat` shows at t and `speed` (or clears the canvas); returns overlayAt's answer. */

@@ -4,11 +4,11 @@
 // turned into real time as the player does (realMs: × PACE / speed), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, readBoard, realMs, spinStops, summonMoments, tapMarks, TL } from './playback.js';
+import { beatMs, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, readBoard, realMs, spinStops, summonMoments, tapMarks, TL } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
-const BIG_TICK_MS = 90; // the big win's count ticks this often (beat ms)
+const BIG_TICK_MS = 90; // the big win's and MAX WIN's counts tick this often (beat ms)
 
 /** The cues of beat `i` (event `ev`, played from state `before`) at `speed`: [{ sfx, args }]. */
 export function beatCues(ev, before, { i, speed }) {
@@ -101,6 +101,16 @@ export function beatCues(ev, before, { i, speed }) {
     case 'revive': old('revive'); break;
     case 'bossFall': old('bossFall', sec); break;
     case 'end': {
+      if (ev.max) {
+        // MAX WIN: the slam, a tick every 90 ms of the count (rising), the fanfare as it reaches the cap, and thunder
+        // with each lightning step that has bolts (maxWinBolts, as the overlay draws them).
+        const [from, to] = MAXWIN.count;
+        note('maxWinSlam', MAXWIN.slam);
+        for (let ms = from; ms < to; ms += BIG_TICK_MS) note('maxWinCount', ms, { k: (ms - from) / (to - from) });
+        note('maxWinDone', to);
+        for (let k = 0; k * MAXWIN.step < MAXWIN.len; k++) if (maxWinBolts(ev, k)) add('thunder', k * MAXWIN.step);
+        break;
+      }
       if (!ev.big) break;
       // The big win (decision 18): a tick every 90 ms while it counts, a fanfare as it passes each tier (at 4× only
       // the final tier's, at once).

@@ -7,7 +7,7 @@ import { beatCues, cuesFrom, lagCues, lateCues } from '../src/cues.js'
 // @ts-expect-error plain JS module without types
 import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, PACE, realMs, summonMoments, TL } from '../src/playback.js'
+import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, MAXWIN, maxWinBolts, PACE, realMs, summonMoments, TL } from '../src/playback.js'
 
 const st = initialState()
 const hitEv = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
@@ -304,5 +304,42 @@ describe('the big win\'s sounds', () => {
     expect(mid.every((c: any) => c.args[0].at >= 0)).toBe(true)
     expect(mid.length).toBe(cues.filter((c: any) => c.args[0].at >= 1).length)
     expect(cuesFrom(cues, 0)).toEqual(cues)
+  })
+})
+
+describe('MAX WIN\'s sounds', () => {
+  const max = annotate([{ e: 'end', total: 5000 * PAY_UNIT, normal: 0, feature: 0, capped: true, spent: PAY_UNIT }])[0]
+  const ms = (cs: any[], name: string, speed = 1) => cs.filter((c) => c.sfx === name).map((c) => Math.round(c.args[0].at * 1000 * speed / PACE))
+  it('the slam at 500 beat ms, a tick every 90 ms of the count (1380–2980), the fanfare at 2980, thunder on each step with bolts', () => {
+    const cues = beatCues(max, st, { i: 40, speed: 1 })
+    expect(ms(cues, 'maxWinSlam')).toEqual([500])
+    const ticks = ms(cues, 'maxWinCount')
+    expect(ticks[0]).toBe(MAXWIN.count[0])
+    expect(ticks.every((t: number) => t >= 1380 && t < 2980)).toBe(true)
+    expect(Math.abs(ticks.length - 1600 / 90)).toBeLessThanOrEqual(1)
+    expect(ms(cues, 'maxWinDone')).toEqual([2980])
+    const storm = Array.from({ length: 167 }, (_, k) => k).filter((k) => k * 60 < 10000 && maxWinBolts(max, k)).map((k) => k * 60)
+    expect(storm.length).toBeGreaterThan(15)
+    expect(ms(cues, 'thunder')).toEqual(storm)
+    // 2× and 4×: the same beat ms, faster in real time
+    for (const speed of [2, 4]) {
+      const fast = beatCues(max, st, { i: 40, speed })
+      expect(ms(fast, 'maxWinSlam', speed)).toEqual([500])
+      expect(ms(fast, 'maxWinDone', speed)).toEqual([2980])
+      expect(ms(fast, 'thunder', speed)).toEqual(storm)
+    }
+    for (const n of new Set(names(cues))) expect(typeof (sfxModule as any)[n], n).toBe('function')
+    // a big win or a plain end: none of it
+    const big = annotate([{ e: 'end', total: 381.62 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }])[0]
+    expect(names(beatCues(big, st, { i: 9, speed: 1 })).some((n: string) => /^maxWin|^thunder/.test(n))).toBe(false)
+  })
+  it('a tap to the count\'s end keeps the fanfare and what follows; a late start drops what it missed', () => {
+    const cues = beatCues(max, st, { i: 40, speed: 2 })
+    const rest = cuesFrom(cues, realMs(2980, 2))
+    expect(names(rest)).toContain('maxWinDone')
+    expect(names(rest)).not.toContain('maxWinCount')
+    expect(names(rest)).not.toContain('maxWinSlam')
+    expect(rest.find((c: any) => c.sfx === 'maxWinDone').args[0].at).toBeCloseTo(0, 9)
+    expect(lateCues(max, cues, 3000, 2)).toEqual(cuesFrom(cues, 3000))
   })
 })
