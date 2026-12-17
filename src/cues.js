@@ -23,7 +23,7 @@ export function beatCues(ev, before, { i, speed }) {
   const big = (sol) => (sol?.hpMult ?? 0) >= BIG_BOOST || (sol?.atkMult ?? 0) >= BIG_BOOST;
   const chest = (kind) => {
     if (ev.dropped === true) return cues.push({ sfx: 'chest', args: [kind, { at: 0 }] });
-    add('chestDrop', 0, { kind });
+    add('chestDrop', 0, { kind, sec: s(TL.drop.land) }); // it falls until it lands
     add('chestLand', TL.drop.land, { kind });
     cues.push({ sfx: 'chest', args: [kind, { at: s(TL.drop.end) }] });
   };
@@ -41,7 +41,8 @@ export function beatCues(ev, before, { i, speed }) {
       add('reelDrone', T.spin, { sec: s(verdict - T.spin) });
       stops.forEach((ms, col) => note('reelStop', ms, { col }));
       if (read.win != null && read.win !== 3 && read.nudge) note('reelStop', T.nudge[1], { col: 2 }); // the nudge lands
-      if (read.nearMiss || read.soldierMiss) { add('nearMissRiser', stops[1]); note('nearMissFail', stops[2]); } // L-06: its verdict
+      // L-05 rises over column 3's slow stop; L-06 is its verdict
+      if (read.nearMiss || read.soldierMiss) { add('nearMissRiser', stops[1], { sec: s(stops[2] - stops[1]) }); note('nearMissFail', stops[2]); }
       else if (read.win == null) add('emptySpin', verdict);
       else if (read.win === 3) {
         read.order.forEach((_, k) => note('countTick', verdict + k * T.frame, { k }));
@@ -55,7 +56,7 @@ export function beatCues(ev, before, { i, speed }) {
         // The normal world's opening summon (R6): a tick per framed cell, the orbs leave, the flight, the landing.
         ev.from.forEach((_, k) => note('countTick', k * TL.summon.frame, { k }));
         add('orbWhoosh', m.head);
-        add('orbFly', m.flight);
+        add('orbFly', m.flight, { sec: s(m.drop - m.flight) }); // the flight, to the stand
         note('summonLand', m.land, { level: m.level });
         if (m.level === 3) note('levelThree', m.land);
       } else old((!legion || !ev.queued) && big(ev.soldier) ? 'boostBig' : 'summon');
@@ -84,7 +85,7 @@ export function beatCues(ev, before, { i, speed }) {
       if (ev.mult > 100) add('streakUp', K.reward, { n: Math.max(0, (ev.streak ?? 1) - 1) });
       if (ev.ahead?.stage != null) add('stageUp', K.stage[0]);
       const first = ev.ahead?.chests?.[0];
-      if (first) { add('chestDrop', K.chest.burst, { kind: first }); add('chestLand', K.chest.land, { kind: first }); }
+      if (first) { add('chestDrop', K.chest.burst, { kind: first, sec: s(K.chest.land - K.chest.burst) }); add('chestLand', K.chest.land, { kind: first }); }
       add('coinIn', K.coins[1]); // it lands in the next beat: scheduled ahead, and Skip's hush cuts it
       break;
     }

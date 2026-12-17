@@ -7,7 +7,7 @@ import { beatCues, lagCues } from '../src/cues.js'
 // @ts-expect-error plain JS module without types
 import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BIG_BOOST, initialState, PACE, realMs, summonMoments } from '../src/playback.js'
+import { annotate, apply, BIG_BOOST, initialState, PACE, realMs, summonMoments, TL } from '../src/playback.js'
 
 const st = initialState()
 const hitEv = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
@@ -32,6 +32,39 @@ describe('beat cues', () => {
     expect(beatCues({ e: 'enterFeature', tier: 1 }, st, { i: 0, speed: 1 })).toEqual([{ sfx: 'rumble', args: [3] }])
     // a chest's own `at` (its second argument) too: the drop ends at 500 beat ms, 0.75 s at 1×
     expect(beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: false }, st, { i: 4, speed: 1 })[2].args[1].at).toBe(0.75)
+  })
+  it('a sound that follows a motion lasts its real length (sec) at every speed: orbFly, chestDrop, nearMissRiser', () => {
+    const cue = (cs: any[], name: string) => cs.find((c) => c.sfx === name)?.args[0]
+    const lit = { 1: { l1: 0.675, l3: 1.5, chest: 0.54, kill: 0.45, riser: 2.1 }, 4: { l1: 0.16875, l3: 0.375, chest: 0.135, kill: 0.1125, riser: 0.525 } }
+    for (const speed of [1, 4] as const) {
+      // orbFly: the merged orb's flight, from its leaving (flight) to the stand (drop); L1 450 beat ms, L3 1000
+      for (const [level, from, want] of [[1, [0, 1, 2], lit[speed].l1], [3, [0, 1, 2, 3, 4, 5, 6, 7, 8], lit[speed].l3]] as const) {
+        const ev = { e: 'summon', from, soldier: { level, hpMult: 1 } }
+        const m = summonMoments(ev)
+        const fly = cue(beatCues(ev, st, { i: 2, speed }), 'orbFly')
+        expect(fly.sec).toBe(sec(m.drop - m.flight, speed))
+        expect(fly.sec).toBe(want)
+        expect(fly.at + fly.sec).toBeCloseTo(sec(m.drop, speed), 9)
+      }
+      // chestDrop: the chest falls until it lands, in its own beat (0 → TL.drop.land) and in the kill's (burst → land)
+      const own = beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: false }, st, { i: 4, speed })
+      expect(cue(own, 'chestDrop').sec).toBe(sec(TL.drop.land, speed))
+      expect(cue(own, 'chestDrop').sec).toBe(lit[speed].chest)
+      expect(cue(own, 'chestDrop').at + cue(own, 'chestDrop').sec).toBeCloseTo(cue(own, 'chestLand').at, 9)
+      const kill = beatCues({ e: 'kill', pay: 1, total: 1, streak: 1, mult: 100, ahead: { chests: ['gold'], stage: null } }, st, { i: 3, speed })
+      expect(cue(kill, 'chestDrop').sec).toBe(sec(TL.kill.chest.land - TL.kill.chest.burst, speed))
+      expect(cue(kill, 'chestDrop').sec).toBe(lit[speed].kill)
+      expect(cue(kill, 'chestDrop').at + cue(kill, 'chestDrop').sec).toBeCloseTo(cue(kill, 'chestLand').at, 9)
+      // nearMissRiser: column 3's slow stop, from the second stop to the third (1400 beat ms), crystal or soldier
+      for (const cells of [[3, 3, 0, 1, 2, 4, 2, 0, 4], [0, 0, 4, 1, 2, 5, 1, 2, 4]]) {
+        const miss = beatCues({ e: 'reels', cells }, st, { i: 3, speed })
+        expect(cue(miss, 'nearMissRiser').sec).toBe(sec(TL.spin.nearMiss.stop3 - TL.spin.stops[1], speed))
+        expect(cue(miss, 'nearMissRiser').sec).toBe(lit[speed].riser)
+        expect(cue(miss, 'nearMissRiser').at + cue(miss, 'nearMissRiser').sec).toBeCloseTo(cue(miss, 'nearMissFail').at, 9)
+      }
+    }
+    // short hit and impact sounds keep their own lengths: no sec
+    for (const c of beatCues({ e: 'hit', dmg: 9, crit: true, monsterHp: 5 }, st, { i: 7, speed: 1 })) expect(c.args[0].sec).toBeUndefined()
   })
   it('only Death Knight levels 5–7 roar, and giants crash at contact', () => {
     const counter = (tier: number, config: number) =>
