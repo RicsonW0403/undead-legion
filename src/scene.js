@@ -3723,8 +3723,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * and 200 / 1080 of its height (larger where its two small lines would be under SWEEP.least CSS px: the band and the
    * big word grow with them), dark fading to clear at its sides, with borders in its colour; the big word, then its two
    * lines on the right, made smaller together if they would not fit (the lines never under SWEEP.least: the word gives). It sweeps in from the left over
-   * TL.banner.sweep (ease-out), holds, and sweeps out right (ease-in), in beat ms (at the beat's speed); with reduced
-   * motion it only shows, still, for the hold. Clipped to the window.
+   * TL.banner.sweep (ease-out), holds, and sweeps out right (ease-in), in beat ms (at the beat's speed), with reduced
+   * motion too (only the boss beat's shake goes: beatFx). Clipped to the window.
    */
   function drawSweep(b, t) {
     const v = sweepOf(b);
@@ -3736,9 +3736,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const inside = insideOf(L);
     const W = inside.w;
     let dx = 0;
-    if (reduced()) {
-      if (ms < a + sweep || ms >= z - sweep) return;
-    } else if (ms < a + sweep) dx = -SWEEP.over * W * (1 - easeOut((ms - a) / sweep));
+    if (ms < a + sweep) dx = -SWEEP.over * W * (1 - easeOut((ms - a) / sweep));
     else if (ms >= z - sweep) dx = SWEEP.over * W * easeIn((ms - (z - sweep)) / sweep);
     dx = Math.round(dx);
     if (dx <= -W || dx >= W) return; // wholly outside the window

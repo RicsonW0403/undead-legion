@@ -2955,11 +2955,9 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
       expect(out, b.e).toBeGreaterThan(hold)
       expect(out - hold, b.e).toBeLessThan(W / 2)
       if (b.e === 'kill') expect(x(b, s, 290), b.e).toBeUndefined()
-      // reduced motion: no sweep; it appears for the hold only, where it holds
-      expect(x(b, s, a + 150, true), `${b.e} reduced in`).toBeUndefined()
-      expect(x(b, s, a + 300, true), `${b.e} reduced hold`).toBe(hold)
-      expect(x(b, s, a + 1299, true), `${b.e} reduced hold end`).toBe(hold)
-      expect(x(b, s, a + 1450, true), `${b.e} reduced out`).toBeUndefined()
+      // reduced motion: the sweep still plays, frame for frame (only the shake goes: global constraints)
+      for (const at of [a + 150, a + 300, a + 1299, a + 1450]) expect(x(b, s, at, true), `${b.e} reduced ${at}`).toBe(x(b, s, at))
+      if (b.e === 'boss') for (const ms of [500, 601, 650, 700]) expect(beatFx(b, ms / 1800, true), `reduced shake ${ms}`).toMatchObject({ shake: 0, rot: 0 })
     }
     // the kill's banner runs to its beat's end: the beat is no longer
     expect(beatMs(k)).toBe(1900)
