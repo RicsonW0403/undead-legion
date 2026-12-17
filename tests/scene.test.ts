@@ -1779,6 +1779,47 @@ describe('kill, rise and fall', () => {
     expect(lineExtent(em, S.total)[1]).toBeLessThan(lineExtent(em, mult(1_000))[0])
   })
 
+  it('TOTAL and its number are in Jersey with #07040a outlines', () => {
+    const calls = callsAt(base, null, 0)
+    for (const str of [S.total, mult(1_000)]) {
+      let font = '', stroke: unknown
+      for (const [k, a] of calls) {
+        if (k === '=font') font = String(a[0])
+        else if (k === '=strokeStyle') stroke = a[0]
+        else if (k === 'fillText' && a[0] === str) break
+      }
+      expect(font, str).toContain('Jersey')
+      expect(stroke, str).toBe('#07040a')
+    }
+  })
+
+  it('TOTAL\'s 1.12× bump never reaches Feature Spin\'s tier pips (Feature tier 3, streak 15, "2,275.40×") at 320×568, 390×844 and 844×390', () => {
+    const st = { ...base, monster: null, world: 'feature', featureTier: 3, stage: 3, streak: 15, total: 22_754_000,
+      payIn: { from: 0, age: 1_380 } }
+    expect(mult(22_754_000)).toBe('2,275.40×')
+    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) {
+      const tag = `${w}×${h}@${dpr}`
+      const at = (ms: number) => {
+        const calls: Call[] = []
+        ;(globalThis as any).devicePixelRatio = dpr
+        try {
+          createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st, next, ms / beatMs(next))
+        } finally { delete (globalThis as any).devicePixelRatio }
+        return calls
+      }
+      const peak = at(105) // age 1485: the bump's 1.12× peak
+      const rest = at(400) // age 1780: over
+      expect(lookOf(peak, mult(22_754_000))!.size, `bumped ${tag}`).toBeGreaterThan(lookOf(rest, mult(22_754_000))!.size)
+      const pips = rectsIn(peak, '#e070ff')
+      expect(pips, `pips ${tag}`).toHaveLength(3)
+      const pipsRight = Math.max(...pips.map((r) => r[0] + r[2]))
+      const [labelLeft] = lineExtent(peak, S.total)
+      expect(labelLeft, `TOTAL clear of the pips ${tag}`).toBeGreaterThan(pipsRight)
+      const L = computeLayout(w * dpr, h * dpr, dpr, 40)
+      expect(lineExtent(peak, mult(22_754_000))[1], `inside ${tag}`).toBeLessThanOrEqual(L.laneX + L.laneW)
+    }
+  })
+
   it('the popup, its chip and TOTAL stay inside the battle window at 320×568, 390×844 and 844×390, the largest sizes too', () => {
     const big = { tier: 5, config: 24, hp: 0, maxHp: 99_999, pay: 123_400, struck: { dmg: 99_999, crit: false, from: 99_999 } }
     const st = { ...base, monster: big, total: 1_000_000_000 }

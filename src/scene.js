@@ -3190,8 +3190,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   /**
    * The stats bar on the window's top: Stage, the soldier's kill streak (2 or more), Feature Spin and its tier's pips,
-   * and on the right the round's total after "TOTAL". Its letters get smaller if they would not fit on one line (with
-   * room for the total's bump). `bump` (a kill's popup landing): TOTAL's `scale` about its right edge, and `flash`
+   * and on the right the round's total after "TOTAL" (Jersey, #07040a outlines). Its letters get smaller if they would
+   * not fit on one line with room for the total's 1.12× bump; where the items' letters are already at their least size,
+   * TOTAL and its number get smaller still, so the bump never reaches the items. `bump` (a kill's popup landing): TOTAL's `scale` about its right edge, and `flash`
    * (1 → 0) its number in pale gold with a pale gold fill behind it (neither with reduced motion).
    */
   function drawHud(st, total, bump = null) {
@@ -3206,16 +3207,20 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     let size = L.font;
     let gap;
     let pip;
-    const totalW = (sz, k = 1) => textWidth(S.total, Math.round(sz * k)) + Math.round(sz * 0.4 * k) + textWidth(shown, Math.round(sz * 1.25 * k), 900);
-    const widthAt = (sz) => {
+    // TOTAL's width at base size `sz` scaled by `k`: its label, the gap, its number (all as drawn, in Jersey).
+    const totalW = (sz, k = 1) => textWidth(S.total, Math.max(1, Math.round(sz * k)), 400, PIXEL) + Math.round(sz * 0.4 * k)
+      + textWidth(shown, Math.max(1, Math.round(sz * 1.25 * k)), 400, PIXEL);
+    const widthAt = (sz, tsz) => {
       gap = Math.round(sz * 1.1);
       pip = Math.max(3, Math.round(sz * 0.42));
       return items.reduce((w, it) => w + textWidth(it.str, sz) + (it.pips ? Math.round(sz * 0.4) + 3 * (pip + 2) : 0), 0)
-        + gap * items.length + totalW(sz, HUD_TOTAL.bump);
+        + gap * items.length + totalW(tsz, HUD_TOTAL.bump);
     };
     const least = Math.round(9 * L.dpr);
-    while (size > least && widthAt(size) > right - left) size--;
-    widthAt(size);
+    while (size > least && widthAt(size, size) > right - left) size--;
+    let tsz = size; // TOTAL's base size: the items' unless the bump's room needs it smaller
+    while (tsz > Math.round(5 * L.dpr) && widthAt(size, tsz) > right - left) tsz--;
+    widthAt(size, tsz);
     let x = left;
     items.forEach((it, k) => {
       if (k > 0) {
@@ -3235,22 +3240,23 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       x += gap;
     });
-    hudTotalAt = { x: right - textWidth(shown, Math.round(size * 1.25), 900) / 2, y: cy };
+    hudTotalAt = { x: right - textWidth(shown, Math.round(tsz * 1.25), 400, PIXEL) / 2, y: cy };
     const k = bump ? bump.scale : 1;
-    const big = Math.round(size * 1.25 * k);
-    const labelRight = right - textWidth(shown, big, 900) - Math.round(size * 0.4 * k);
+    const big = Math.max(1, Math.round(tsz * 1.25 * k));
+    const labelRight = right - textWidth(shown, big, 400, PIXEL) - Math.round(tsz * 0.4 * k);
     const flash = bump && !reduced() ? bump.flash : 0; // reduced motion: the bump only, no flash
     if (flash > 0) {
       // the flash's fill behind TOTAL, inside the stats bar
-      const x0 = Math.max(L.laneX, right - totalW(size, k) - Math.round(size * 0.3));
-      const h = Math.min(L.hudH, big + Math.round(size * 0.3));
+      const x0 = Math.max(L.laneX, right - totalW(tsz, k) - Math.round(tsz * 0.3));
+      const h = Math.min(L.hudH, big + Math.round(tsz * 0.3));
       faded(0.45 * flash, () => {
         ctx.fillStyle = HUD_TOTAL.flash;
-        ctx.fillRect(x0, Math.max(L.laneTop, Math.round(cy - h / 2)), Math.min(L.laneX + L.laneW, right + Math.round(size * 0.3)) - x0, h);
+        ctx.fillRect(x0, Math.max(L.laneTop, Math.round(cy - h / 2)), Math.min(L.laneX + L.laneW, right + Math.round(tsz * 0.3)) - x0, h);
       });
     }
-    text(S.total, labelRight, cy, { size: Math.round(size * k), color: HUD_TOTAL.label, align: 'right' });
-    text(shown, right, cy, { size: big, color: flash > 0 ? HUD_TOTAL.flash : HUD_TOTAL.number, align: 'right', weight: 900 });
+    const pixel = { align: 'right', weight: 400, stroke: '#07040a', family: PIXEL };
+    text(S.total, labelRight, cy, { ...pixel, size: Math.max(1, Math.round(tsz * k)), color: HUD_TOTAL.label });
+    text(shown, right, cy, { ...pixel, size: big, color: flash > 0 ? HUD_TOTAL.flash : HUD_TOTAL.number });
   }
 
   function bannerFit(str, scale, padEm = 0) {
