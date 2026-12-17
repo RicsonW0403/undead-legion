@@ -23,15 +23,17 @@
 // the flashes and the hit-stop only (beatFx, beatClock).
 //
 // V7.2 Feature Spin (a `legion` beat sets state.legion; a V6.1 script has none and plays as it did): each winning spin
-// raises its soldier with its type line only. Queued soldiers show "?" for their boosts, which are revealed when
-// the soldier enters the fight (the first opening summon, each takeover). Reinforcements walk to the back of the queue
-// with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back. The Undead Lord
-// (the Armored Giant, twice a monster's height) stands on the monster's platform, kept inside the lane by its right
-// edge; its bar spans the window's top (Part 3 Task 5: "ARMORED GIANT · TIER n" and its HP, "24,829 / 26,090", never a
-// percentage, over the red fill and its pale ghost). It sinks back into the ground at its bossFall while the total
-// rolls; the Feature result (cleared or failed) is the full-screen overlay's (src/overlay.js), drawn over the
-// exitFeature beat while the normal world returns under it. A round capped at bossFall ends with the Lord gone (its HP
-// is 0).
+// raises its soldier with its type line only. Queued soldiers show "?" for their boosts, which are revealed when the
+// soldier enters the fight (the first opening summon, each takeover): annotated, by its power-up (Part 3 Task 8,
+// powerUp: after the overlay's enhancement wheel the ATK, HP and LEGION tokens fly into it, its numbers roll, its HP
+// bar stretches, READY FOR BATTLE, and it marches to its place), else by popups beside it. Reinforcements walk to the
+// back of the queue with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back.
+// The Undead Lord (the Armored Giant, twice a monster's height) stands on the monster's platform, kept inside the lane
+// by its right edge; its bar spans the window's top (Part 3 Task 5: "ARMORED GIANT · TIER n" and its HP,
+// "24,829 / 26,090", never a percentage, over the red fill and its pale ghost). It sinks back into the ground at its
+// bossFall while the total rolls; the Feature result (cleared or failed) is the full-screen overlay's
+// (src/overlay.js), drawn over the exitFeature beat while the normal world returns under it. A round capped at bossFall
+// ends with the Lord gone (its HP is 0).
 //
 // Everything is drawn at an integer pixel scale chosen from the canvas size, with smoothing off, on a backing store of
 // CSS size × devicePixelRatio, so pixels stay crisp. Two framed objects on a dark wall: the slot cabinet (an iron body
@@ -54,7 +56,7 @@
 import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
-import { BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, featureBannerMs, giantTrail, readBoard, spinStops, summonMoments } from './playback.js';
+import { BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, featureBannerMs, giantTrail, powerPlan, powerShown, powerStats, readBoard, spinStops, summonMoments } from './playback.js';
 import { drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
@@ -678,6 +680,20 @@ const CHEST = 16; // a chest picture's width, art px (its height in its own prop
 const LORD_RISE = [0.05, 0.4]; // the Undead Lord rises out of the ground
 const FALL_BANNER = 0.4; // bossFall: the Lord has sunk by here; the total rolls after it
 const REVIVE_GLOW = '#b8f4ff';
+/**
+ * Part 3 Task 8 (the demo's soldier): the power-up's tokens (fill, ink), their auras (dark, mid, light) and flashes
+ * (rgb), READY's gold; the flash's length and peaks (the demo's .45 and .5 at .8), the sparks (40 a token, over
+ * `sparkMs`), the soldier's rise after the wheel (`rise`: an opening summon's, as legionSummon), the aura's size (× the
+ * soldier's art), a token's pop (`pop`, to `peak`), and the least text size (CSS px).
+ */
+const POWER = {
+  atk: { fill: '#ff8a2a', ink: '#07040a', aura: ['#a8400a', '#ff8a2a', '#fff3b0'], flash: [255, 138, 42] },
+  hp: { fill: '#5fd16a', ink: '#07040a', aura: ['#1a6a2a', '#5fd16a', '#d8ffe0'], flash: [95, 209, 106] },
+  legion: { fill: '#b46aff', ink: '#ffffff', aura: ['#5a2a9a', '#b46aff', '#fff3b0'], flash: [180, 106, 255] },
+  ready: { aura: ['#a87a10', '#ffd04a', '#fff6c8'], flash: [255, 208, 74] },
+  flash: { ms: 350, token: 0.36, ready: 0.4 }, sparks: 40, sparkMs: 600, rise: 700, aura: { w: 1.9, h: 1.33 }, pop: 300, peak: 1.15, least: 9,
+};
+const TOKEN_EASE = cubicBezier(0.5, -0.3, 0.7, 1); // the demo's token transitions: a small wind-up, then in
 const BONE_SHARD = '#E8E2CF'; // FX-08's debris (gold on a crit)
 const CLAWS = { soul: '#8AFFC8', purple: '#C07BFF' }; // B4 / K6: soul-green, purple for the Lich King and the Lord
 
@@ -885,7 +901,16 @@ export function beatFx(beat, t, reduced, speed = 1) {
     case 'enterFeature':
       if (k >= 0.1 && k < BURN[1] - 0.1) fx.shake = 2.5;
       break;
+    case 'takeover':
     case 'summon': {
+      // Part 3 Task 8: a power-up flashes the window in each token's colour as it arrives, and gold for READY (not
+      // under reduced motion).
+      const plan = powerPlan(beat);
+      if (plan) {
+        fx.flashPower = powerFlash(plan, ms);
+        break;
+      }
+      if (beat.e === 'takeover') break;
       // R6's landing (an opening summon with `from` only; any other summon is drawn as before and has no effects here),
       // in real ms (the slow motion is over by then): the window shakes S1 / S2 / S3 by level and the soldier flashes
       // its type's colour. Level 3: a 25 % white flash, and the dim and the letterbox, in over the hold after the merge
@@ -907,8 +932,19 @@ export function beatFx(beat, t, reduced, speed = 1) {
     }
   }
   if (reduced) Object.assign(fx, { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0 }, 'flashWhite' in fx ? { flashWhite: 0 } : {},
-    'flashRed' in fx ? { flashRed: 0 } : {});
+    'flashRed' in fx ? { flashRed: 0 } : {}, 'flashPower' in fx ? { flashPower: null } : {});
   return fx;
+}
+
+/**
+ * A power-up's window flash `ms` into its beat (powerPlan's `plan`): the last one begun, a token's arrival in its
+ * colour or READY's gold, fading over POWER.flash.ms: { rgb, alpha }, or null.
+ */
+function powerFlash(plan, ms) {
+  const starts = plan.tokens.map(tk => ({ at: tk.arrive, rgb: POWER[tk.kind].flash, peak: POWER.flash.token }));
+  if (plan.ready != null) starts.push({ at: plan.ready, rgb: POWER.ready.flash, peak: POWER.flash.ready });
+  const on = starts.filter(f => ms >= f.at && ms - f.at < POWER.flash.ms).at(-1);
+  return on ? { rgb: on.rgb, alpha: on.peak * (1 - (ms - on.at) / POWER.flash.ms) } : null;
 }
 
 /** ms into a reels beat at progress t, to the µs (so 150 / beatMs · beatMs is 150, not 149.99…). */
@@ -1982,10 +2018,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * The soldier's labels: its bar (fill `hp`, with `trail` or `gain`), the HP shown (the gain while it shows), and
-   * "type · ATK n". A soldier appearing on its platform shows its type alone.
+   * The soldier's labels: its bar (fill `hp`, with `trail` or `gain`; `barW` wide, a fighter's by default), the HP
+   * shown (the gain while it shows), and "type · ATK n". A soldier appearing on its platform shows its type alone.
    */
-  function drawSoldierLabels(sol, box, at, { hp = sol.hp, trail = null, gain = null, typeOnly = false } = {}) {
+  function drawSoldierLabels(sol, box, at, { hp = sol.hp, trail = null, gain = null, typeOnly = false, barW } = {}) {
     const side = at.x === standAt(0).x ? 'left' : 'lane';
     if (typeOnly) {
       drawLabels(box, side, { bar: null, number: null, type: S.soldierLine(sol.type, levelOf(sol)) });
@@ -2003,7 +2039,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       if (textWidth(type, size) > soldierRoom()) type = S.soldierLine(sol.type, levelOf(sol));
     }
     drawLabels(box, side, {
-      bar: { hp, max, color: '#4CFF7A', trail, gain },
+      bar: { hp, max, color: '#4CFF7A', trail, gain, w: barW },
       number: S.lordHp(Math.max(0, Math.round(num(shown))), max),
       type,
     });
@@ -2041,16 +2077,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * A soldier at `at` (+dx, dy). `rise` (0..1) brings it up out of the ground, `labels` fades its labels (0 hides them); `hp`, `trail`, `gain` and `typeOnly` are its labels' (drawSoldierLabels).
+   * A soldier at `at` (+dx, dy). `rise` (0..1) brings it up out of the ground, `labels` fades its labels (0 hides them); `hp`, `trail`, `gain`, `typeOnly` and `barW` (its bar's width) are its labels' (drawSoldierLabels).
    * `flash` lays its silhouette in `tint` over it; `sx`, `sy` scale it about its feet and `rot` turns it about its back
    * foot (degrees). Its labels stay by the platform.
    */
-  function drawSoldier(sol, at, { frame, dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, typeOnly = false } = {}) {
+  function drawSoldier(sol, at, { frame, dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, typeOnly = false, barW } = {}) {
     const rest = soldierArt(sol, at);
     if (!rest) return;
     drawFighter(soldierName(sol), rest, 'left', { frame, dx, dy, alpha, flash, tint, sx, sy, rot, rise },
       // Labels stay by the platform while the fighter lunges.
-      labels > 0 ? () => faded(labels, () => drawSoldierLabels(sol, rest, at, { hp: hp ?? sol.hp, trail, gain, typeOnly })) : null);
+      labels > 0 ? () => faded(labels, () => drawSoldierLabels(sol, rest, at, { hp: hp ?? sol.hp, trail, gain, typeOnly, barW })) : null);
   }
 
   /**
@@ -2581,6 +2617,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const worldFade = e === 'enterFeature' ? 1 - span(t, 0.15, 0.45) : e === 'exitFeature' ? 1 - span(t, 0.15, 0.45) : 1;
     // A V7.2 Feature Spin (it began with a legion beat): recruitment spins, hidden boosts, the entry reveal.
     const legion = !!st.legion && st.world === 'feature';
+    // Part 3 Task 8: an annotated first opening soldier's or later fighter's wheel and power-up (powerPlan).
+    const power = legion ? powerPlan(b) : null;
+    powerLate = null;
     // Real and animation ms into the beat (beatClock): the bodies move, the bars drop and the flashes fade on the
     // animation's clock (held through the hit-stop); the trails, numbers and the strike's marks run in real ms from contact.
     const { ms, anim } = b ? beatClock(b, t, reduced(), spd) : { ms: 0, anim: 0 };
@@ -2623,8 +2662,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     queueMarks = [];
     if (e === 'takeover') {
       const k = st.queue.findIndex(q => q.id === b.soldier);
-      const m = easeInOut(span(t, 0, 0.8));
-      if (k >= 0) {
+      // A power-up's soldier waits in the queue through the wheel, powers up there and marches over its march.
+      const m = power ? easeInOut(span(ms, power.march[0], power.march[1])) : easeInOut(span(t, 0, 0.8));
+      if (k >= 0 && power && ms < power.wheel.end) {
+        drawQueue(st.queue, { hidden: legion });
+        drawQueueCount(st.queue.length);
+      } else if (k >= 0 && power) {
+        drawQueue(st.queue, { slots: st.queue.map((_, j) => (j === k ? null : j > k ? j - m : j)), hidden: legion });
+        drawQueueCount(st.queue.length - 1);
+        powerUp(st, b, power, ms, st.queue[k], queueAt(Math.min(k, QUEUE_SHOWN)));
+      } else if (k >= 0) {
         const slots = st.queue.map((_, j) => (j === k ? null : j > k ? j - m : j));
         drawQueue(st.queue, { slots, hidden: legion });
         drawQueueCount(st.queue.length - 1);
@@ -2648,7 +2695,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (r6 && isObj(b.soldier)) {
       summonLanding(st, b, r6, ms, fx, t);
     } else if (e === 'summon' && isObj(b.soldier) && legion) {
-      legionSummon(st, b, t);
+      if (power) powerSummon(st, b, power, ms); else legionSummon(st, b, t);
     } else if (e === 'summon' && isObj(b.soldier)) {
       const rise = easeOut(span(t, 0.05, 0.6));
       const color = pick(GLOW, b.soldier.type) ?? GLOW[0];
@@ -3012,6 +3059,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       }
     }
+    if (powerLate) powerLate(); // the power-up's tokens and READY, over the fighters
     return total;
   }
 
@@ -3193,6 +3241,242 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.beginPath();
     ctx.arc(c.x, c.y, rad * lerp(1, 2, easeOut(k)), 0, 2 * Math.PI);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  // ----- Part 3 Task 8: the soldier's power-up (the demo's soldier) -----
+  let powerLate = null; // this frame's power-up tokens and READY banner, drawn at the end of drawLane
+
+  /**
+   * The first opening soldier's full power-up (`plan`, powerPlan), `ms` into its summon: nothing during the overlay's
+   * wheel; then it rises from hellfire in its type's glow at the queue's head (as an opening summon does) and powers
+   * up.
+   */
+  function powerSummon(st, b, plan, ms) {
+    if (st.soldier) drawSoldier(st.soldier, standAt(0));
+    if (ms < plan.wheel.end) return;
+    const spot = queueAt(0);
+    const u = (ms - plan.wheel.end) / POWER.rise;
+    if (u < 1) {
+      hellfire(spot, u);
+      glow(spot, pick(GLOW, b.soldier.type) ?? GLOW[0], Math.sin(Math.PI * span(u, 0.1, 0.95)) * 0.9, u);
+    }
+    powerUp(st, b, plan, ms, b.soldier, spot, { rise: easeOut(span(u, 0.15, 0.5)), labels: span(u, 0.45, 0.55) });
+  }
+
+  /**
+   * The power-up (`plan`, powerPlan; beat `b`'s `power`) of soldier `sol` standing at `from`, `ms` into its beat: its
+   * aura in the last token's colour (gold from READY) behind it, scaled 1.08 / 1.14 / 1.2 as the tokens arrive, its
+   * labels rolling from its base ATK and HP to its own (powerShown), the HP bar stretching; each token's 40 sparks from
+   * its body as it arrives; over the march it walks to its place, standAt(0). The tokens fly to where it is drawn now,
+   * so they follow it wherever its place is.
+   */
+  function powerUp(st, b, plan, ms, sol, from, { rise = 1, labels = 1 } = {}) {
+    const to = standAt(0);
+    const shown = powerShown(plan, powerStats(b.power, sol), ms);
+    const k = span(ms, plan.march[0], plan.march[1]); // the demo's march is linear
+    const at = { x: to.x + snap((from.x - to.x) * (1 - k)), y: to.y };
+    const bob = k > 0 && k < 1 ? (Math.floor(ms / 50) % 2) * L.s : 0; // a step every 50 ms (walkBob's at 700 ms)
+    const view = { ...sol, atk: shown.atk, hp: shown.hp, initialHp: shown.hp, maxHp: shown.hp };
+    const rest = soldierArt(view, at) ?? boxAt(at);
+    const box = moved(rest, 0, -bob);
+    const seed = (num(sol.id) * 131 + num(sol.atk) * 7 + num(sol.hp)) | 0;
+    if (shown.aura) aura(box, shown.aura === 'ready' ? POWER.ready.aura : POWER[shown.aura].aura, ms, seed);
+    const B = labelBlock(L);
+    const room = at.x === to.x ? soldierRoom() : Math.floor(L.laneW / 2) - 2 * midGap();
+    drawSoldier(view, at, { dy: -bob, sx: shown.scale, sy: shown.scale, rise, labels, barW: Math.min(room, Math.round(B.barW * shown.bar)) });
+    plan.tokens.forEach((tk, i) => powerSparks(seed + 17 * (i + 1), mid(box), bodyY(box), ms - tk.arrive, POWER[tk.kind].fill));
+    const top = st.boss ? bossMeter().bottom : L.laneTop + L.hudH; // the tokens keep under the Giant's bar
+    powerLate = () => {
+      powerTokens(plan, b.power, { x: mid(box), y: bodyY(box) }, box, ms, top);
+      if (plan.ready != null) readyBanner(ms - plan.ready, top);
+    };
+  }
+
+  /** A token's word: "ATK ×8", "HP ×6", "LEGION ×1.20". */
+  const tokenText = (kind, power) => (kind === 'atk' ? S.atkMult(power.atk) : kind === 'hp' ? S.hpMult(power.hp) : S.legionToken(power.legion));
+
+  /**
+   * The tokens in flight `ms` into a power-up (`plan`): each drops in from above over TL.power.enter (popping 0.2 →
+   * 1.15 → 1 over POWER.pop) to its place, then flies over TL.power.fly into `target` (the soldier's body as it is
+   * drawn, its art `box`), shrinking to 0.3× and fading to 0.3. Tokens that come together (the short one's) stand side
+   * by side (stacked where the window is too narrow). Their places: right of the soldier, under `top` (the stats bar or
+   * the Giant's bar) and clear of the speed button; their words in Jersey, never under 9 CSS px at rest. Clipped to the
+   * window under `top`.
+   */
+  function powerTokens(plan, power, target, box, ms, top) {
+    const live = plan.tokens.filter(tk => ms >= tk.at && ms < tk.arrive);
+    if (!live.length) return;
+    const group = plan.tokens.filter(tk => tk.at === live[0].at);
+    const least = Math.round(POWER.least * L.dpr);
+    const left = L.laneX + L.pad, right = L.laneX + L.laneW - L.pad;
+    const sizeOf = fs => {
+      const bd = Math.max(1, Math.round(fs * 0.11)), padX = Math.round(fs * 0.34);
+      const parts = group.map(tk => ({ tk, str: tokenText(tk.kind, power), w: textWidth(tokenText(tk.kind, power), fs, 400, PIXEL) + 2 * (padX + bd) }));
+      return { fs, bd, h: Math.round(fs * 1.1) + 2 * bd, gap: Math.round(fs * 0.4), parts };
+    };
+    let m = sizeOf(Math.max(least, Math.round(L.font * 1.25)));
+    const rowW = g => g.parts.reduce((n, p) => n + p.w, 0) + g.gap * (g.parts.length - 1);
+    while (m.fs > least && rowW(m) * POWER.peak > right - left) m = sizeOf(m.fs - 1);
+    const row = rowW(m) * POWER.peak <= right - left;
+    const W = row ? rowW(m) : Math.max(...m.parts.map(p => p.w));
+    const H = row ? m.h : m.h * m.parts.length + m.gap * (m.parts.length - 1);
+    // The group's place: its centre a soldier and a half right of the soldier, under `top`, kept in the window (at the
+    // pop's peak) and clear of the speed button in the window's corner.
+    const hw = (W * POWER.peak) / 2, hh = (H * POWER.peak) / 2;
+    let cx = clamp(mid(box) + 1.5 * (box.right - box.left), left + hw, Math.max(left + hw, right - hw));
+    let cy = top + L.pad + hh;
+    if (!L.speedOut && L.speedBottom > 0 && cy - hh < L.speedBottom + L.pad && cx + hw > right - L.speedWidth - L.pad) {
+      if (right - L.speedWidth - L.pad - left >= 2 * hw) cx = right - L.speedWidth - L.pad - hw;
+      else cy = L.speedBottom + 2 * L.pad + hh;
+    }
+    const places = m.parts.map((p, i) => {
+      if (!row) return { x: cx, y: cy - H / 2 + m.h / 2 + i * (m.h + m.gap) };
+      const x0 = cx - W / 2 + m.parts.slice(0, i).reduce((n, q) => n + q.w + m.gap, 0);
+      return { x: x0 + p.w / 2, y: cy };
+    });
+    const T = TL.power;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(L.laneX, top, L.laneW, L.laneBottom - top);
+    ctx.clip();
+    m.parts.forEach((p, i) => {
+      const tk = p.tk;
+      if (!(ms >= tk.at && ms < tk.arrive)) return;
+      const since = ms - tk.at;
+      const place = places[i];
+      let x = place.x, y = place.y, sc = 1, alpha = 1;
+      if (since < T.enter) {
+        y = lerp(top - m.h, place.y, TOKEN_EASE(since / T.enter));
+        const u = since / POWER.pop;
+        if (u < 0.6) { sc = lerp(0.2, POWER.peak, easeOut(u / 0.6)); alpha = u / 0.6; } else if (u < 1) sc = lerp(POWER.peak, 1, easeInOut((u - 0.6) / 0.4));
+      } else {
+        const u = TOKEN_EASE(clamp01((since - T.enter) / T.fly));
+        x = lerp(place.x, target.x, u);
+        y = lerp(place.y, target.y, u);
+        sc = lerp(1, 0.3, u);
+        alpha = lerp(1, 0.3, u);
+      }
+      const z = v => Math.max(1, Math.round(v * sc));
+      const w = z(p.w), h = z(m.h), bd = z(m.bd);
+      const look = POWER[tk.kind];
+      faded(alpha, () => {
+        const bx = Math.round(x - w / 2), by = Math.round(y - h / 2);
+        ctx.fillStyle = '#07040a';
+        ctx.fillRect(bx, by, w, h);
+        ctx.fillStyle = look.fill;
+        ctx.fillRect(bx + bd, by + bd, w - 2 * bd, h - 2 * bd);
+        text(p.str, x, y, { size: z(m.fs), color: look.ink, align: 'center', weight: 400, stroke: null, family: PIXEL });
+      });
+    });
+    ctx.restore();
+  }
+
+  /**
+   * READY FOR BATTLE (the demo's banner) `since` ms after it came: cream on #07040a with a #07040a outline, in a gold
+   * border with a glow, popping (0.2 → 1.15 → 1 over TL.power.ready.pop), in the window's sky under `top`: centred in
+   * the lane's right half, clear of the soldier's labels (smaller to fit there, to L.font × 1.1), else across the lane;
+   * clear of the speed button; never under 9 CSS px.
+   */
+  function readyBanner(since, top) {
+    if (!(since >= 0)) return;
+    const str = S.readyForBattle;
+    const least = Math.round(POWER.least * L.dpr);
+    const dims = fs => {
+      const bd = Math.max(1, Math.round(fs * 0.09));
+      return { fs, bd, w: textWidth(str, fs, 400, PIXEL) + 2 * (Math.round(fs * 0.45) + bd), h: Math.round(fs * 1.15) + 2 * bd };
+    };
+    const fit = (room, floor) => {
+      let d = dims(Math.max(least, Math.round(L.font * 1.5)));
+      while (d.fs > floor && d.w * POWER.peak > room) d = dims(d.fs - 1);
+      return d;
+    };
+    const half = Math.floor(L.laneW / 2);
+    let d = fit(half - 2 * L.pad, Math.max(least, Math.round(L.font * 1.1)));
+    let cx = L.laneX + half + half / 2;
+    if (d.w * POWER.peak > half - 2 * L.pad) {
+      d = fit(L.laneW - 2 * L.pad, least);
+      cx = L.laneX + L.laneW / 2;
+    }
+    const right = L.laneX + L.laneW - L.pad;
+    const u = since / TL.power.ready.pop;
+    const sc = u < 0.6 ? lerp(0.2, POWER.peak, easeOut(u / 0.6)) : u < 1 ? lerp(POWER.peak, 1, easeInOut((u - 0.6) / 0.4)) : 1;
+    const alpha = u < 0.6 ? u / 0.6 : 1;
+    const hw = (d.w * POWER.peak) / 2, hh = (d.h * POWER.peak) / 2;
+    let cy = clamp(bannerBand(L, 1.5).cy, top + L.pad + hh, Math.max(top + L.pad + hh, L.laneBottom - L.pad - hh));
+    if (!L.speedOut && L.speedBottom > 0 && cy - hh < L.speedBottom + L.pad && cx + hw > right - L.speedWidth) cy = Math.max(cy, L.speedBottom + L.pad + hh);
+    const z = v => Math.max(1, Math.round(v * sc));
+    const w = z(d.w), h = z(d.h), bd = z(d.bd);
+    const bx = Math.round(cx - w / 2), by = Math.round(cy - h / 2);
+    faded(alpha, () => {
+      for (const [k, a] of [[3, 0.12], [2, 0.2], [1, 0.3]]) {
+        faded(a, () => { ctx.fillStyle = '#ffd04a'; ctx.fillRect(bx - k * bd, by - k * bd, w + 2 * k * bd, h + 2 * k * bd); });
+      }
+      ctx.fillStyle = '#ffd04a';
+      ctx.fillRect(bx, by, w, h);
+      ctx.fillStyle = '#07040a';
+      ctx.fillRect(bx + bd, by + bd, w - 2 * bd, h - 2 * bd);
+      const fs = z(d.fs);
+      text(str, cx, by + h / 2, { size: fs, color: '#efe6d2', align: 'center', weight: 400, stroke: '#07040a', family: PIXEL, line: Math.max(2, Math.round(fs / 8)) });
+    });
+  }
+
+  /**
+   * The demo's aura behind a powered-up soldier (its art `box`): pixel flame columns POWER.aura × its width and height
+   * wide and tall, rising from its feet and waving with `ms`, light at the bottom, then its colour, dark at the tips
+   * (`colors`: dark, mid, light), with a few seeded sparkles over it.
+   */
+  function aura(box, colors, ms, seed) {
+    const s = L.s;
+    const n = Math.max(6, Math.round((box.w * POWER.aura.w) / s));
+    const H = box.h * POWER.aura.h;
+    const x0 = Math.round(mid(box) - (n * s) / 2);
+    const frame = ms / 16.7; // the demo's frames
+    ctx.save();
+    for (let i = 0; i < n; i++) {
+      const u = (i * 70) / n; // the demo's 70 columns
+      const d = Math.abs(i + 0.5 - n / 2) / (n / 2);
+      if (d > 0.95) continue;
+      const rows = Math.round(((H * (46 + Math.sin(u * 0.5 + frame * 0.3) * 12 + Math.sin(u * 0.17 - frame * 0.2) * 9)) / 70) * (1 - d * d) / s);
+      for (const [a, z, color, alpha] of [[0, 0.3, colors[2], 0.79], [0.3, 0.7, colors[1], 0.64], [0.7, 1, colors[0], 0.49]]) {
+        const y0 = Math.round(rows * a), y1 = Math.round(rows * z);
+        if (y1 <= y0) continue;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = color;
+        ctx.fillRect(x0 + i * s, box.feet - y1 * s, s, (y1 - y0) * s);
+      }
+    }
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = colors[2];
+    const step = Math.floor(frame);
+    for (let j = 0; j < 6; j++) {
+      ctx.fillRect(x0 + Math.floor(rand(seed + step, 2 * j) * n) * s, Math.round(box.feet - H + rand(seed + step, 2 * j + 1) * H * 0.7), s, s);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * A token's 40 sparks (the demo's) from (x, y) `age` ms after it arrived: squares in its `color` with #07040a rims,
+   * thrown out 60–260 demo px (a 1920 px stage, as the window's width), shrinking to 0.3× and fading over
+   * POWER.sparkMs, eased out.
+   */
+  function powerSparks(seed, x, y, age, color) {
+    if (!(age >= 0 && age < POWER.sparkMs)) return;
+    const e = easeOut(age / POWER.sparkMs);
+    const unit = (L.laneW / 1920) * 1.3;
+    ctx.save();
+    ctx.globalAlpha = 1 - e;
+    for (let i = 0; i < POWER.sparks; i++) {
+      const a = rand(seed, 2 * i) * Math.PI * 2;
+      const r = (60 + rand(seed, 2 * i + 1) * 200) * unit * e;
+      const size = Math.max(L.s, Math.round(14 * unit * (1 - 0.7 * e)));
+      const rim = Math.max(1, Math.round(size * 0.2));
+      const px = Math.round(x + Math.cos(a) * r - size / 2), py = Math.round(y + Math.sin(a) * r - size / 2);
+      ctx.fillStyle = '#07040a';
+      ctx.fillRect(px - rim, py - rim, size + 2 * rim, size + 2 * rim);
+      ctx.fillStyle = color;
+      ctx.fillRect(px, py, size, size);
+    }
     ctx.restore();
   }
 
@@ -3567,6 +3851,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
     desaturate(fx.gray); // the whole inside (it does not shake)
     vignette(fx.vignette); // on the window's edges, which do not shake
+    if (fx.flashPower) {
+      // Part 3 Task 8: a power-up token's arrival, or READY, flashes the window in its colour
+      const [r, g, bl] = fx.flashPower.rgb;
+      ctx.fillStyle = `rgba(${r}, ${g}, ${bl}, ${fx.flashPower.alpha.toFixed(3)})`;
+      ctx.fillRect(inside.x, inside.y, inside.w, inside.h);
+    }
     if (r6) {
       // R6: the white flash, the letterbox bars over it (unshaken, inside the window), then the gold banners over them
       if (fx.flashWhite > 0) {

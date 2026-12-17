@@ -7,7 +7,7 @@ import { beatCues, cuesFrom, lagCues, lateCues } from '../src/cues.js'
 // @ts-expect-error plain JS module without types
 import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, MAXWIN, maxWinBolts, PACE, realMs, RESULT, summonMoments, TL, treasureSteps } from '../src/playback.js'
+import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, MAXWIN, maxWinBolts, PACE, realMs, RESULT, stateAt, summonMoments, TL, tapMarks, treasureSteps } from '../src/playback.js'
 
 const st = initialState()
 const hitEv = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
@@ -399,5 +399,67 @@ describe('the Feature result\'s sounds', () => {
     // a late start drops what it missed (an overlay beat), and a V6.1 exitFeature has no sound
     expect(lateCues(ex, cues, realMs(2000), 1)).toEqual(cuesFrom(cues, realMs(2000)))
     expect(beatCues({ e: 'exitFeature' }, st, { i: 4, speed: 1 })).toEqual([])
+  })
+})
+
+describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
+  const hero = (id: number, extra: object = {}) =>
+    ({ id, type: 1, level: 1, hp: 2_304, atk: 1_056, hpMult: 1_200, atkMult: 800, strength: 120, revived: false, ...extra })
+  const a = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 120 },
+    { e: 'summon', world: 'feature', soldier: hero(1), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2), queued: true },
+    { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+  const full = a[2]
+  const cuesOf = (i: number, speed = 1) => beatCues(a[i], stateAt(a, i - 1), { i, speed })
+  /** The real-time `at`s of each `name` cue, in beat ms at `speed`. */
+  const beatMsOf = (cs: any[], name: string, speed = 1) => cs.filter((c) => c.sfx === name).map((c) => Math.round((c.args[0].at * 1000 * speed) / PACE))
+
+  it('the full one: a tick on each stud step while a ring turns, a thunk per ring, a whoosh per token, a rising chime as each arrives, the fanfare at READY', () => {
+    const c = cuesOf(2)
+    const ticks = beatMsOf(c, 'wheelTick')
+    expect(ticks).toHaveLength(40)
+    expect(ticks[0]).toBe(700)
+    expect(ticks.every((ms, k) => ms === 700 + 120 * k)).toBe(true)
+    expect(ticks.at(-1)).toBeLessThan(5500)
+    expect(beatMsOf(c, 'wheelStop')).toEqual([4300, 5500])
+    expect(beatMsOf(c, 'tokenIn')).toEqual([7600, 9950, 12400])
+    expect(beatMsOf(c, 'powerUp')).toEqual([8700, 11050, 13500])
+    expect(c.filter((x: any) => x.sfx === 'powerUp').map((x: any) => x.args[0].k)).toEqual([0, 1, 2]) // pitched up per token
+    expect(beatMsOf(c, 'readyFanfare')).toEqual([14650])
+    // a token's whoosh lasts its drop (TL.power.enter) in real time
+    expect(c.find((x: any) => x.sfx === 'tokenIn').args[0].sec).toBeCloseTo(sec(TL.power.enter), 9)
+    // the summon's chime with the wheel; no big-boost bells (the tokens show the boost)
+    expect(names(c)).toContain('summon')
+    expect(names(c)).not.toContain('boostBig')
+    // the opening summon always plays at 1× (Task 4b)
+    expect(cuesOf(2, 4)).toEqual(c)
+  })
+
+  it('the short one: the wheel at double speed, the three tokens together, no fanfare, at the takeover\'s (battle) speed', () => {
+    for (const speed of [1, 2, 4]) {
+      const c = cuesOf(5, speed)
+      const ticks = beatMsOf(c, 'wheelTick', speed)
+      expect(ticks).toHaveLength(40)
+      expect(ticks.every((ms, k) => Math.abs(ms - (350 + 60 * k)) <= 1), `${speed}×`).toBe(true)
+      expect(beatMsOf(c, 'wheelStop', speed)).toEqual([2150, 2750])
+      expect(beatMsOf(c, 'tokenIn', speed)).toEqual([3400, 3400, 3400])
+      expect(beatMsOf(c, 'powerUp', speed)).toEqual([4500, 4500, 4500])
+      expect(names(c)).not.toContain('readyFanfare')
+      expect(names(c)).not.toContain('boostBig')
+    }
+    // at 4×: a quarter of the 1× times
+    cuesOf(5, 4).forEach((x: any, k: number) => expect(x.args[0].at).toBeCloseTo(cuesOf(5, 1)[k].args[0].at / 4, 9))
+  })
+
+  it('a late start or a tap drops the sounds it passed (the beat has tap marks), never a burst of ticks', () => {
+    expect(tapMarks(full)).toEqual([5850, 6800, 14650, 17450])
+    const c = cuesOf(2)
+    const late = lateCues(full, c, realMs(6000), 1)
+    expect(late.filter((x: any) => x.sfx === 'wheelTick')).toEqual([])
+    expect(late.filter((x: any) => x.sfx === 'powerUp')).toHaveLength(3)
+    expect(cuesFrom(c, realMs(14650)).map((x: any) => x.sfx)).toEqual(['readyFanfare'])
+  })
+
+  it('every sound is an export of src/sfx.js', () => {
+    for (const n of ['wheelTick', 'wheelStop', 'tokenIn', 'powerUp', 'readyFanfare']) expect(typeof (sfxModule as any)[n], n).toBe('function')
   })
 })

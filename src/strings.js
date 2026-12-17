@@ -118,6 +118,23 @@ Object.assign(S, {
   /** "GOLD CHEST ×10": the gold chest's multiplier `m` (a number: 10, 2.5). */
   goldChip: (m) => `GOLD CHEST ×${m}`,
 });
+Object.assign(S, {
+  // Part 3 Task 8: the enhancement wheel (the full-screen overlay) and the soldier's power-up (in the battle window).
+  wheelTitle: 'SOLDIER ENHANCEMENT',
+  /** The rings' tags: the outer ring spins ATK, the inner HP. */
+  wheelTag: { atk: 'ATK', hp: 'HP' },
+  /** The hub's tier, in Roman numerals as the demo has it: "TIER III". */
+  wheelTier: (n) => `TIER ${['I', 'II', 'III'][n - 1] ?? n}`,
+  /** A wedge's value: "×8". */
+  wheelValue: (v) => `×${v}`,
+  /** The space between the result plate's two halves. */
+  wheelGap: '   ',
+  /** The result plate: "ATK ×8   HP ×6" (drawn as its two coloured halves). */
+  wheelPlate: (atk, hp) => `${S.atkMult(atk)}${S.wheelGap}${S.hpMult(hp)}`,
+  /** The Legion Strength token (a number: 1.2): "LEGION ×1.20". */
+  legionToken: (x) => `LEGION ${strengthX(Math.round(x * 100))}`,
+  readyForBattle: 'READY FOR BATTLE',
+});
 /** A multiplier without trailing zeros, grouped: 1.69 → "×1.69", 1.3 → "×1.3", 1234.5 → "×1,234.5". */
 const timesX = (m) => `×${m.toLocaleString('en', { maximumFractionDigits: 2 })}`;
 Object.assign(S, {

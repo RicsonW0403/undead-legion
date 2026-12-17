@@ -1182,7 +1182,9 @@ const holdsUntilDone = (page) => page.evaluate(() => new Promise((resolve) => {
   };
   step();
 }));
-const askedAtBoss = (page) => page.waitForFunction(() => window.__legion.battle.phase === 'choosing', null, { timeout: 30_000 * PACE });
+// The Boss round's first soldier plays its enhancement wheel and power-up (Part 3 Task 8) at 1× whatever the speed:
+// 17,450 beat ms, 26 s real, before the fight, so the Boss beat starts about 59 s in at 4×.
+const askedAtBoss = (page) => page.waitForFunction(() => window.__legion.battle.phase === 'choosing', null, { timeout: 60_000 * PACE });
 
 await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
   // 1. The dialog, before the Lord rises: held on the boss beat at t = 0, at 4× too

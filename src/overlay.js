@@ -4,19 +4,21 @@
 // beatSpeed): a screen's beat ms are t · beatMs(beat, speed). Every screen's beat (the end, the Feature result) always
 // plays at 1×, whatever the speed button says (Task 4b): the big win counts in full.
 //
-// The screens: the big win on a round's end beat (annotate's `end.big`), MAX WIN on a capped round's (`end.max`), and
-// the Feature result on a V7.2 Feature Spin's exitFeature (`exitFeature.result`), after its own big win when it won 10×
-// or more. Later parts add theirs to SCREENS.
+// The screens: the big win on a round's end beat (annotate's `end.big`), MAX WIN on a capped round's (`end.max`), the
+// Feature result on a V7.2 Feature Spin's exitFeature (`exitFeature.result`), after its own big win when it won 10× or
+// more, and the enhancement wheel on a Feature Spin soldier's summon or takeover (`power`, Part 3 Task 8): the wheel,
+// then, while the scene plays the soldier's power-up, nothing drawn but its taps still taken (a tap jumps to READY and
+// on). A takeover's short wheel plays at its beat's (the battle's) speed. Later parts add theirs to SCREENS.
 //
 // Layout: a design box, 1920×1080 in landscape and 1080×1920 in portrait, fitted (contain) to the canvas and centred;
 // the dark veil covers the whole canvas. Everything is clipped to the canvas and every rect is cut to it.
 // Reduced motion (prefers-reduced-motion, or `reducedMotion`) turns off the shake and the full-screen flashes; the
 // pops, the slams, the count, the rays, the rain, the lightning's bolts and the result's rows and flips still play.
-import { PAY_UNIT } from '../server/legion-rules.ts';
+import { PAY_UNIT, RULES } from '../server/legion-rules.ts';
 import { mult } from './format.js';
 import { hash, rand } from './fx.js';
-import { beatMs, beatSpeed, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, MAXWIN, maxWinBolts, maxWinSeed, maxWinValue, RESULT, resultBigLen,
-  resultCount, resultKind, treasureShown } from './playback.js';
+import { beatMs, beatSpeed, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, MAXWIN, maxWinBolts, maxWinSeed, maxWinValue, powerPlan, RESULT, resultBigLen,
+  resultCount, resultKind, TL, treasureShown } from './playback.js';
 import { S } from './strings.js';
 
 const FONT = 'Jersey, Impact, sans-serif';
@@ -76,6 +78,103 @@ const TITLE_LOOK = {
   failed: { stops: [[0, '#d8d0d8'], [1, '#a0302a']], shadow: '#5a1612' },
 };
 
+/**
+ * The enhancement wheel (demo wheel.html), in the demo's own units: its 1000 px ring canvas, centred, drawn `k` × as
+ * large in design px (940). The rims, the rings (`ro` outer ATK, `ri` inner HP), the studs, the hub and its skull, the
+ * pointer's foot (`pointer`, under the ring's centre); `top` is the ring canvas's top in the column (the title and the
+ * plate above it); the rings start turned `start`; the pop peaks at `peak` (less where the box is too small for it);
+ * the wheel fades out over its last `out` ms; `veil` is its fade-in.
+ */
+const WHEEL = {
+  k: 0.94, half: 500, rim: 458, studR: 447, studs: 32, ro: [300, 418], ri: [152, 292], divider: 296, dividerStuds: 20, hub: 150, hubIn: 136,
+  pointer: 478, top: 128, start: { outer: -0.3, inner: 0.5 }, peak: 1.15, out: 250, veil: 200,
+  title: 64, titleTop: 18, plate: 84, plateTop: 12, platePad: [40, 10], plateBorder: 8,
+};
+/** A wedge's colours by value: [light, dark] (demo COL); a value it lacks takes these in turn. */
+const WHEEL_COL = { 2: ['#6a5a80', '#3a2e52'], 4: ['#5fd16a', '#2a7a3a'], 6: ['#3aa0ff', '#1a4a9a'], 8: ['#b46aff', '#5a2a9a'], 10: ['#ff8a2a', '#a8400a'],
+  12: ['#ffd04a', '#a87a10'] };
+const WHEEL_ANY = Object.values(WHEEL_COL);
+/** The default tables' wedges (demo): how many pieces each value is split into, and the rings' orders of pieces. */
+const SPLIT = { 1: { 2: 4, 4: 2, 6: 1, 8: 1 }, 2: { 2: 2, 4: 3, 6: 2, 8: 1, 10: 1 }, 3: { 4: 1, 6: 3, 8: 3, 10: 2, 12: 1 } };
+const ORDER_O = { 1: [2, 4, 2, 6, 2, 4, 2, 8], 2: [4, 2, 6, 4, 8, 4, 2, 6, 10], 3: [6, 8, 4, 10, 6, 8, 12, 6, 10, 8] };
+const ORDER_I = { 1: [2, 6, 4, 2, 8, 2, 4, 2], 2: [2, 4, 10, 6, 4, 8, 2, 6, 4], 3: [8, 6, 10, 6, 12, 8, 4, 6, 10, 8] };
+const ATK = '#ff8a2a';
+const HP = '#5fd16a';
+const TAU = Math.PI * 2;
+const ORANGE_FLASH = [255, 138, 42];
+const GREEN_FLASH = [95, 209, 106];
+
+/** The default rules' table for `tier` (as annotate builds it): [[value, weight]] with no zero weights. */
+function defaultTable(tier) {
+  const fs = RULES.featureSoldiers;
+  return fs.multValues.map((v, i) => [v / 100, fs.multWeights[tier - 1][i]]).filter(([, w]) => w > 0);
+}
+/**
+ * A ring's wedges [{ v, a0, a1 }] (radians clockwise from +x, from 0 round to 2π), each value's wedges together as wide
+ * as its chance in `table` ([[value, weight]]): the demo's pieces (SPLIT) in its order (ORDER_O for the outer ring,
+ * ORDER_I for the inner) for a default table, else one wedge per value in value order.
+ */
+function wheelWedges(table, tier, ring) {
+  const total = table.reduce((n, [, w]) => n + w, 0);
+  const def = defaultTable(tier);
+  const same = [1, 2, 3].includes(tier) && def.length === table.length && def.every(([v, w], i) => v === table[i][0] && w === table[i][1]);
+  const order = same ? (ring === 'outer' ? ORDER_O : ORDER_I)[tier] : table.map(([v]) => v);
+  const weight = new Map(table);
+  let a = 0;
+  return order.map((v) => {
+    const span = (weight.get(v) / total / (same ? SPLIT[tier][v] : 1)) * TAU;
+    const w = { v, a0: a, a1: a + span };
+    a += span;
+    return w;
+  });
+}
+/**
+ * The wheel's seed, from its beat's own fields (the soldier's id, the drawn values, the tier and the wheel's size), so
+ * a replay lands where the round did.
+ */
+function wheelSeed(b) {
+  const id = Number(b.e === 'summon' ? b.soldier?.id : b.soldier) || 0;
+  const p = b.power;
+  return Math.floor(hash(Math.imul(id, 7919) ^ Math.imul(Math.round(p.atk * 100), 31) ^ Math.imul(Math.round(p.hp * 100), 131) ^ (p.tier * 17) ^ (p.full ? 1 : 0)) * 1e6);
+}
+/**
+ * Where a ring lands: one of the wedges of value `v` (seeded), at a point inside its middle 70 %, under the pointer
+ * (+90°) after `turns` whole turns from `start` and the rest of one, clockwise (`dir` 1) or back (−1). { landed (the
+ * wedge's index), target (the ring's turn, radians) }.
+ */
+function landing(wedges, v, seed, k, start, turns, dir) {
+  const all = wedges.map((w, i) => [w, i]);
+  const of = all.filter(([w]) => w.v === v);
+  const list = of.length ? of : all; // (annotate's table always has the drawn value)
+  const [w, i] = list[Math.floor(rand(seed, 2 * k) * list.length)];
+  const point = (w.a0 + w.a1) / 2 + (rand(seed, 2 * k + 1) - 0.5) * (w.a1 - w.a0) * 0.7;
+  const mod = (x) => ((x % TAU) + TAU) % TAU;
+  const base = Math.PI / 2 - point;
+  return { landed: i, target: dir > 0 ? start + turns * TAU + mod(base - start) : start - turns * TAU - mod(start - base) };
+}
+/**
+ * The wheel `w` ms in at full speed (TL.power.wheel; a short one's beat ms × its rate): { at, full, tier, atk, hp,
+ * table, outer, inner, studs }. Each ring { wedges, landed, rot (its turn now: from its start, eased out 1 − (1 − k)^4
+ * from the spin's start to its stop), stopped }; `studs` the chase's step (every `stud` ms while a ring turns, every
+ * `blink` from the plate).
+ */
+function wheelAt(b, plan, w) {
+  const T = TL.power.wheel;
+  const p = b.power;
+  const seed = wheelSeed(b);
+  const ring = (name, k, v, stop, dir) => {
+    const wedges = wheelWedges(p.table, p.tier, name);
+    const start = WHEEL.start[name];
+    const { landed, target } = landing(wedges, v, seed, k, start, TL.power.turns[k], dir);
+    const u = clamp((w - T.start) / (stop - T.start), 0, 1);
+    return { wedges, landed, rot: start + (target - start) * (1 - (1 - u) ** 4), stopped: w >= stop };
+  };
+  const turning = Math.floor((T.inner - T.start) / T.stud);
+  const studs = w < T.start ? 0 : w < T.inner ? Math.floor((w - T.start) / T.stud) : w < T.plate ? turning : turning + 1 + Math.floor((w - T.plate) / T.blink);
+  return { at: w, full: plan.full, tier: p.tier, atk: p.atk, hp: p.hp, table: p.table,
+    outer: ring('outer', 0, p.atk, T.outer, 1), inner: ring('inner', 1, p.hp, T.inner, -1), studs };
+}
+
 // ---------- which screen a beat shows ----------
 
 /** The big win { from, to } `ms` beat ms in: { value, tier, big, plan, ups }. */
@@ -105,6 +204,13 @@ const SCREENS = {
         treasure: r.cleared ? treasureShown(Math.round(r.treasure * 100), at, r.flips) : null };
     },
   },
+  wheel: {
+    on: (b) => powerPlan(b) != null,
+    at(b, ms) {
+      const plan = powerPlan(b);
+      return ms < plan.wheel.end ? wheelAt(b, plan, ms * plan.rate) : { screen: 'powerUp' };
+    },
+  },
   maxWin: {
     on: (b) => b?.e === 'end' && b.max != null && Number.isFinite(b.max.to),
     at(b, ms) {
@@ -122,6 +228,9 @@ const SCREENS = {
  * - result: { ms (from the result's start, after its big win), result (annotate's), kind ('cleared' | 'failed'),
  *   after (a big win came first), count (TOTAL WIN's), treasure (the flip's, hundredths; null before it or failed) }.
  *   An exitFeature's big win shows first as bigWin, its ms from the beat's start.
+ * - wheel: { at (wheel ms at full speed), full, tier, atk, hp, table, outer, inner, studs } (wheelAt); then
+ *   powerUp: {} while the scene plays the power-up (nothing drawn; the overlay still takes the taps that jump through
+ *   it).
  */
 export function overlayAt(state, beat, t, speed = 1) {
   const name = Object.keys(SCREENS).find((k) => SCREENS[k].on(beat));
@@ -322,12 +431,12 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     }
     ctx.restore();
   }
-  /** Scale and alpha of a CSS `pop` (0 → 1.18 at 60 % → 1) `ms` into it, over `len` ms. */
-  function pop(ms, len) {
+  /** Scale and alpha of a CSS `pop` (0.2 → `peak` (1.18) at 60 % → 1) `ms` into it, over `len` ms. */
+  function pop(ms, len, peak = 1.18) {
     if (!(ms < len)) return { k: 1, a: 1 };
     const u = ms / len;
-    if (u < 0.6) { const e = easeOut(u / 0.6); return { k: 0.2 + 0.98 * e, a: e }; }
-    return { k: 1.18 - 0.18 * easeOut((u - 0.6) / 0.4), a: 1 };
+    if (u < 0.6) { const e = easeOut(u / 0.6); return { k: 0.2 + (peak - 0.2) * e, a: e }; }
+    return { k: peak - (peak - 1) * easeOut((u - 0.6) / 0.4), a: 1 };
   }
   /** A CSS `bump` (1 → 1.14 at 35 % → 1). */
   const bump = (ms, len) => (!(ms >= 0 && ms < len) ? 1 : ms / len < 0.35 ? 1 + 0.14 * easeOut(ms / len / 0.35) : 1.14 - 0.14 * easeOut((ms / len - 0.35) / 0.65));
@@ -801,7 +910,192 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     if (!still && won && ms >= T.flip[1] && ms - T.flip[1] < RES.flash) flash(PURPLE, 0.5 * (1 - easeOut((ms - T.flip[1]) / RES.flash)));
   }
 
-  const DRAW = { bigWin: drawBigWin, maxWin: drawMaxWin, result: drawResult };
+  // ----- the enhancement wheel (demo wheel.html; Part 3 Task 8) -----
+  /** A circle of radius `r` device px round (x, y): filled in `fillStyle` and / or stroked `line` px in `stroke`. */
+  function disc(x, y, r, fillStyle, stroke = null, line = 0) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    if (fillStyle) { ctx.fillStyle = fillStyle; ctx.fill(); }
+    if (stroke && line > 0) { ctx.lineWidth = line; ctx.strokeStyle = stroke; ctx.stroke(); }
+  }
+  /** A wedge's path between radii r0 and r1 (device px) from a0 to a1 round (x, y). */
+  function wedgePath(x, y, r0, r1, a0, a1) {
+    ctx.beginPath();
+    ctx.arc(x, y, r1, a0, a1);
+    ctx.arc(x, y, r0, a1, a0, true);
+    ctx.closePath();
+  }
+  /** A wedge's colours: its value's, or for a value the demo has none for, the next in turn by its place in `table`. */
+  const wedgeCol = (v, table) => WHEEL_COL[v] ?? WHEEL_ANY[Math.max(0, table.findIndex(([x]) => x === v)) % WHEEL_ANY.length];
+
+  /**
+   * A ring (wheelAt's) between radii [r0, r1] (demo units, `k` device px each) round (x, y): its wedges in their
+   * colours, turned `rot`; once it has stopped the others dim to .6 and the one it landed on gets a gold outline; then
+   * each wedge's bevel and its value, turning with it.
+   */
+  function drawRing(r, [r0, r1], x, y, k, table) {
+    r.wedges.forEach((wd, i) => {
+      const [light, dark] = wedgeCol(wd.v, table);
+      wedgePath(x, y, r0 * k, r1 * k, wd.a0 + r.rot, wd.a1 + r.rot);
+      const g = ctx.createRadialGradient(x, y, r0 * k, x, y, r1 * k);
+      g.addColorStop(0, dark);
+      g.addColorStop(0.55, light);
+      g.addColorStop(1, dark);
+      ctx.fillStyle = g;
+      ctx.fill();
+      if (r.stopped && i !== r.landed) { ctx.fillStyle = 'rgba(0, 0, 0, .6)'; ctx.fill(); }
+      ctx.lineWidth = 8 * k;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    });
+    r.wedges.forEach((wd) => {
+      const a0 = wd.a0 + r.rot, a1 = wd.a1 + r.rot;
+      // the pixel bevel along its outer edge
+      ctx.beginPath();
+      ctx.arc(x, y, (r1 - 8) * k, a0 + 0.02, a1 - 0.02);
+      ctx.lineWidth = 4 * k;
+      ctx.strokeStyle = 'rgba(255, 255, 255, .18)';
+      ctx.stroke();
+      // its value, along the ring
+      const m = (a0 + a1) / 2, rm = ((r0 + r1) / 2) * k;
+      const size = Math.max(1, Math.round((r1 - r0) * (wd.v >= 10 ? 0.5 : 0.44) * k));
+      ctx.save();
+      ctx.translate(Math.round(x + Math.cos(m) * rm), Math.round(y + Math.sin(m) * rm));
+      ctx.rotate(m + Math.PI / 2);
+      text(S.wheelValue(wd.v), 0, 0, size, wd.v === 12 ? '#fff6c8' : '#ffffff', [{ color: INK, at: ring(5 * k) }]);
+      ctx.restore();
+    });
+    if (r.stopped) {
+      const wd = r.wedges[r.landed];
+      wedgePath(x, y, r0 * k, r1 * k, wd.a0 + r.rot, wd.a1 + r.rot);
+      ctx.lineWidth = 22 * k;
+      ctx.strokeStyle = 'rgba(255, 208, 74, .35)';
+      ctx.stroke();
+      ctx.lineWidth = 10 * k;
+      ctx.strokeStyle = GOLD;
+      ctx.stroke();
+    }
+  }
+  /** A ring's tag (demo tag): `str` in #07040a on `color` in a #07040a frame, centred on (x, y) device px, `k` per unit. */
+  function tag(str, x, y, k, color) {
+    const size = Math.max(1, Math.round(38 * k));
+    ctx.font = `${size}px ${FONT}`;
+    const w = ctx.measureText(str).width + 30 * k;
+    fill(x - w / 2 - 6 * k, y - 28 * k, w + 12 * k, 52 * k, INK);
+    fill(x - w / 2, y - 22 * k, w, 40 * k, color);
+    text(str, x, y - k, size, INK);
+  }
+
+  /**
+   * The enhancement wheel (demo wheel.html; its side cards are left out, the overlay has no room for them in portrait):
+   * the veil; "SOLDIER ENHANCEMENT" over the rings until the result plate; the stone rim, the outer ATK ring and the
+   * inner HP ring, popping in, turning and stopping (wheelAt), each stop a flash in its colour over the wheel (not the
+   * screen, so it plays under reduced motion too); the chasing studs, the hub's skull and "TIER n", the rings' tags and
+   * the pointer; at the plate's time "ATK ×a   HP ×h" pops over the title's place. It fades out over its last ms.
+   */
+  function drawWheel(o) {
+    const T = TL.power.wheel;
+    const w = o.at;
+    const fade = 1 - clamp((w - (T.end - WHEEL.out)) / WHEEL.out, 0, 1);
+    veil(clamp(w / WHEEL.veil, 0, 1) * fade, [[0, 'rgba(30, 8, 40, .55)'], [0.6, 'rgba(0, 0, 0, .88)'], [1, 'rgba(0, 0, 0, .88)']]);
+    // The column: the ring canvas from WHEEL.top (landscape, as the demo) or centred with it (portrait).
+    const D = 2 * WHEEL.half * WHEEL.k;
+    const top = L.portrait ? Math.round((L.DH - WHEEL.top - D) / 2) : 0;
+    const cx = L.DW / 2, cy = top + WHEEL.top + D / 2;
+    // The pop, its peak no larger than keeps the ring canvas (the pointer's foot) in the box.
+    const room = Math.min(cx, L.DW - cx, cy, L.DH - cy) / (WHEEL.half * WHEEL.k);
+    const p = pop(w, T.pop, clamp(room, 1, WHEEL.peak));
+    const k = L.s * WHEEL.k * p.k; // device px per demo unit
+    const x = Math.round(X(cx)), y = Math.round(Y(cy));
+    const table = o.table;
+    ctx.save();
+    ctx.globalAlpha = p.a * fade;
+    // the rims, and the dark ring between the two rings
+    disc(x, y, WHEEL.rim * k, '#2a1f3d', INK, 10 * k);
+    disc(x, y, 438 * k, null, '#6a4a2a', 14 * k);
+    disc(x, y, 426 * k, null, INK, 8 * k);
+    disc(x, y, WHEEL.divider * k, null, INK, 14 * k);
+    drawRing(o.outer, WHEEL.ro, x, y, k, table);
+    drawRing(o.inner, WHEEL.ri, x, y, k, table);
+    // the studs on the rim (every other one lit, chasing) and between the rings
+    for (let i = 0; i < WHEEL.studs; i++) {
+      const a = (i / WHEEL.studs) * TAU, sx = x + Math.cos(a) * WHEEL.studR * k, sy = y + Math.sin(a) * WHEEL.studR * k;
+      const lit = (i + o.studs) % 2 === 0;
+      fill(sx - 11 * k, sy - 11 * k, 22 * k, 22 * k, INK);
+      fill(sx - 7 * k, sy - 7 * k, 14 * k, 14 * k, lit ? PALE : '#a87a10');
+      if (lit) fill(sx - 15 * k, sy - 15 * k, 30 * k, 30 * k, 'rgba(255, 208, 74, .35)');
+    }
+    for (let i = 0; i < WHEEL.dividerStuds; i++) {
+      const a = (i / WHEEL.dividerStuds) * TAU, sx = x + Math.cos(a) * WHEEL.divider * k, sy = y + Math.sin(a) * WHEEL.divider * k;
+      fill(sx - 7 * k, sy - 7 * k, 14 * k, 14 * k, INK);
+      fill(sx - 4 * k, sy - 4 * k, 8 * k, 8 * k, GOLD);
+    }
+    // the hub: the skull and the tier
+    disc(x, y, WHEEL.hub * k, INK);
+    const g = ctx.createRadialGradient(x, y - 40 * k, 10 * k, x, y, WHEEL.hubIn * k);
+    g.addColorStop(0, '#3a2a50');
+    g.addColorStop(1, '#140c20');
+    disc(x, y, WHEEL.hubIn * k, g, '#6a4a2a', 8 * k);
+    sprite(SKULL, { K: INK, W: '#ece4cc', E: '#ff3a2a' }, x, y + 30 * k, 8 * k);
+    text(S.wheelTier(o.tier), x, y + 66 * k, Math.max(1, Math.round(40 * k)), GOLD);
+    // the tags and the pointer at the bottom (its tip on the outer ring)
+    tag(S.wheelTag.atk, x, y - (WHEEL.ro[1] + 2) * k, k, ATK);
+    tag(S.wheelTag.hp, x, y - (WHEEL.ri[1] - 8) * k, k, HP);
+    const py = y + WHEEL.pointer * k;
+    const tri = (pts, color) => {
+      ctx.beginPath();
+      ctx.moveTo(x + pts[0][0] * k, py + pts[0][1] * k);
+      for (const [a, b] of pts.slice(1)) ctx.lineTo(x + a * k, py + b * k);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    tri([[0, -90], [-56, 18], [56, 18]], INK);
+    tri([[0, -72], [-42, 6], [42, 6]], GOLD);
+    tri([[0, -72], [-12, -46], [6, -46]], PALE);
+    // each ring's stop: a flash in its colour over the wheel, .35 fading over T.flash
+    for (const [at, [r, gr, b]] of [[T.outer, ORANGE_FLASH], [T.inner, GREEN_FLASH]]) {
+      const since = w - at;
+      if (since >= 0 && since < T.flash) disc(x, y, WHEEL.rim * k, `rgba(${r}, ${gr}, ${b}, ${(0.35 * (1 - since / T.flash)).toFixed(3)})`);
+    }
+    ctx.restore();
+
+    // "SOLDIER ENHANCEMENT" (64 px, gold on a #07040a outline) until the plate, then the plate in its place.
+    const M = 24;
+    if (w < T.plate) {
+      const size = fitSize(S.wheelTitle, WHEEL.title * L.s, (L.DW - 2 * M) * L.s);
+      ctx.save();
+      ctx.globalAlpha = p.a * fade;
+      text(S.wheelTitle, X(cx), Y(top + WHEEL.titleTop + WHEEL.title / 2), size, GOLD, [{ color: INK, at: ring(5 * L.s) }]);
+      ctx.restore();
+      return;
+    }
+    // The plate: "ATK ×a" in orange and "HP ×h" in green on #07040a, in a gold border with a glow, popping in.
+    const q = pop(w - T.plate, T.platePop, 1.15);
+    const [pad, below] = WHEEL.platePad;
+    const bd = WHEEL.plateBorder;
+    const a = S.atkMult(o.atk), hstr = S.hpMult(o.hp), all = S.wheelPlate(o.atk, o.hp);
+    const size = fitSize(all, WHEEL.plate * L.s, ((L.DW - 2 * M) / 1.15 - 2 * (pad + bd) - 40) * L.s) / L.s; // design px
+    const wAll = widthOf(all, size), wa = widthOf(a, size), wh = widthOf(hstr, size);
+    const bw = wAll + 2 * (pad + bd), bh = size + below + 2 * bd;
+    const bx = cx - bw / 2, by = top + WHEEL.plateTop, oy = by + bh / 2;
+    ctx.save();
+    ctx.globalAlpha = q.a * fade;
+    for (const [d, al] of [[20, 0.12], [12, 0.2], [6, 0.3]]) {
+      ctx.globalAlpha = q.a * fade * al;
+      box(bx - d, by - d, bw + 2 * d, bh + 2 * d, GOLD, q.k, cx, oy);
+    }
+    ctx.globalAlpha = q.a * fade;
+    rings(bx, by, bw, bh, [[0, GOLD], [-bd, INK]], q.k, cx, oy);
+    const fs = Math.max(1, Math.round(size * L.s * q.k));
+    const ty = Y(oy - (below / 2) * q.k);
+    const out = [{ color: INK, at: ring(5 * L.s * q.k) }];
+    text(a, X(cx + (-wAll / 2 + wa / 2) * q.k), ty, fs, ATK, out);
+    text(hstr, X(cx + (wAll / 2 - wh / 2) * q.k), ty, fs, HP, out);
+    ctx.restore();
+  }
+
+  const DRAW = { bigWin: drawBigWin, maxWin: drawMaxWin, result: drawResult, wheel: drawWheel, powerUp: () => {} };
 
   return {
     /** Draws the screen beat `beat` shows at t and `speed` (or clears the canvas); returns overlayAt's answer. */

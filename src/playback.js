@@ -31,6 +31,23 @@ export const TL = {
     featureHold: 900 },
   summon: { frame: 120, bump: 350, toCentre: 300, l3Hold: 320, flight: 450, l3Flight: 700, l3Slow: 600, l3Rate: 0.5, drop: 220,
     tail: 300, l3Tail: 1100, l3Clear: 900 },
+  // Part 3 Task 8 (the demo's wheel and soldier): the enhancement wheel on the overlay, then the soldier's power-up in
+  // the battle window (powerPlan). `wheel` at full speed (a takeover's short one runs at `short.rate`): the rings pop
+  // over `pop`; from `start` the outer (ATK) ring turns `turns[0]` times clockwise to `outer` and the inner (HP) ring
+  // `turns[1]` times the other way to `inner`, each stop a `flash`; the studs chase a step every `stud` while a ring
+  // turns, then blink every `blink`; the result plate pops at `plate` over `platePop`; the wheel ends at `end`. The
+  // power-up from the wheel's end: the first token at `lead`; a token drops in over `enter` and flies into the soldier
+  // over `fly` (the demo's 500 ms wait runs from its drop, so it flies as the drop ends); on arrival its number rolls
+  // over `roll[kind]` and `wait` follows; the soldier grows to `scale[n]` (n tokens in) over `grow`, its HP bar to
+  // `bar[kind]` a fighter's width; "READY FOR BATTLE" pops over `ready.pop` and holds `ready.hold` from its start; the
+  // march over `march`, the soldier back to its size over `shrink`. The short power-up: every token at once, rolls
+  // `short.roll`, marches `short.march`, no READY.
+  power: {
+    wheel: { pop: 450, start: 700, outer: 4300, inner: 5500, flash: 350, plate: 5850, platePop: 400, end: 6800, stud: 120, blink: 90 },
+    turns: [6, 7], lead: 800, enter: 550, fly: 550, roll: { atk: 800, hp: 900, legion: 700 }, wait: 450,
+    scale: [1, 1.08, 1.14, 1.2], grow: 350, shrink: 300, bar: { hp: 1.9, legion: 2.2 }, ready: { pop: 450, hold: 1600 }, march: 1200,
+    short: { rate: 2, roll: 600, march: 600 },
+  },
 };
 
 const EMPTY_READ = { win: null, level: 0, tier: 0, order: [], nudge: null, nearMiss: false, soldierMiss: false, missLines: [] };
@@ -125,6 +142,100 @@ export function summonMoments(ev) {
   return { level, head, merge, flight, drop, land, end: land + (level === 3 ? T.l3Tail : T.tail) };
 }
 
+// ---------- the enhancement wheel and the power-up (Part 3 Task 8) ----------
+
+const isPower = (p) => p != null && typeof p === 'object' && typeof p.full === 'boolean' && Number.isFinite(p.atk) && Number.isFinite(p.hp);
+/** The tokens of a power-up, in order: ATK, HP, and LEGION when the soldier has a Legion Strength other than ×1. */
+const powerKinds = (power) => (power.legion != null ? ['atk', 'hp', 'legion'] : ['atk', 'hp']);
+/**
+ * The wheel and the power-up of a beat with `power` (annotate's: the first Feature Spin soldier's summon, full, or a
+ * later fighter's takeover, short), in beat ms from the beat's start; null for any other beat. { full, rate (the
+ * wheel's speed: 1, or 2 for the short one), wheel (TL.power.wheel's moments at that speed), tokens [{ kind, at (it
+ * appears), arrive, roll [from, to] }], ready (READY FOR BATTLE's start; null in the short one), march [from, to], end
+ * (the beat's length) }. The full one: the wheel 0–6800, then the tokens one by one from 7600, READY and the march; the
+ * short one: the wheel at double speed 0–3400, then every token at once, their rolls together and a shorter march. The
+ * beat's length, its tap marks, the overlay, the scene and the sounds all read it.
+ */
+export function powerPlan(ev) {
+  if ((ev?.e !== 'summon' && ev?.e !== 'takeover') || !isPower(ev.power)) return null;
+  const P = TL.power;
+  const full = ev.power.full === true;
+  const rate = full ? 1 : P.short.rate;
+  const wheel = Object.fromEntries(Object.entries(P.wheel).map(([k, v]) => [k, v / rate]));
+  const token = P.enter + P.fly; // from its drop to its arrival
+  if (!full) {
+    const at = wheel.end;
+    const roll = [at + token, at + token + P.short.roll];
+    const march = [roll[1], roll[1] + P.short.march];
+    return { full, rate, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll] })), ready: null, march, end: march[1] };
+  }
+  let t = wheel.end + P.lead;
+  const tokens = powerKinds(ev.power).map((kind) => {
+    const at = t;
+    const roll = [at + token, at + token + P.roll[kind]];
+    t = roll[1] + P.wait;
+    return { kind, at, arrive: roll[0], roll };
+  });
+  const march = [t + P.ready.hold, t + P.ready.hold + P.march];
+  return { full, rate, wheel, tokens, ready: t, march, end: march[1] };
+}
+/**
+ * The numbers a power-up rolls through, from the soldier's own (its view `sol`: the final ATK and HP, Legion Strength
+ * in): { atk: [base, boosted, final], hp: [base, boosted, final] }, worked back from the final values by the legion and
+ * the multipliers (rounded), so the rolls always end on the soldier's real stats whatever the rules now say.
+ */
+export function powerStats(power, sol) {
+  const steps = (v, m) => {
+    const final = Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0;
+    const boosted = power.legion ? Math.round(final / power.legion) : final;
+    return [m > 0 ? Math.round(boosted / m) : boosted, boosted, final];
+  };
+  return { atk: steps(sol?.atk, power.atk), hp: steps(sol?.hp, power.hp) };
+}
+/**
+ * What the power-up `plan` (powerPlan) shows `ms` beat ms into its beat, the numbers from `stats` (powerStats): { atk,
+ * hp (the label's numbers, rolling 1 − (1 − k)³), bar (the HP bar's width, × a fighter's), scale (the soldier's), aura
+ * (the last token in: 'atk' | 'hp' | 'legion', 'ready' from READY, null before the first and from the march), arrived
+ * (how many tokens are in) }. Rolls that share their time (the short one's) run as one.
+ */
+export function powerShown(plan, stats, ms) {
+  const P = TL.power;
+  const k01 = (v) => Math.min(1, Math.max(0, v));
+  const ease = (k) => 1 - (1 - k01(k)) ** 3;
+  // Each stat's steps: [roll, value after it], merged where two rolls share their start.
+  const stages = (targets) => {
+    const out = [];
+    for (const tk of plan.tokens) {
+      if (!(tk.kind in targets)) continue;
+      if (out.length && out.at(-1).roll[0] === tk.roll[0]) out.at(-1).to = targets[tk.kind];
+      else out.push({ roll: tk.roll, to: targets[tk.kind] });
+    }
+    return out;
+  };
+  const run = (from, list) => {
+    let v = from;
+    for (const st of list) {
+      if (!(ms >= st.roll[0])) break;
+      v = from + (st.to - from) * ease((ms - st.roll[0]) / (st.roll[1] - st.roll[0]));
+      from = st.to;
+    }
+    return v;
+  };
+  const atk = Math.round(run(stats.atk[0], stages({ atk: stats.atk[1], legion: stats.atk[2] })));
+  const hp = Math.round(run(stats.hp[0], stages({ hp: stats.hp[1], legion: stats.hp[2] })));
+  const marching = ms >= plan.march[0];
+  const back = k01((ms - plan.march[0]) / (plan.march[1] - plan.march[0]));
+  const wide = run(1, stages({ hp: P.bar.hp, legion: P.bar.legion }));
+  const bar = marching ? wide + (1 - wide) * back : wide;
+  const inSoFar = plan.tokens.filter((tk) => ms >= tk.arrive);
+  const arrived = inSoFar.length;
+  let scale = 1;
+  inSoFar.forEach((tk, n) => { scale += (P.scale[Math.min(n + 1, P.scale.length - 1)] - scale) * k01((ms - tk.arrive) / P.grow); });
+  if (marching) scale += (1 - scale) * k01((ms - plan.march[0]) / P.shrink);
+  const aura = marching || !arrived ? null : plan.ready != null && ms >= plan.ready ? 'ready' : inSoFar.at(-1).kind;
+  return { atk, hp, bar, scale, aura, arrived };
+}
+
 /**
  * Health-bar trails: the old value held for `hold` ms after contact, then drained over `drain` ms. The Armored Giant's
  * is its bar's pale ghost (decision 18): it catches up 0.4 s after the red, over 0.5 s with ease-in (giantTrail).
@@ -190,6 +301,7 @@ export function beatMs(ev, speed = 1) {
   if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
   if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.bossCritStop - TL.hit.stop;
   if (e === 'reels' && Array.isArray(ev.cells)) return reelsMs(ev);
+  if ((e === 'summon' || e === 'takeover') && isPower(ev.power)) return powerPlan(ev).end;
   if (e === 'summon' && hasFrom(ev)) return summonMoments(ev).end;
   if (e === 'kill') return ev.ahead?.stage != null ? KILL_MS.stage : ev.ahead?.boss === true ? KILL_MS.boss : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
   // A chest its kill already dropped opens at once; any other (a further chest, or one not annotated) drops itself first.
@@ -383,8 +495,12 @@ export function resultCount(r, ms) {
  * The beat ms a tap on its overlay jumps to, ascending (none for a beat with no overlay), the same at every speed (an
  * overlay's beat always plays at 1×; `speed` is the beat's): the big win's count end, then its end (a mark at 0 is
  * dropped); MAX WIN's count end, then its end; a Feature result's big win's marks, then its TOTAL WIN's end and its end.
+ * The wheel and power-up (powerPlan): the full one's result plate, the wheel's end, READY and the end; the short one's
+ * wheel end and its end (a takeover's plays at the battle's speed, but its marks are beat ms all the same).
  */
 export function tapMarks(ev, speed = 1) {
+  const power = powerPlan(ev);
+  if (power) return power.full ? [power.wheel.plate, power.wheel.end, power.ready, power.end] : [power.wheel.end, power.end];
   if (ev?.e === 'end' && isMax(ev.max)) return [MAXWIN.count[1], MAXWIN.len];
   const bigMarks = (big) => {
     const p = bigWinPlan(big.from, big.to);
@@ -543,8 +659,11 @@ function fold(state, ev) {
  * gets `max` { to }: MAX WIN, counting to the cap's multiplier (total / PAY_UNIT). A V7.2 Feature Spin's exitFeature
  * (its `cleared` a boolean) gets `result` (featureResult): its result screen, with the big win before it; the end's
  * `from` is the highest such big win's `to`. The boss beat has `tier` (its Giant's, for the bar's title): one without it
- * gets the Feature Spin's; and `banner` (bossBanner): the reward and the highest Treasure its banner quotes. Every other
- * event is the same object. `rules`: the round's rules (null for the defaults), for the banners that quote them.
+ * gets the Feature Spin's; and `banner` (bossBanner): the reward and the highest Treasure its banner quotes. A V7.2
+ * Feature Spin's first opening soldier (its summon, queued false, as the legion's coffins open) and each later fighter
+ * that takes over (not a revived one) get `power` (powerOf): the enhancement wheel and the power-up, full and short
+ * (Part 3 Task 8). Every other event is the same object. `rules`: the round's rules (null for the defaults), for the
+ * banners that quote them.
  */
 export function annotate(events, rules = RULES) {
   rules ??= RULES; // null: the defaults (the stage and boss banners quote them)
@@ -573,10 +692,21 @@ export function annotate(events, rules = RULES) {
     } else if (ev?.e === 'summon') {
       // A Reinforcement (a purple chest's or the War Horn's): a V7.2 Feature Spin summon once the legion's coffins are
       // all open, as the scene tells them apart. It is the battle's: it plays at the button's speed (beatSpeed).
+      // The first opening soldier of a V7.2 Feature Spin (its first coffin) gets the full wheel and power-up (`power`).
       stageUp = null;
-      const { reinforcement: _, ...rest } = ev;
+      const { reinforcement: _, power: __, ...rest } = ev;
       const late = ev.world === 'feature' && ev.queued === true && was.world === 'feature' && was.legion != null && was.coffins === 0;
-      out.push(late ? { ...rest, reinforcement: true } : 'reinforcement' in ev ? rest : ev);
+      const first = ev.world === 'feature' && ev.queued === false && was.world === 'feature' && was.legion != null && was.coffins > 0
+        && was.coffins === was.legion.count;
+      const power = first ? powerOf(true, was, ev.soldier, rules) : null;
+      out.push(late ? { ...rest, reinforcement: true } : power ? { ...rest, power } : 'reinforcement' in ev || 'power' in ev ? rest : ev);
+    } else if (ev?.e === 'takeover') {
+      // A V7.2 Feature Spin's later fighter taking over (not a revived one) gets the short wheel and power-up.
+      stageUp = null;
+      const { power: _, ...rest } = ev;
+      const taker = was.world === 'feature' && was.legion != null ? was.queue.find((q) => q.id === ev.soldier) : null;
+      const power = taker && taker.revived !== true ? powerOf(false, was, taker, rules) : null;
+      out.push(power ? { ...rest, power } : 'power' in ev ? rest : ev);
     } else if (ev?.e === 'kill') {
       const { boss, ...ahead } = { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage), boss: events[i + 1]?.e === 'boss' };
       stageUp = ahead.stage;
@@ -649,6 +779,34 @@ function featureResult(ev, feature, total, celebrate, flips) {
   };
   if (!ev.cleared) result.left = ev.bossHp != null ? { hp: ev.bossHp, max: ev.bossMaxHp } : { kills: n, quota: ev.quota };
   return result;
+}
+
+/**
+ * A Feature Spin soldier's wheel and power-up (annotate): { full, tier, atk, hp (its multipliers: atkMult and hpMult
+ * / 100), legion (its Legion Strength / 100, null at ×1), table (wheelTable) }; null without a tier or multipliers.
+ * `state` is the world as the soldier enters, `sol` its view.
+ */
+function powerOf(full, state, sol, rules) {
+  const tier = [1, 2, 3].includes(state.featureTier) ? state.featureTier : null;
+  if (tier == null || !Number.isFinite(sol?.atkMult) || !Number.isFinite(sol?.hpMult)) return null;
+  const atk = sol.atkMult / 100;
+  const hp = sol.hpMult / 100;
+  const legion = Number.isFinite(sol.strength) && sol.strength !== 100 ? sol.strength / 100 : null;
+  return { full, tier, atk, hp, legion, table: wheelTable(rules, tier, [atk, hp]) };
+}
+/**
+ * The wheel's table for a Feature Spin of `tier`: [[value, weight]] by value, the rules' multValues (as multipliers)
+ * with their multWeights[tier − 1] (ppm), a value with no weight left out. A drawn value (`drawn`) the rules lack (a
+ * replay under other rules) joins it with the table's smallest weight, so the wheel can always land on what was drawn.
+ */
+function wheelTable(rules, tier, drawn) {
+  const fs = rules?.featureSoldiers;
+  const values = Array.isArray(fs?.multValues) ? fs.multValues : [];
+  const weights = Array.isArray(fs?.multWeights?.[tier - 1]) ? fs.multWeights[tier - 1] : [];
+  const table = values.map((v, i) => [v / 100, weights[i]]).filter(([v, w]) => Number.isFinite(v) && v > 0 && Number.isFinite(w) && w > 0);
+  const least = table.length ? Math.min(...table.map(([, w]) => w)) : 1;
+  for (const v of drawn) if (!table.some(([x]) => x === v)) table.push([v, least]);
+  return table.sort((a, b) => a[0] - b[0]);
 }
 
 // Expand only the opening legion. These cosmetic draws never consume game RNG.

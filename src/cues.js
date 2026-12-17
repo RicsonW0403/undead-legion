@@ -5,7 +5,7 @@
 // battle beat, else 1), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, beatSpeed, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, readBoard, realMs, RESULT, resultBigLen, resultKind, spinStops, summonMoments, tapMarks, TL, treasureSteps } from './playback.js';
+import { beatMs, beatSpeed, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, powerPlan, readBoard, realMs, RESULT, resultBigLen, resultKind, spinStops, summonMoments, tapMarks, TL, treasureSteps } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
@@ -29,6 +29,18 @@ export function beatCues(ev, before, { i, speed }) {
     const plan = bigWinPlan(b.from, b.to);
     for (let ms = 0; ms < plan.count; ms += BIG_TICK_MS) note('bigWinTick', from + ms);
     for (const u of bigWinUps(b, plan)) note('bigWinTier', from + u.ms, { tier: u.tier });
+  };
+  // The enhancement wheel and the power-up (Part 3 Task 8, powerPlan): a tick on each stud step while a ring turns, a
+  // thunk as each ring stops, a whoosh as each token drops in (over its drop), a chime as each arrives (a step higher
+  // for each), and the fanfare with READY FOR BATTLE.
+  const power = (plan) => {
+    const W = plan.wheel;
+    for (let ms = W.start; ms < W.inner; ms += W.stud) add('wheelTick', ms);
+    note('wheelStop', W.outer, { ring: 0 });
+    note('wheelStop', W.inner, { ring: 1 });
+    plan.tokens.forEach((tk) => add('tokenIn', tk.at, { sec: s(TL.power.enter) }));
+    plan.tokens.forEach((tk, k) => note('powerUp', tk.arrive, { k }));
+    if (plan.ready != null) note('readyFanfare', plan.ready);
   };
   const chest = (kind) => {
     if (ev.dropped === true) return cues.push({ sfx: 'chest', args: [kind, { at: 0 }] });
@@ -61,7 +73,13 @@ export function beatCues(ev, before, { i, speed }) {
     }
     case 'summon': {
       const m = summonMoments(ev);
-      if (m) {
+      const plan = powerPlan(ev);
+      if (plan) {
+        // The first opening soldier: its chime as the wheel pops (its boosts are the tokens', not the big-boost
+        // bells').
+        old('summon');
+        power(plan);
+      } else if (m) {
         // The normal world's opening summon (R6): a tick per framed cell, the orbs leave, the flight, the landing.
         ev.from.forEach((_, k) => note('countTick', k * TL.summon.frame, { k }));
         add('orbWhoosh', m.head);
@@ -72,6 +90,8 @@ export function beatCues(ev, before, { i, speed }) {
       break;
     }
     case 'takeover': {
+      const plan = powerPlan(ev);
+      if (plan) { power(plan); break; }
       const taker = legion ? before.queue?.find((q) => q.id === ev.soldier) : null;
       if (taker && !taker.revived && big(taker)) old('boostBig'); // a revived soldier's bells rang at its summon
       break;

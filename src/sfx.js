@@ -356,3 +356,31 @@ export function thunder(o) {
   nz(0.12, 3000, 1500, o, { vol: 0.12 });
   nz(0.9, 400, 90, { ...o, at: (o?.at ?? 0) + 0.04 }, { type: 'lowpass', vol: 0.16 });
 }
+
+// The enhancement wheel and the soldier's power-up (Part 3 Task 8), same { at, pitch } options.
+/** A stud step while the wheel turns: a short, dry click. */
+export function wheelTick(o) { t(2200, 1800, 0.025, o, { type: 'square', vol: 0.03 }); nz(0.02, 3000, 3000, o, { vol: 0.03 }); }
+/** A ring stops (`o.ring` 0 the outer, 1 the inner, a little lower): a heavy wooden thunk and a short ring. */
+export function wheelStop(o) {
+  const f = o?.ring ? 0.85 : 1;
+  t(120 * f, 50 * f, 0.25, o, { vol: 0.3 });
+  nz(0.12, 400 * f, 150 * f, o, { type: 'lowpass', vol: 0.2 });
+  t(660 * f, 660 * f, 0.12, o, { type: 'square', vol: 0.04 });
+}
+/** A token drops in: a falling whoosh over `o.sec`, its drop in real seconds (src/cues.js; 0.55 without it). */
+export function tokenIn(o) { nz(Math.max(0.05, o?.sec ?? 0.55), 4000, 900, o, { q: 1.5, vol: 0.08 }); }
+/** A token reaches the soldier (`o.k` 0-2): a bright rising chime, a major third higher for each, over a soft boom. */
+export function powerUp(o) {
+  const up = 2 ** ((4 * Math.min(2, Math.max(0, o?.k ?? 0))) / 12);
+  const at = o?.at ?? 0;
+  [523.25, 783.99, 1046.5].forEach((f, k) => t(f * up, f * up * 1.02, 0.2, { ...o, at: at + k * 0.05 }, { type: 'triangle', vol: 0.08 }));
+  t(90, 45, 0.3, o, { vol: 0.2 });
+  nz(0.3, 2000, 6000, o, { type: 'highpass', vol: 0.03 });
+}
+/** READY FOR BATTLE: a brass call rising G C E G, then a held chord over a low G. */
+export function readyFanfare(o) {
+  const at = o?.at ?? 0;
+  [392, 523.25, 659.25, 783.99].forEach((f, k) => t(f, f, 0.14, { ...o, at: at + k * 0.1 }, { type: 'sawtooth', vol: 0.06 }));
+  [523.25, 659.25, 783.99].forEach((f) => t(f, f, 0.9, { ...o, at: at + 0.4 }, { type: 'square', vol: 0.04 }));
+  t(98, 98, 0.9, { ...o, at: at + 0.4 }, { type: 'sawtooth', vol: 0.06 });
+}

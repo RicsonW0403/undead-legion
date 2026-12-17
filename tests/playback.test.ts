@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw, stageMult } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, powerPlan, powerShown, powerStats, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
@@ -1060,5 +1060,152 @@ describe('the Feature result (Part 3 Task 3)', () => {
     expect(x).toBe(v61)
     expect(beatMs(x, 1)).toBe(BEAT_MS.exitFeature)
     expect(tapMarks(x, 1)).toEqual([])
+  })
+})
+
+describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
+  // A Heavy Armour I with ATK ×8 and HP ×6 in a tier 3 Feature Spin of two soldiers (Legion Strength ×1.20): the demo's
+  // 110 → 880 → 1,056 and 320 → 1,920 → 2,304.
+  const hero = (id: number, extra: object = {}): SoldierView =>
+    ({ id, type: 1, level: 1, hp: 2_304, atk: 1_056, hpMult: 600, atkMult: 800, strength: 120, revived: false, ...extra })
+  const second = hero(2, { hp: 1_536, atk: 792, hpMult: 400, atkMult: 600 })
+  const monster = { e: 'monster', world: 'feature', stage: 1, tier: 1, config: 0, hp: 5_000, pay: 100, protected: false }
+  const opening = (count = 2, strength = 120): any[] => [
+    { e: 'enterFeature', tier: 3 },
+    { e: 'legion', tier: 3, count, strength },
+    { e: 'summon', world: 'feature', soldier: hero(1, { strength }), queued: false },
+    ...(count > 1 ? [{ e: 'summon', world: 'feature', soldier: { ...second, strength }, queued: true }] : []),
+    monster,
+  ]
+  const events = (): any[] => [...opening(), { e: 'counter', dmg: 2_304, soldierHp: 0 }, { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }]
+  const TIER3 = [[4, 110_000], [6, 350_000], [8, 300_000], [10, 150_000], [12, 90_000]]
+
+  it('the first Feature Spin soldier gets the full wheel and power-up; later ones a short one', () => {
+    const a = annotate(deepFreeze(events()))
+    const full = a[2]
+    const short = a[7]
+    expect(full.power).toEqual({ full: true, tier: 3, atk: 8, hp: 6, legion: 1.2, table: TIER3 })
+    expect(short.power).toEqual({ full: false, tier: 3, atk: 6, hp: 4, legion: 1.2, table: TIER3 })
+    // full: wheel 0–6800 (outer 700–4300, inner 700–5500, result plate 5850), power-up 6800–17450
+    const p = powerPlan(full)
+    expect(p).toMatchObject({ full: true, rate: 1, wheel: { pop: 450, start: 700, outer: 4300, inner: 5500, plate: 5850, end: 6800, stud: 120 } })
+    // each token 1100 ms from its entry to its arrival (it drops in over 550 and flies over 550), its roll, a 450 ms wait
+    expect(p.tokens).toEqual([
+      { kind: 'atk', at: 7600, arrive: 8700, roll: [8700, 9500] },
+      { kind: 'hp', at: 9950, arrive: 11050, roll: [11050, 11950] },
+      { kind: 'legion', at: 12400, arrive: 13500, roll: [13500, 14200] },
+    ])
+    expect(p).toMatchObject({ ready: 14650, march: [16250, 17450], end: 17450 })
+    expect(beatMs(full)).toBe(17450)
+    expect(tapMarks(full)).toEqual([5850, 6800, 6800 + 7850, 17450])
+    // short: wheel at double speed 0–3400, power-up 3400–5700 (three tokens together, rolls 600, march 600)
+    const q = powerPlan(short)
+    expect(q).toMatchObject({ full: false, rate: 2, wheel: { pop: 225, start: 350, outer: 2150, inner: 2750, plate: 2925, end: 3400, stud: 60 } })
+    expect(q.tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp', 'legion'])
+    for (const k of q.tokens) expect(k).toMatchObject({ at: 3400, arrive: 4500, roll: [4500, 5100] })
+    expect(q).toMatchObject({ ready: null, march: [5100, 5700], end: 5700 })
+    expect(beatMs(short)).toBe(5700)
+    expect(tapMarks(short)).toEqual([3400, 5700])
+    // un-annotated, the beats keep their old lengths and have no marks
+    expect(beatMs(events()[2])).toBe(BEAT_MS.summon)
+    expect(beatMs(events()[7])).toBe(BEAT_MS.takeover)
+    expect(tapMarks(events()[7])).toEqual([])
+    expect(powerPlan(events()[2])).toBeNull()
+  })
+
+  it('without Legion Strength (×1, a Reinforcement or a strength of 100) there is no LEGION token and no legion step', () => {
+    const a = annotate(opening(2, 100))
+    expect(a[2].power.legion).toBeNull()
+    const p = powerPlan(a[2])
+    expect(p.tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp'])
+    expect(p).toMatchObject({ ready: 6800 + 5600, end: 6800 + 5600 + 2800 })
+    expect(tapMarks(a[2])).toEqual([5850, 6800, 12400, 15200])
+    // a Reinforcement taking over (strength 100): the short one, two tokens, the same 5700 ms
+    const reinforcement = { ...second, id: 3, strength: 100 }
+    const ev = [...events(), { e: 'featureChest', world: 'feature' }, { e: 'summon', world: 'feature', soldier: reinforcement, queued: true },
+      { e: 'counter', dmg: 2_000, soldierHp: 0 }, { e: 'fall', soldier: 2 }, { e: 'takeover', soldier: 3 }]
+    const b = annotate(ev)
+    expect(b[9].power).toBeUndefined() // its summon: no wheel (it is revealed as it takes over)
+    expect(b[12].power).toMatchObject({ full: false, legion: null })
+    expect(powerPlan(b[12]).tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp'])
+    expect(beatMs(b[12])).toBe(5700)
+  })
+
+  it('none for a queued opening soldier, a revived soldier, a V6.1 Feature Spin (no legion) or the normal world; on the real beats, never a recruit spin', () => {
+    const a = annotate(events())
+    expect(a.filter((x: any) => x.power).map((x: any) => x.e)).toEqual(['summon', 'takeover'])
+    expect(a[3].power).toBeUndefined() // the second opening soldier waits in the queue
+    // a revived soldier taking over keeps today's look: no wheel
+    const revived = [...events().slice(0, 7), { e: 'revive', soldier: hero(1, { hp: 1_152, atk: 528, revived: true }) }, { e: 'takeover', soldier: 2 },
+      { e: 'counter', dmg: 2_000, soldierHp: 0 }, { e: 'fall', soldier: 2 }, { e: 'takeover', soldier: 1 }]
+    const r = annotate(revived)
+    expect(r[8].power).toMatchObject({ full: false })
+    expect(r[11].power).toBeUndefined()
+    expect(beatMs(r[11])).toBe(BEAT_MS.takeover)
+    // V6.1: no legion beat
+    const v61 = annotate([{ e: 'enterFeature', tier: 2 }, { e: 'summon', world: 'feature', soldier: hero(1, { strength: undefined }), queued: false },
+      { e: 'summon', world: 'feature', soldier: hero(2, { strength: undefined }), queued: true }, { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    expect(v61.some((x: any) => 'power' in x)).toBe(false)
+    expect(annotate([{ e: 'summon', world: 'normal', soldier: sold(1), queued: false }])[0]).not.toHaveProperty('power')
+    // playbackBeats: the recruit spins carry none; the wheel is on the summon itself
+    const beats = playbackBeats(events())
+    expect(beats.filter((b: any) => b.power).map((b: any) => b.e)).toEqual(['summon', 'takeover'])
+    expect(beats.filter((b: any) => b.recruit).every((b: any) => !('power' in b))).toBe(true)
+    // idempotent; a stale power is replaced or dropped; the input is not changed
+    expect(annotate(a)).toEqual(a)
+    expect(annotate(a.map((x: any) => (x.e === 'takeover' || x.e === 'summon' ? { ...x, power: { full: true, atk: 2, hp: 2 } } : x)))).toEqual(a)
+  })
+
+  it("the wheel's table: the rules' multValues with multWeights[tier − 1], no zero weights; a drawn value the rules lack still gets a wedge", () => {
+    const tableOf = (tier: number, rules?: any, extra: object = {}) =>
+      annotate([{ e: 'enterFeature', tier }, { e: 'legion', tier, count: 1, strength: 163 }, { e: 'summon', world: 'feature', soldier: hero(1, extra), queued: false }], rules)[2].power.table
+    expect(tableOf(1, undefined, { atkMult: 800, hpMult: 200 })).toEqual([[2, 600_000], [4, 250_000], [6, 100_000], [8, 50_000]])
+    expect(tableOf(2, undefined, { atkMult: 800, hpMult: 200 })).toEqual([[2, 260_000], [4, 400_000], [6, 220_000], [8, 90_000], [10, 30_000]])
+    expect(tableOf(3)).toEqual(TIER3)
+    const rules = { ...RULES, featureSoldiers: { ...RULES.featureSoldiers, multValues: [300, 500], multWeights: [[500_000, 500_000], [1_000_000, 0], [0, 1_000_000]] } }
+    expect(tableOf(1, rules, { atkMult: 300, hpMult: 500 })).toEqual([[3, 500_000], [5, 500_000]])
+    // a replay under other rules: the drawn ×8 and ×6 join the table with its smallest weight
+    expect(tableOf(2, rules, { atkMult: 800, hpMult: 600 })).toEqual([[3, 1_000_000], [6, 1_000_000], [8, 1_000_000]])
+  })
+
+  it('speed: the full power-up rides the opening summon at 1×; the short one plays at the takeover\'s (battle) speed', () => {
+    const a = annotate(events())
+    expect(beatSpeed(a[2], 4)).toBe(1)
+    expect(beatSpeed(a[7], 4)).toBe(4)
+    const t = timeline(a, 4)
+    expect(t[2].ms).toBe(17450 * PACE)
+    expect(t[7].ms).toBe((5700 * PACE) / 4)
+    expect(tapMarks(a[7], 4)).toEqual([3400, 5700])
+  })
+
+  it('the numbers roll from the base to the boosted value, then by the legion, ending on the soldier\'s own ATK and HP', () => {
+    const [full] = annotate(events()).filter((x: any) => x.e === 'summon' && x.power)
+    const stats = powerStats(full.power, full.soldier)
+    expect(stats).toEqual({ atk: [110, 880, 1_056], hp: [320, 1_920, 2_304] })
+    const p = powerPlan(full)
+    const at = (ms: number) => powerShown(p, stats, ms)
+    expect(at(0)).toMatchObject({ atk: 110, hp: 320, bar: 1, scale: 1, aura: null, arrived: 0 })
+    expect(at(8700)).toMatchObject({ atk: 110, arrived: 1, aura: 'atk' })
+    expect(at(8700 + 400).atk).toBeGreaterThan(110)
+    expect(at(8700 + 400).atk).toBeLessThan(880)
+    expect(at(9500)).toMatchObject({ atk: 880, hp: 320 })
+    expect(at(11050 + 450).hp).toBeGreaterThan(320)
+    expect(at(11950)).toMatchObject({ hp: 1_920, arrived: 2, aura: 'hp' })
+    expect(at(11950).bar).toBeGreaterThan(1)
+    expect(at(14200)).toMatchObject({ atk: 1_056, hp: 2_304, arrived: 3, aura: 'legion' })
+    expect(at(14650)).toMatchObject({ aura: 'ready' })
+    expect(at(14650).scale).toBeCloseTo(1.2, 6)
+    expect(at(16250)).toMatchObject({ aura: null })
+    expect(at(17450)).toMatchObject({ atk: 1_056, hp: 2_304, bar: 1, scale: 1 })
+    // scales 1.08, 1.14, 1.2 as each token arrives
+    expect(at(9400).scale).toBeCloseTo(1.08, 6)
+    expect(at(11950).scale).toBeCloseTo(1.14, 6)
+    // the short one: all at once, over 600 ms
+    const short = annotate(events())[7]
+    const s2 = powerStats(short.power, second)
+    expect(s2).toEqual({ atk: [110, 660, 792], hp: [320, 1_280, 1_536] })
+    const q = powerPlan(short)
+    expect(powerShown(q, s2, 4500)).toMatchObject({ atk: 110, hp: 320, arrived: 3 })
+    expect(powerShown(q, s2, 5100)).toMatchObject({ atk: 792, hp: 1_536 })
   })
 })
