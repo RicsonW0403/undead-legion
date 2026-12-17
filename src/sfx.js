@@ -300,3 +300,15 @@ export function crystalFeature(o) {
   t(55, 55, 1, o, { vol: 0.3 });
   [[110, 0.99], [130.81, 1.01], [164.81, 1]].forEach(([f, d]) => t(f * d, f * d, 1, o, { type: 'sawtooth', vol: 0.06 }));
 }
+
+// The big win (decision 18), same { at, pitch } options.
+/** A big win's count tick: a short high square blip. */
+export function bigWinTick(o) { t(1568, 1568, 0.035, o, { type: 'square', vol: 0.035 }); }
+/** A big win's tier-up (`o.tier` 0-3): a rising square fanfare and a bright chord, a whole tone higher per tier. */
+export function bigWinTier(o) {
+  const up = 2 ** ((2 * Math.min(3, Math.max(0, o?.tier ?? 0))) / 12);
+  const at = o?.at ?? 0;
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, k) => t(f * up, f * up, 0.12, { ...o, at: at + k * 0.08 }, { type: 'square', vol: 0.06 }));
+  [523.25, 659.25, 783.99].forEach((f) => t(f * up, f * up, 0.7, { ...o, at: at + 0.32 }, { type: 'triangle', vol: 0.07 }));
+  nz(0.4, 5000, 9000, { ...o, at: at + 0.32 }, { type: 'highpass', vol: 0.04 });
+}

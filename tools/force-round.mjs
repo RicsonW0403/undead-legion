@@ -1,7 +1,7 @@
 // Finds a seeded round of a given shape and prints a ?force= string that replays it exactly in local mode, with the
 // beat indexes worth a screenshot. Every draw of the round (and of its reel layout) is recorded as label:value, so
 // src/local-backend.js forcedDraw serves them back in order; the string is checked by replaying it here first.
-// Usage: node tools/force-round.mjs [long|takeover|chest|feature|boss|bossFail|revive|horn|crit|counter|stage|woundedHeal] [maxSeed=20000]
+// Usage: node tools/force-round.mjs [long|takeover|chest|feature|boss|bossFail|revive|horn|crit|counter|stage|woundedHeal|bigWin] [maxSeed=20000]
 //   long:     the longest round that enters Feature Spin from a chest and comes back (for tools/perf-check.mjs)
 //   takeover: a short round with a Feature Spin takeover
 //   chest:    a short round with a heal and a gold chest
@@ -14,9 +14,11 @@
 //   counter:  the shortest round with a monster's counter
 //   stage:    the shortest round with a kill whose look-ahead (annotate in src/playback.js) has a stage rise
 //   woundedHeal: the shortest round whose first heal lands on a wounded soldier, its gain a quarter of the bar or more
+//   bigWin:   the shortest round whose end plays a big win (annotate's end.big: 10× or more), below 100× and with no
+//             Feature Spin, so Auto goes on after it
 import { pathToFileURL } from 'node:url';
 import { playRound } from '../server/engine.ts';
-import { RULES, seededDraw } from '../server/legion-rules.ts';
+import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts';
 import { forcedDraw } from '../src/local-backend.js';
 import { annotate, stateAt } from '../src/playback.js';
 
@@ -54,6 +56,7 @@ const SHAPES = {
   counter: { ok: ev => has(ev, 'counter'), score: ev => -ev.length },
   stage: { ok: ev => annotate(ev).some(x => x.e === 'kill' && x.ahead.stage != null), score: ev => -ev.length },
   woundedHeal: { ok: ev => woundedHeal(ev)?.shown >= 0.25, score: ev => -ev.length },
+  bigWin: { ok: ev => !!annotate(ev).at(-1)?.big && ev.at(-1).total < 100 * PAY_UNIT && !has(ev, 'enterFeature'), score: ev => -ev.length },
 };
 
 /** A draw that records every (label, value) it serves. */

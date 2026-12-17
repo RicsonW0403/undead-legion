@@ -3309,7 +3309,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       faded(span(k, 0.62, 0.72), () => drawBanner(tier ? S.tierBanner(tier) : S.feature,
         { color: '#f0c8ff', edge: 'rgba(200, 110, 255, .6)' }));
     }
-    if (e === 'end' && (b.capped || num(b.total, st.total) > 0)) { // a round that won nothing shows no end banner
+    // A round that won nothing shows no end banner; one with a big win shows it on the overlay (src/overlay.js) instead.
+    if (e === 'end' && !b.big && (b.capped || num(b.total, st.total) > 0)) {
       const sum = num(b.total, st.total);
       const str = b.capped ? S.maxWin(mult(sum)) : S.totalBanner(mult(sum));
       // Below its cost the round gets the total, but no celebration (and a quieter colour).

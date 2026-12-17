@@ -1,8 +1,8 @@
 // The playback model: pure, no DOM. An event script is folded into a SceneState (the shape src/scene.js reads), each
 // event gets a duration, and the balance stays held back until the round has played.
-import { coins } from './format.js';
+import { coins, mult } from './format.js';
 import { trailValue, warp } from './fx.js';
-import { PAY_UNIT, seededDraw } from '../server/legion-rules.ts';
+import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts';
 import { LINES, linesOf, layoutReels } from '../server/reels.ts';
 import { S } from './strings.js';
 
@@ -148,11 +148,14 @@ export const realMs = (ms, speed = 1) => (ms * PACE) / speed;
 export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or a name like 'toString') still gets a beat
 
 /**
- * A beat's length at 1×. Own keys only, so an inherited name such as 'toString' can't give NaN. A round that wins
- * nothing ends at once (its end beat lasts 0 ms, with no banner): the next spin follows straight on.
+ * A beat's length in beat ms at `speed` (it plays in beatMs(ev, speed) / speed real ms). Every beat but an overlay's is
+ * the same at every speed; the big win at 4× is its own 3600 (decision 18). Own keys only, so an inherited name such
+ * as 'toString' can't give NaN. A round that wins nothing ends at once (its end beat lasts 0 ms, with no banner): the
+ * next spin follows straight on.
  */
-export function beatMs(ev) {
+export function beatMs(ev, speed = 1) {
   const e = ev?.e;
+  if (e === 'end' && isBig(ev.big)) return bigWinPlan(ev.big.from, ev.big.to, speed).len;
   if (e === 'end' && noWinEnd(ev)) return 0;
   if (e === 'exitFeature' && ev.cleared === false) return FAILED_EXIT_MS;
   if (e === 'enterFeature') return ENTER_FEATURE_MS[Math.min(Math.max(Math.trunc(Number(ev.tier)) || 1, 1), 3) - 1];
@@ -193,6 +196,77 @@ export function beatWarps(ev) {
 export function beatClock(ev, t, reduced) {
   const ms = t * beatMs(ev);
   return { ms, anim: reduced ? ms : warp(ms, beatWarps(ev)) };
+}
+
+// ---------- the big win (decision 18) ----------
+
+/** The big win's tiers, by the multiplier the count passes (the look is src/overlay.js's). */
+export const BIG_TIERS = [
+  { min: 10, title: S.bigWinTiers[0] },
+  { min: 50, title: S.bigWinTiers[1] },
+  { min: 200, title: S.bigWinTiers[2] },
+  { min: 1000, title: S.bigWinTiers[3] },
+];
+/** The tier a multiplier has reached: −1 below 10×, else 0..3 (BIG, MEGA, EPIC, LEGENDARY). */
+export function bigWinTier(x) {
+  let tier = -1;
+  BIG_TIERS.forEach((t, i) => { if (x >= t.min) tier = i; });
+  return tier;
+}
+/** In beat ms: the count, the hold on the final number after it, and the hold at 4× (0.9 s real). */
+export const BIG_WIN_MS = { hold: 1500, fast: 3600, minOn: 1500, max: 9000, base: 2500, perDecade: 2000 };
+const countMs = (x) => Math.min(BIG_WIN_MS.max, BIG_WIN_MS.base + BIG_WIN_MS.perDecade * Math.log10(x));
+/**
+ * The big win's timeline in beat ms, from `from`× to `to`× (`from` 0, or what an earlier big win of the round showed):
+ * { count, hold, len }. The count lasts min(9 s, 2.5 s + 2 s · log10 to); counting on from `from`, the difference of
+ * the two, at least 1.5 s. 2× plays the same plan twice as fast; at 4× there is no count, only the final number and
+ * tier for 3600 beat ms (0.9 s real).
+ */
+export function bigWinPlan(from, to, speed = 1) {
+  if (speed >= 4) return { count: 0, hold: BIG_WIN_MS.fast, len: BIG_WIN_MS.fast };
+  const count = from > 0 ? Math.max(BIG_WIN_MS.minOn, Math.round(countMs(to) - countMs(from))) : Math.round(countMs(to));
+  return { count, hold: BIG_WIN_MS.hold, len: count + BIG_WIN_MS.hold };
+}
+const BIG_EASE = 2.2;
+/** The count's multiplier `ms` beat ms into the plan: from `from` to `to`, eased out (1 − (1 − k)^2.2). */
+export function bigWinValue(from, to, ms, plan) {
+  const k = plan.count > 0 ? Math.min(1, Math.max(0, ms / plan.count)) : 1;
+  if (k >= 1) return to;
+  return from + (to - from) * (1 - (1 - k) ** BIG_EASE);
+}
+/**
+ * The tier-ups of a big win { from, to }: [{ tier, ms }], each tier above `from`'s that `to` reaches, at the beat ms
+ * the count passes it (the ease inverted). At 4× (no count) only the final tier, at 0. The pop and the fanfare use it.
+ */
+export function bigWinUps(big, plan) {
+  const top = bigWinTier(big.to);
+  if (plan.count <= 0) return top > bigWinTier(big.from) ? [{ tier: top, ms: 0 }] : [];
+  const out = [];
+  for (let tier = bigWinTier(big.from) + 1; tier <= top; tier++) {
+    const u = (BIG_TIERS[tier].min - big.from) / (big.to - big.from);
+    out.push({ tier, ms: (1 - (1 - u) ** (1 / BIG_EASE)) * plan.count });
+  }
+  return out;
+}
+const isBig = (big) => big != null && typeof big === 'object' && Number.isFinite(big.to);
+/**
+ * The end beat's big win: { from, to } multipliers when it plays one (a higher tier than `from`'s), else null. A round
+ * that pays less than it cost (a buy below its price: `spent`, pay units) is never celebrated, as resultLine says.
+ */
+function endBig(ev, from) {
+  if (ev.capped === true || !Number.isFinite(ev.total)) return null;
+  if (Number.isFinite(ev.spent) && ev.total < ev.spent) return null;
+  const to = Math.round(ev.total) / PAY_UNIT;
+  return bigWinTier(to) > bigWinTier(from) ? { from, to } : null;
+}
+/**
+ * The beat ms a tap on its overlay jumps to, ascending (none for a beat with no overlay): the big win's count end,
+ * then its end. A mark at 0 (4×, no count) is dropped.
+ */
+export function tapMarks(ev, speed = 1) {
+  if (ev?.e !== 'end' || !isBig(ev.big)) return [];
+  const p = bigWinPlan(ev.big.from, ev.big.to, speed);
+  return [p.count, p.len].filter((m, k, a) => m > 0 && a.indexOf(m) === k);
 }
 
 /** The end of a round that won nothing (and wasn't capped): no end banner, no hold. */
@@ -328,10 +402,13 @@ function fold(state, ev) {
  * it, in order ('heal' | 'gold' | 'feature'), and the next monster's stage when it is higher than the world's stage at
  * the kill and no enterFeature / exitFeature / boss / end comes first (else null); a kill straight before the Undead
  * Lord also gets `boss: true`. Each chest gets `dropped`: true for the first chest after a kill (the kill beat already
- * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. Every other
- * event is the same object.
+ * dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
+ * of a round that won 10× or more (and was not capped) gets `big` { from, to }: the big win's multipliers, counted from
+ * `from` (what an earlier big win of the round showed; 0 for now) to the round's total. Every other event is the same
+ * object. `rules`: the round's rules (null for the defaults), for the banners that quote them.
  */
-export function annotate(events) {
+export function annotate(events, rules = RULES) {
+  rules ??= RULES; // null: the defaults (the stage and boss banners of later parts read them)
   const out = [];
   let s = initialState();
   let stageUp = null; // the stage a kill's banner announced, while its chests play
@@ -349,6 +426,12 @@ export function annotate(events) {
       const { boss, ...ahead } = { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage), boss: events[i + 1]?.e === 'boss' };
       stageUp = ahead.stage;
       out.push({ ...ev, ahead: boss ? { ...ahead, boss } : ahead });
+    } else if (ev?.e === 'end') {
+      // The big win, unless MAX WIN plays (capped). `from`: what a Feature result's big win already showed (0 for now).
+      stageUp = null;
+      const { big: _, ...rest } = ev;
+      const big = endBig(ev, 0);
+      out.push(big ? { ...rest, big } : 'big' in ev ? rest : ev);
     } else if (Object.hasOwn(CHESTS, ev?.e)) {
       const { stageAhead: _, ...chest } = ev;
       out.push(stageUp != null ? { ...chest, dropped: events[i - 1]?.e === 'kill', stageAhead: stageUp } : { ...chest, dropped: events[i - 1]?.e === 'kill' });
@@ -362,10 +445,10 @@ export function annotate(events) {
 
 // Expand only the opening legion. These cosmetic draws never consume game RNG.
 // Keep annotate one-to-one for tools that address the original event indexes.
-export function playbackBeats(events) {
+export function playbackBeats(events, rules) {
   const beats = [];
   let remaining = 0;
-  for (const ev of annotate(events)) {
+  for (const ev of annotate(events, rules)) {
     if (ev?.e === 'legion') remaining = ev.count;
     else if (remaining > 0 && ev?.e === 'summon' && ev.world === 'feature') {
       const { id, type, level } = ev.soldier;
@@ -409,7 +492,7 @@ export function timeline(events, speed = 1) {
   const out = [];
   let at = 0;
   for (let i = 0; i < events.length; i++) {
-    const ms = realMs(beatMs(events[i]), speed);
+    const ms = realMs(beatMs(events[i], speed), speed);
     out.push({ i, at, ms });
     at += ms;
   }
@@ -423,14 +506,16 @@ export function shownBalance(balanceAfter, spin, finished) {
 
 /**
  * The line shown when the round ends, judged against what the round cost (a spin's bet, a buy's price): a refund; a
- * big win (payout ≥ cost and total ≥ 100× the bet); a win (payout ≥ cost); "Won back" (something, but less than the
- * cost: no jingle, however big the total); null for no win (no line: the next spin just follows). A buy that pays
- * less than its price is never celebrated.
+ * big win (payout ≥ cost and total ≥ 10× the bet: its tier and multiplier, "MEGA WIN 63.20×!"); a win (payout ≥
+ * cost); "Won back" (something, but less than the cost: no jingle, however big the total); null for no win (no line:
+ * the next spin just follows). A buy that pays less than its price is never celebrated. (Auto still stops at
+ * BIG_WIN, 100×.)
  */
 export function resultLine(spin) {
   if (spin.refunded) return { text: S.refunded, kind: 'refund' };
   const covered = spin.payout > 0 && spin.payout >= (spin.cost ?? spin.bet);
-  if (covered && spin.total >= BIG_WIN) return { text: S.bigWin(coins(spin.payout)), kind: 'big' };
+  const tier = bigWinTier(spin.total / PAY_UNIT);
+  if (covered && tier >= 0) return { text: S.bigWinLine(BIG_TIERS[tier].title, mult(spin.total)), kind: 'big' };
   if (covered) return { text: S.won(coins(spin.payout)), kind: 'win' };
   if (spin.payout > 0) return { text: S.wonBack(coins(spin.payout)), kind: 'info' };
   return null;

@@ -3,7 +3,7 @@
 // either backend (local or server, the same interface), and its parts are injected so it can be tested in Node:
 //
 //   backend   the backend (src/local-backend.js or src/server-backend.js)
-//   player    { play(events, speed, board), skip(), setSpeed(s), release(), playing }   (src/player.js; its onDone calls onDone below)
+//   player    { play(events, speed, board, rules), skip(), setSpeed(s), release(), playing }   (src/player.js; its onDone calls onDone below)
 //   view      { draw(), line(main, note), show(state, beat, t), reels(), blurSpin(), jingle(), hush(), resize() }
 //             reels(): the reels on screen (null if none), kept on the clean frame a refunded round shows and until a
 //             new spin's columns start
@@ -52,7 +52,7 @@
 // run's own rounds drive it: a slow seen() from an older run, or from a manual round, never moves a newer run.
 import { coins, mult } from './format.js';
 import { autoNext, canSpin, nearestBet, stepBet, validBet } from './game.js';
-import { annotate, playbackBeats, initialState, resultLine, shownBalance, SPEEDS, stateAt } from './playback.js';
+import { playbackBeats, initialState, resultLine, shownBalance, SPEEDS, stateAt } from './playback.js';
 import { onWallet, waitForSpin } from './server-backend.js';
 import { S } from './strings.js';
 
@@ -201,15 +201,17 @@ export function createRounds({
       return;
     }
     if (pauseAt != null) {
-      const n = Math.min(pauseAt, events.length - 1);
+      // The player's beats (recruit spins included), as it plays them: the held frame is the played one, and N is the
+      // index the player's `beat` reports.
+      const beats = playbackBeats(events, st.rules);
+      const n = Math.min(pauseAt, beats.length - 1);
       st.paused = true;
       trace.paused = n;
-      const beats = annotate(events); // as the player plays them, so the held frame is the played one
       view.show(stateAt(beats, n - 1), beats[n], 0.5);
       draw();
       return;
     }
-    player.play(events, st.speed, view.reels()); // the reels on screen stay until the new spin's columns start
+    player.play(events, st.speed, view.reels(), st.rules); // the reels on screen stay until the new spin's columns start
     draw();
   }
 
@@ -555,7 +557,7 @@ export function createRounds({
       line(result);
       try {
         const { spin: last } = await backend.getSpin(me.last.id);
-        if (Array.isArray(last.events) && last.events.length && !st.round && !playing()) view.show(stateAt(playbackBeats(last.events), Infinity));
+        if (Array.isArray(last.events) && last.events.length && !st.round && !playing()) view.show(stateAt(playbackBeats(last.events, st.rules), Infinity));
       } catch { /* the board stays empty */ }
     }
     draw();

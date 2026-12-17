@@ -33,7 +33,7 @@
 //   win at once; the 400 ms guard after each change of role (a second tap on SPIN, a double click, a late tap on STOP). Shots: shots/spin-btn-{idle,stop}-{390x844,844x390}.png.
 // - the hit feel (FX Part 1), at 390×844 and 844×390: forced rounds (tools/force-round.mjs counter, crit, chest,
 //   stage, feature, woundedHeal) held on one beat with ?beat=, then drawn at a ms into it with
-//   __legion.show(n, ms / beatMs(annotate(events)[n])) and checked on that frame's canvas texts: a hit's −n, the crit's
+//   __legion.show(n, ms / beatMs(playbackBeats(events)[n])) and checked on that frame's canvas texts: a hit's −n, the crit's
 //   "Critical! One hit!", the counter's −n, the kill's reward, the stage banner, each chest's flight (heal, gold,
 //   Feature) and landing, the white trail (the monster's new HP, as "hp / max") and a heal's pale-green gain on a wounded
 //   soldier (the healed HP over its summon HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
@@ -57,12 +57,16 @@
 //   shots/art-<name>-<size>.png (tier<T>-lv4, tier<T>-lv8, giant<T>, chest-heal, chest-gold, chest-feature).
 // - Part 2's shots at deviceScaleFactor 3, 390×844 and 844×390: shots/part2-<name>-<size>.png (nudge-before/-after,
 //   nearmiss-framed/-grey, r7-banner, l1/l2/l3-framed/-flight/-landing, spin-btn-idle/-stop).
+// - Part 3's big win (tools/force-round.mjs bigWin) on the full-screen overlay: a tap over SPIN (mouse and finger) jumps
+//   the count to its end and the next ends the round, never reaching SPIN (one spin saved); S skips; ?beat=<end> and
+//   __legion.show(<end>) (the player's beats) draw it at three sizes (shots/bigwin-<size>.png); Auto goes on after it
+//   with the overlay hidden.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { annotate, beatMs, featureBannerMs, PACE, playbackBeats, readBoard, stateAt, summonMoments, TL } from '../src/playback.js';
+import { beatMs, featureBannerMs, PACE, playbackBeats, readBoard, stateAt, summonMoments, tapMarks, TL } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
@@ -86,8 +90,8 @@ const WIN = 'opening:0';
 const FEATURE = featureForce(RULES, 1);
 const BLANK = `opening:${PPM - 1}`;
 
-async function open(params = '', size = PORTRAIT, { autoBattle = true, scale = 1 } = {}) {
-  const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: scale });
+async function open(params = '', size = PORTRAIT, { autoBattle = true, scale = 1, touch = false } = {}) {
+  const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: scale, hasTouch: touch });
   // The harness's auto-picker (not the product's): each frame, if the Auto / Manual Battle dialog shows, record where
   // the round is held and click Auto Battle.
   if (autoBattle) {
@@ -229,8 +233,8 @@ async function playThrough(page, n = 1, timeout = 90_000 * PACE) {
  * Runs a group of checks on a fresh page (fresh storage); a throw is a FAIL line, not the end of the run.
  * `autoBattle` false: no auto-picker (the groups that check the dialog themselves). `scale`: the device pixel ratio.
  */
-async function group(name, params, fn, size, { autoBattle = true, scale = 1 } = {}) {
-  const o = await open(params, size, { autoBattle, scale });
+async function group(name, params, fn, size, { autoBattle = true, scale = 1, touch = false } = {}) {
+  const o = await open(params, size, { autoBattle, scale, touch });
   try { await fn(o); } catch (e) { check(name, false, e.message.split('\n')[0]); }
   const rejections = await o.page.evaluate(() => window.__rejections).catch(() => []);
   check(`${name}: no page errors or unhandled rejections`, !o.errors.length && !rejections.length, [...o.errors, ...rejections].join('; '));
@@ -993,15 +997,16 @@ async function v72Round(label, tag, shape, size, ended, beats) {
     check(`${label} ${sz}: it ends on the round's total`, end.total === events.at(-1).total, `${end.total} ≠ ${events.at(-1).total}`);
     await ended(h, sz, await drawnTexts(page));
   }, size);
+  const played = playbackBeats(events); // ?beat= addresses the player's beats (recruit spins included)
   for (const b of beats) {
-    const n = beatIndex(events, b.name);
+    const n = beatIndex(played, b.name);
     await group(`${label} ${sz} held on ${b.name}`, `force=${force}&speed=4&beat=${n}`, async ({ page }) => {
       await pressSpin(page);
       await page.waitForFunction((n) => window.__legion.paused === n, n);
       const [state, ev] = await page.evaluate(() => window.__legion.frame);
-      const want = stateAt(events, n - 1);
+      const want = stateAt(played, n - 1);
       check(`${label} ${sz} ${b.name}: held on beat ${n}, the scene state as the script folds it (coffins ${want.coffins}, boss ${want.boss?.hp ?? 'none'})`,
-        ev.e === events[n].e && JSON.stringify([state.coffins, state.legion, state.boss]) === JSON.stringify([want.coffins, want.legion, want.boss]) && b.state(state, ev, events),
+        ev.e === played[n].e && JSON.stringify([state.coffins, state.legion, state.boss]) === JSON.stringify([want.coffins, want.legion, want.boss]) && b.state(state, ev, events),
         JSON.stringify({ e: ev.e, coffins: state.coffins, legion: state.legion, boss: state.boss }));
       const want2 = b.texts(ev, events);
       const drawn = await drawnTexts(page);
@@ -1016,7 +1021,8 @@ const legionBanner = (ev) => (ev.count === 1 ? S.loneSoldier(ev.strength) : S.le
 const lordOf = (events) => events.find((e) => e.e === 'boss');
 const COFFIN_BEATS = [
   { name: 'legion', texts: (ev) => [legionBanner(ev)], state: (st) => st.world === 'feature' && st.coffins === 0 },
-  { name: 'legion+1', texts: () => [], state: (st, ev, events) => st.coffins === events.find((e) => e.e === 'legion').count && ev.e === 'summon' },
+  // the first opening soldier, after its recruit spin (legion+1)
+  { name: 'legion+2', texts: () => [], state: (st, ev, events) => st.coffins === events.find((e) => e.e === 'legion').count && ev.e === 'summon' },
   { name: 'boss', texts: (ev) => [S.undeadLord, S.lordHp(ev.hp, ev.hp)], state: (st) => st.boss === null && st.monster === null },
 ];
 for (const size of [PORTRAIT, LANDSCAPE]) {
@@ -1072,12 +1078,12 @@ const FX_BARS_320 = { name: 'bars', shape: 'counter', at: (b) => ({ n: struckAt(
 
 /**
  * One shot of the hit feel: the forced round held on its beat with ?beat=, then drawn at `ms` with __legion.show(n, t),
- * t = ms / beatMs of the annotated beat (the beat's own length, look-ahead included). The canvas texts are those of that
+ * t = ms / beatMs of the player's beat (the beat's own length, look-ahead included). The canvas texts are those of that
  * one frame (window.__texts cleared first); saved as shots/fx-<name>-<size>.png.
  */
 async function fxShot({ name, shape, at, texts }, size) {
   const { events, force } = FX_ROUNDS[shape];
-  const beats = annotate(events);
+  const beats = playbackBeats(events); // the player's beats, as ?beat= and __legion.show address them
   const { n, ms } = at(beats);
   const sz = `${size.width}x${size.height}`;
   const label = `hit feel ${sz} ${name}`;
@@ -1828,6 +1834,100 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
   }, size, { scale: 3 });
 }
 console.log(`the giants' heights (fighter heights, DPR 3): ${giantHeights.map((g) => `${g.name} ${g.size} ${g.f.toFixed(3)} (${g.h} px)`).join('; ')}`);
+
+// ---------- Part 3: the big win on the full-screen overlay (decision 18; Review Focus 1, 2 and 4) ----------
+// A forced round that wins 10× or more (tools/force-round.mjs bigWin: under 100× and no Feature Spin, so Auto goes on).
+const BIG_ROUND = findRound('bigWin');
+const BIG_BEATS = playbackBeats(BIG_ROUND.events);
+const BIG_END = BIG_BEATS.length - 1;
+const BIG_TOTAL = mult(BIG_ROUND.events.at(-1).total);
+const bigWinShows = (page) => page.waitForFunction(() => window.__legion.overlay && window.__legion.index === window.__legion.events.length - 1, null, { timeout: 90_000 });
+const overlayShown = (page) => page.$eval('#overlay', (el) => !el.hidden && el.getClientRects().length > 0);
+const spinCentre = (page) => page.$eval('#spin-btn', (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+/** The frame's t and whether the overlay shows. */
+const bigFrame = (page) => page.evaluate(() => ({ t: window.__legion.frame[2], overlay: window.__legion.overlay, index: window.__legion.index }));
+/** A tap over SPIN: with the mouse (down, a pause, up) or a finger (touchscreen.tap). */
+async function tapSpin(page, touch) {
+  const at = await spinCentre(page);
+  if (touch) return page.touchscreen.tap(at.x, at.y);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.waitForTimeout(80);
+  await page.mouse.up();
+}
+for (const touch of [false, true]) {
+  const how = touch ? 'a finger' : 'the mouse';
+  await group(`big win: a tap with ${how}`, `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
+    await pressSpin(page);
+    await bigWinShows(page);
+    const end = BIG_BEATS[BIG_END];
+    const [count, len] = tapMarks(end, 1);
+    check(`big win (${how}): the end beat carries it (${BIG_TOTAL}) and the overlay shows over the game`, !!end.big && await overlayShown(page)
+      && (await bigFrame(page)).t < count / len, JSON.stringify(await bigFrame(page)));
+    // Any click that reaches SPIN is counted (the button's own guards aside).
+    await page.evaluate(() => { window.__spinClicks = 0; document.getElementById('spin-btn').addEventListener('click', () => { window.__spinClicks++; }); });
+    await page.evaluate(() => window.__texts.clear());
+    await tapSpin(page, touch);
+    await page.waitForTimeout(100);
+    const f = await bigFrame(page);
+    const texts = await drawnTexts(page);
+    check(`big win (${how}): a tap over SPIN jumps the count to its end (${BIG_TOTAL}, the hold) and starts no spin`,
+      f.overlay && f.index === BIG_END && f.t >= count / len - 1e-6 && f.t < 1 && texts.includes(BIG_TOTAL) && texts.includes(S.bigWinTiers[0])
+      && (await save(page)).spins.length === 1, JSON.stringify({ f, n: (await save(page)).spins.length, texts: texts.filter((x) => x.includes('×')) }));
+    // The second tap ends the beat, and with it the round: the overlay hides between the press and the release.
+    await tapSpin(page, touch);
+    await settled(page);
+    await page.waitForTimeout(1000);
+    const h = await hook(page);
+    check(`big win (${how}): the second tap ends the round; the overlay hides and its click never reaches SPIN (no click on it, one spin saved)`,
+      !h.playing && h.seenCount === 1 && !(await overlayShown(page)) && (await save(page)).spins.length === 1
+      && await page.evaluate(() => window.__spinClicks) === 0, JSON.stringify({ playing: h.playing, n: (await save(page)).spins.length, clicks: await page.evaluate(() => window.__spinClicks) }));
+    check(`big win (${how}): the result line names the tier and the win`, h.line === S.bigWinLine(S.bigWinTiers[0], BIG_TOTAL), h.line);
+    check(`big win (${how}): the balance is start − bet + payout`, await balanceText(page) === coins(START - BET + h.spin.payout), await balanceText(page));
+  }, PORTRAIT, { touch });
+}
+await group('big win: the S key skips the round', `force=${BIG_ROUND.force}&speed=2`, async ({ page }) => {
+  await pressSpin(page);
+  await bigWinShows(page);
+  await page.keyboard.press('s');
+  await settled(page);
+  const h = await hook(page);
+  check('big win: S during the big win ends the round on its total; the overlay hides; seen once',
+    !h.playing && h.seenCount === 1 && !(await overlayShown(page)) && (await page.evaluate(() => window.__legion.endState.total)) === BIG_ROUND.events.at(-1).total,
+    JSON.stringify({ playing: h.playing, seen: h.seenCount }));
+});
+for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
+  const sz = `${size.width}x${size.height}`;
+  await group(`big win: ?beat=${BIG_END} draws the overlay ${sz}`, `force=${BIG_ROUND.force}&speed=1&beat=${BIG_END}`, async ({ page }) => {
+    await pressSpin(page);
+    await page.waitForFunction((n) => window.__legion.paused === n, BIG_END);
+    const [, ev, t] = await page.evaluate(() => window.__legion.frame);
+    const texts = await drawnTexts(page);
+    check(`big win ${sz}: held on the end beat (${BIG_END}) at t = 0.5, the overlay shows its count`,
+      ev.e === 'end' && !!ev.big && t === 0.5 && await page.evaluate(() => window.__legion.overlay) && await overlayShown(page) && texts.some((x) => /^\d[\d,]*\.\d\d×$/.test(x)),
+      JSON.stringify({ e: ev.e, t, texts: texts.filter((x) => x.includes('×')) }));
+    // the hook's show(n) addresses the same beats (the player's): its end at the count's end shows the final amount
+    const [count, len] = tapMarks(BIG_BEATS[BIG_END], 1);
+    await page.evaluate(([n, t]) => { window.__texts.clear(); window.__legion.show(n, t); }, [BIG_END, (count + 100) / len]);
+    const late = await drawnTexts(page);
+    check(`big win ${sz}: __legion.show(${BIG_END}) is the same end beat: ${BIG_TOTAL} and ${S.bigWinTiers[0]}`, late.includes(BIG_TOTAL) && late.includes(S.bigWinTiers[0]), late.join(' | '));
+    await page.screenshot({ path: `shots/bigwin-${sz}.png` });
+  }, size);
+}
+await group('big win: Auto goes on after it, the overlay hidden', `force=${BIG_ROUND.force}&speed=2`, async ({ page }) => {
+  await page.click('#auto-btn');
+  await page.click('#auto-menu button[data-n="10"]');
+  await bigWinShows(page);
+  check('big win (Auto): the overlay shows on spin 1', await overlayShown(page));
+  await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing, null, { timeout: 60_000 });
+  const h = await hook(page);
+  check('big win (Auto): after onDone the next spin started by itself (Stop · 9), the overlay hidden',
+    h.playing && (await save(page)).spins.length === 2 && await text(page, '#auto-btn') === S.autoStop(9) && !(await overlayShown(page))
+      && !(await page.evaluate(() => window.__legion.overlay)), JSON.stringify({ n: (await save(page)).spins.length, auto: await text(page, '#auto-btn') }));
+  await page.click('#auto-btn'); // stop Auto
+  await pressStop(page);
+  await settled(page, 2);
+});
 
 await browser.close();
 console.log(failed ? `${failed} check(s) FAILED` : 'all checks passed');

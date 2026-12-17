@@ -836,6 +836,17 @@ describe('the cabinet and the battle window', () => {
     expect(computeLayout(844, 293, 1, 40).crestS).toBe(4)
   })
 
+  it('a big win\'s end beat draws no Total banner and no celebration in the window: the overlay shows it', () => {
+    const total = 63.2 * PAY_UNIT
+    const plain = { e: 'end', total, normal: total, feature: 0, capped: false, spent: PAY_UNIT }
+    const [big] = annotate([plain])
+    expect(big.big).toBeDefined()
+    const st = { ...initialState(), total }
+    expect(textsAt(st, plain, 400)).toContain(S.totalBanner(mult(total)))
+    expect(textsAt(st, big, 400)).not.toContain(S.totalBanner(mult(total)))
+    const rects = (b: any) => callsAt(st, b, 400).filter(([k]) => k === 'fillRect').length
+    expect(rects(big)).toBeLessThan(rects(plain))
+  })
   it('390x844: the Total banner sits in the sky, clear of the fighters\' labels over their heads', () => {
     const calls: Call[] = []
     const sc = createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })

@@ -19,7 +19,7 @@
 //   ?force=<label:value,...>  forces the local backend's draws (src/local-backend.js forcedDraw), for the round and,
 //                       with the 'reel' label, its reel layout; the queues carry over from one spin to the next;
 //   ?speed=1|2|4        the playback speed (else the saved one);
-//   ?beat=N             each round that starts pauses on beat N at t = 0.5 instead of playing (for screenshots);
+//   ?beat=N             each round that starts pauses on beat N (of the player's beats, playbackBeats) at t = 0.5 instead of playing (for screenshots);
 //   window.__legion     the game's state and controls for tools/legion-test.mjs and tools/perf-check.mjs (with
 //                       advanceBattle(ms): the Boss fight's clock jumps ahead, for the 10 s choice; draw(state, beat, t):
 //                       any scene state drawn as a frame, for the art shots).
@@ -49,7 +49,7 @@ import { createHubLink } from './hub.js';
 import { featureForce, soldierRange, spinControls } from './game.js';
 import { createLocalBackend, forcedDraw, localRules, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
-import { annotate, initialState, SPEEDS, stateAt } from './playback.js';
+import { initialState, playbackBeats, SPEEDS, stateAt, tapMarks } from './playback.js';
 import { createPlayer } from './player.js';
 import { createRounds, errorLine } from './rounds.js';
 import { cryptoInt } from './random.js';
@@ -57,7 +57,8 @@ import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
 import { loadArt, withTimeout } from './sprites.js';
-import { beatCues, lagCues } from './cues.js';
+import { beatCues, cuesFrom, lagCues } from './cues.js';
+import { createOverlay } from './overlay.js';
 import { S } from './strings.js';
 import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
 
@@ -200,10 +201,27 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', S.sceneLabel);
   const scene = createScene(canvas, { lineRoom: LINE_ROOM, kingdom, hellfire });
-  let frame = [initialState(), null, 0]; // the last frame drawn, so a resize (or a late background) draws it again
+  // The full-screen overlay (src/overlay.js: the big win), over everything but the dialogs (#modal), drawn with every
+  // scene frame. It shows, and takes taps, only while one of its screens does: a tap on it jumps the beat to its next
+  // tap mark (player.jump) and never reaches what is under it.
+  const overlayEl = document.getElementById('overlay');
+  const overlay = createOverlay(overlayEl);
+  let frame = [initialState(), null, 0, 1]; // the last frame drawn (and its beat's speed), so a resize (or a late background) draws it again
   whenLate(() => scene.render(...frame));
   let frames = 0; // frames the player drew (for the test hook)
-  const show = (state, beat = null, t = 0) => { frame = [state, beat, t]; scene.render(state, beat, t); };
+  /** The overlay for the frame on screen: only while a round plays, or is held on ?beat (else none). */
+  function drawOverlay(live) {
+    const [state, beat, t, speed] = frame;
+    overlay.render(state, live ? beat : null, t, speed);
+    if (overlayEl.hidden !== overlay.active) return;
+    overlayEl.hidden = !overlay.active;
+    if (overlay.active) { overlay.resize(); overlay.render(state, beat, t, speed); } // sized now that it shows
+  }
+  const show = (state, beat = null, t = 0, speed = st.speed, live = player.playing || st.paused) => {
+    frame = [state, beat, t, speed];
+    scene.render(state, beat, t);
+    drawOverlay(live);
+  };
   const sounds = test ? [] : null; // the sounds played, for the test hook only
 
   // The Boss fight's pacing. Its clock is real time (never the playback speed); `skew` moves it ahead (test hook only).
@@ -320,6 +338,37 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     sounds?.push(ev.e);
     for (const c of cues) sfx[c.sfx](...c.args);
   }
+
+  /**
+   * A tap on the overlay: the beat jumps to its next tap mark (player.jump). Its sounds are cut and, if it stays on the
+   * beat, only those from the mark on play again; one that ends the beat starts the next one's (or the round's end).
+   */
+  function tapOverlay() {
+    const [, ev, , speed] = frame;
+    if (!player.playing || !tapMarks(ev, speed).length) return;
+    const i = player.beat;
+    sfx.hush();
+    const ms = player.jump();
+    if (ms == null || !(ms > 0) || !player.playing || player.beat !== i) return;
+    for (const c of cuesFrom(beatCues(ev, player.state, { i, speed }), ms)) sfx[c.sfx](...c.args);
+  }
+  // The overlay swallows its taps: pointerdown is taken here, and the click that follows it (wherever it lands, even
+  // if the overlay hid in between, as when the tap ended the round) is dropped, so SPIN, Buy and Auto never get it.
+  let swallowClickUntil = 0;
+  overlayEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    swallowClickUntil = performance.now() + 700;
+    sfx.unlock();
+    tapOverlay();
+  });
+  document.addEventListener('click', (e) => {
+    if (performance.now() >= swallowClickUntil) return;
+    swallowClickUntil = 0;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  addEventListener('resize', () => { overlay.resize(); drawOverlay(player.playing || st.paused); });
 
   document.addEventListener('visibilitychange', () => {
     // The battle's clock ticks at each change, so a hidden stretch (no frames) is never counted.
@@ -449,6 +498,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     get events() { return trace.events; },
     get done() { return trace.done; },
     get endState() { return trace.endState; },
+    /** Whether the full-screen overlay shows (the big win). */
+    get overlay() { return overlay.active; },
     get paused() { return trace.paused; },
     get seen() { return trace.seen; },
     get seenCount() { return trace.seenCount; },
@@ -477,7 +528,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     setSpeed: (s) => game.setSpeed(s),
     reload: () => game.load(),
     /** Draws beat n of the round on screen at progress t, as ?beat=n does (for screenshots). */
-    show(n, t = 0.5) { const beats = annotate(trace.events); show(stateAt(beats, n - 1), beats[n], t); },
+    show(n, t = 0.5) { const beats = playbackBeats(trace.events, st.rules); show(stateAt(beats, n - 1), beats[n], t, st.speed, true); },
     /** Draws any scene state (with its beat at progress t) on screen, as show does (for the art shots). */
     draw(state, beat = null, t = 0) { show(state, beat, t); },
   };

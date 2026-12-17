@@ -4,16 +4,17 @@
 // turned into real time as the player does (realMs: × PACE / speed), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, featureBannerMs, readBoard, realMs, spinStops, summonMoments, TL } from './playback.js';
+import { beatMs, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, readBoard, realMs, spinStops, summonMoments, TL } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
+const BIG_TICK_MS = 90; // the big win's count ticks this often (beat ms)
 
 /** The cues of beat `i` (event `ev`, played from state `before`) at `speed`: [{ sfx, args }]. */
 export function beatCues(ev, before, { i, speed }) {
   const cues = [];
   const s = (ms) => realMs(ms, speed) / 1000; // beat ms → real seconds
-  const sec = s(beatMs(ev));
+  const sec = s(beatMs(ev, speed));
   // A new sound: its layer is its place in the beat, which sets its pitch.
   const add = (sfx, ms, extra) => cues.push({ sfx, args: [{ at: s(ms), pitch: 0.9 + 0.2 * rand(i, cues.length), ...extra }] });
   // A musical note keeps its exact pitch, so a scale (the stops, the count) always rises.
@@ -99,6 +100,15 @@ export function beatCues(ev, before, { i, speed }) {
     case 'horn': old('horn'); break;
     case 'revive': old('revive'); break;
     case 'bossFall': old('bossFall', sec); break;
+    case 'end': {
+      if (!ev.big) break;
+      // The big win (decision 18): a tick every 90 ms while it counts, a fanfare as it passes each tier (at 4× only
+      // the final tier's, at once).
+      const plan = bigWinPlan(ev.big.from, ev.big.to, speed);
+      for (let ms = 0; ms < plan.count; ms += BIG_TICK_MS) note('bigWinTick', ms);
+      for (const u of bigWinUps(ev.big, plan)) note('bigWinTier', u.ms, { tier: u.tier });
+      break;
+    }
   }
   return cues;
 }
@@ -111,4 +121,19 @@ export function lagCues(cues, ms) {
   if (!(ms > 0)) return cues;
   const shift = (a) => (a && typeof a === 'object' && typeof a.at === 'number' ? { ...a, at: Math.max(0, a.at - ms / 1000) } : a);
   return cues.map((c) => ({ ...c, args: c.args.map(shift) }));
+}
+
+/**
+ * `cues` from `ms` real ms into their beat on (a tap jumped there, src/player.js jump): the timed cues before it are
+ * dropped (they were heard, or were skipped over), the rest move `ms` earlier; an untimed cue is dropped unless `ms`
+ * is 0. Returns new cues.
+ */
+export function cuesFrom(cues, ms) {
+  if (!(ms > 0)) return cues;
+  const timed = (c) => c.args.find((a) => a && typeof a === 'object' && typeof a.at === 'number');
+  return cues.flatMap((c) => {
+    const a = timed(c);
+    if (!a || a.at * 1000 < ms - 1e-6) return [];
+    return [{ ...c, args: c.args.map((x) => (x === a ? { ...x, at: x.at - ms / 1000 } : x)) }];
+  });
 }

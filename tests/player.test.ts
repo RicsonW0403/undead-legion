@@ -1,11 +1,17 @@
-import { describe, expect, it } from 'vitest'
-import { RULES, seededDraw } from '../server/legion-rules.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { createPlayer } from '../src/player.js'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatMs, initialState, realMs, stateAt } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatMs, initialState, realMs, stateAt, tapMarks } from '../src/playback.js'
 import { forced, openingDraw } from './draws.ts'
+
+// playbackBeats, spied on (it still expands the beats), so a test can see the rules play() passes it
+vi.mock('../src/playback.js', async (orig) => {
+  const m: any = await orig()
+  return { ...m, playbackBeats: vi.fn(m.playbackBeats) }
+})
 
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
 /** The n-th seeded round (from seed 1) that opens on a soldier and has at least 8 beats. */
@@ -19,7 +25,7 @@ const fight = (n: number) => {
 const featureRound = () => playRound(RULES, forced({ opening: [openingDraw(RULES, { kind: 'feature', tier: 3 })] }, seededDraw(3)), { record: true, reelDraw: seededDraw(4) }).events!
 
 /** A player on a fake clock, a manual requestAnimationFrame and a scene that records every render. */
-function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: () => boolean } = {}) {
+function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: () => boolean; scene?: any } = {}) {
   let clock = 0
   let queue: Array<(ts: number) => void> = []
   const renders: Array<{ state: any; beat: any; t: number }> = []
@@ -185,7 +191,7 @@ describe('createPlayer', () => {
     r.runOut(16)
     const last = r.renders.at(-1)!
     expect(last.state).toEqual(stateAt(ev, ev.length - 1))
-    expect(last.beat).toBe(ev.at(-1))
+    expect(last.beat).toEqual(annotate(ev).at(-1)) // annotated: a round of 10× or more carries its big win
     expect(last.beat.e).toBe('end')
     expect(last.t).toBe(1)
   })
@@ -262,9 +268,14 @@ describe('createPlayer', () => {
     at4.player.setSpeed(4)
     const rest2 = at2.runOut(1)
     const rest4 = at4.runOut(1)
-    // The beat already running keeps its 2× length; every later beat is half as long.
-    const current = real(ev[0], 2) + real(ev[1], 2) - into
-    expect(rest4 - current).toBeCloseTo((rest2 - current) / 2, -1)
+    // The beat already running keeps its 2× length; every later beat is half as long, but the big win at its end,
+    // which at 4× shows only its final number (beatMs(ev, 4)).
+    const a = playbackBeats(ev)
+    const current = real(a[0], 2) + real(a[1], 2) - into
+    const later = (s: number) => a.slice(2).reduce((n: number, x: any) => n + realMs(beatMs(x, s), s), 0)
+    expect(a.at(-1).big).toBeDefined()
+    expect(rest2 - current).toBeCloseTo(later(2), -1)
+    expect(rest4 - current).toBeCloseTo(later(4), -1)
     expect(at4.done[0]).toEqual(at2.done[0])
   })
 
@@ -451,5 +462,85 @@ describe('createPlayer', () => {
     expect(r.renders.at(-1)).toEqual({ state: stateAt(ev, 0), beat: annotate(ev)[1], t: 0 })
     r.runOut(16)
     expect(r.done).toHaveLength(1)
+  })
+})
+
+describe('jump: a tap on an overlay moves the beat to its next tap mark', () => {
+  const end = { e: 'end', total: 381.62 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }
+  const summon = { e: 'summon', world: 'normal', soldier: { id: 1, type: 0, level: 1, hp: 100, atk: 10, hpMult: 100, atkMult: 100 }, queued: false }
+  const big = annotate([end])[0]
+  const len = beatMs(big, 1)
+  const [count] = tapMarks(big, 1)
+
+  it('moves the current beat\'s clock to its next tap mark: render is called with t = mark / len', () => {
+    const r = rig()
+    r.player.play([summon, end], 1)
+    r.frame(realMs(BEAT_MS.summon) + 100) // 100 real ms into the big win
+    expect(r.player.beat).toBe(1)
+    expect(r.player.jump()).toBeCloseTo(realMs(count), 6) // real ms into the beat
+    expect(r.renders.at(-1)!.t).toBeCloseTo(count / len, 9)
+    r.frame(0)
+    expect(r.renders.at(-1)!.t).toBeCloseTo(count / len, 6)
+    expect(r.player.beat).toBe(1)
+    // the state fold is unchanged: still the state before the end beat
+    expect(r.player.state).toEqual(stateAt([summon], 0))
+  })
+  it('after the last mark, jump() ends the beat: the next beat starts and onEvent fires for it; at the round\'s end onDone', () => {
+    const r = rig()
+    r.player.play([end, summon], 1)
+    r.frame(50)
+    r.player.jump() // to the count's end
+    expect(r.events.map(([i]) => i)).toEqual([0])
+    r.player.jump() // to the end of the hold: the beat ends
+    expect(r.events.map(([i, , late]) => [i, late])).toEqual([[0, false], [1, false]])
+    expect(r.player.beat).toBe(1)
+    expect(r.player.state).toEqual(stateAt(annotate([end]), 0))
+    expect(r.renders.at(-1)!.beat.e).toBe('summon')
+    r.runOut(16)
+    expect(r.done).toHaveLength(1)
+    // a big win as the last beat: the second tap finishes the round, onDone once
+    const q = rig()
+    q.player.play([summon, end], 2)
+    q.frame(realMs(BEAT_MS.summon, 2) + 10)
+    expect(q.player.jump()).toBeCloseTo(realMs(count, 2), 6) // 2×: the same marks, twice as fast
+    q.player.jump()
+    expect(q.done).toHaveLength(1)
+    expect(q.player.playing).toBe(false)
+    expect(q.player.jump()).toBeNull() // nothing playing: nothing to do
+    q.frame(16)
+    expect(q.done).toHaveLength(1)
+  })
+  it('jump() on a beat with no marks does nothing', () => {
+    const r = rig()
+    r.player.play([summon, end], 1)
+    r.frame(100)
+    const before = r.renders.length
+    expect(r.player.jump()).toBeNull()
+    expect(r.renders.length).toBe(before)
+    r.frame(0)
+    expect(r.renders.at(-1)!.t).toBeCloseTo(100 / realMs(BEAT_MS.summon), 9)
+  })
+  it('the overlay is drawn at the speed its beat started at; a speed change applies from the next beat', () => {
+    const renders: any[] = []
+    const r = rig({ scene: { render: (...a: any[]) => { renders.push(a) } } })
+    r.player.play([end, summon], 1)
+    r.frame(100)
+    r.player.setSpeed(4)
+    r.frame(100)
+    expect(renders.at(-1)[3]).toBe(1)
+    expect(renders.at(-1)[2]).toBeCloseTo(200 / realMs(len), 9)
+    expect(r.player.jump()).toBeCloseTo(realMs(count), 6) // the 1× plan's mark, not the 4× one
+    r.player.jump()
+    expect(renders.at(-1)[1].e).toBe('summon')
+    expect(renders.at(-1)[3]).toBe(4)
+  })
+  it('play(list, speed, board, rules) passes the rules to playbackBeats', () => {
+    const rules = { ...RULES, boss: { ...RULES.boss } }
+    const list = [summon, end]
+    const r = rig()
+    r.player.play(list, 1, null, rules)
+    expect(playbackBeats).toHaveBeenLastCalledWith(list, rules)
+    // and playbackBeats hands them to annotate (its look-ahead is one-to-one with the events)
+    expect(playbackBeats(list, rules)).toEqual(annotate(list, rules))
   })
 })

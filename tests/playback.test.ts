@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, PACE, readBoard, realMs, resultLine, spinStops, shownBalance, stateAt, summonMoments, timeline, TRAIL } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, PACE, readBoard, realMs, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TRAIL } from '../src/playback.js'
+// @ts-expect-error plain JS module without types
+import { S } from '../src/strings.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 import { forced, openingDraw } from './draws.ts'
@@ -27,7 +29,8 @@ describe('resultLine against the cost', () => {
     expect(resultLine({ ...buy, payout: 20_000, total: 200 * PAY_UNIT })).toEqual({ text: 'Won back 200', kind: 'info' })
     expect(resultLine({ ...buy, payout: 51_299, total: 513 * PAY_UNIT - 1 }).kind).toBe('info')
     expect(resultLine({ ...buy, payout: 51_300, total: 513 * PAY_UNIT }).kind).toBe('big')
-    expect(resultLine({ ...buy, payout: 51_300, total: 99 * PAY_UNIT }).kind).toBe('win')
+    expect(resultLine({ ...buy, payout: 51_300, total: 99 * PAY_UNIT }).kind).toBe('big') // a big win from 10× (decision 18)
+    expect(resultLine({ ...buy, payout: 51_300, total: 9 * PAY_UNIT }).kind).toBe('win')
   })
 })
 
@@ -217,9 +220,9 @@ describe('balance and result line', () => {
   it('words the result', () => {
     expect(resultLine({ bet: BET, payout: 43, total: 4_300, refunded: false })).toEqual({ text: 'Won back 0.43', kind: 'info' })
     expect(resultLine({ bet: BET, payout: 143, total: 14_300, refunded: false })).toEqual({ text: 'You won 1.43!', kind: 'win' })
-    expect(resultLine({ bet: BET, payout: 12_000, total: 1_200_000, refunded: false })).toEqual({ text: 'BIG WIN 120!', kind: 'big' })
+    expect(resultLine({ bet: BET, payout: 12_000, total: 1_200_000, refunded: false })).toEqual({ text: 'MEGA WIN 120.00×!', kind: 'big' })
     expect(resultLine({ bet: BET, payout: 250, total: 25_000, refunded: false }).text).toBe('You won 2.50!')
-    expect(resultLine({ bet: BET, payout: 100_000, total: 1_000_000, refunded: false }).text).toBe('BIG WIN 1,000!')
+    expect(resultLine({ bet: BET, payout: 100_000, total: 1_000_000, refunded: false }).text).toBe('MEGA WIN 100.00×!')
     expect(resultLine({ bet: BET, payout: 0, total: 0, refunded: false })).toBeNull()
     expect(resultLine({ bet: BET, payout: 100, total: 0, refunded: true, events: [] }))
       .toEqual({ text: "This round couldn't be played. Your bet was returned.", kind: 'refund' })
@@ -603,6 +606,84 @@ describe('reading the board and the spin and summon beats', () => {
   it("featureBannerMs: a crystal win's banner, its last crystal framed and bumped twice", () => {
     expect(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1]))).toBe(1270 + 240 + 700)
     expect(beatMs({ e: 'reels', cells: [3, 1, 3, 0, 4, 3, 2, 0, 1] })).toBe(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1])) + 900)
+  })
+})
+
+describe('the big win (decision 18)', () => {
+  const spinOf = (total: number) => ({ bet: BET, payout: (total / PAY_UNIT) * BET, total, refunded: false })
+  const end = { e: 'end', total: 381.62 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }
+
+  it('big win tiers: 10 / 50 / 200 / 1000', () => {
+    expect([9.99, 10, 49.99, 50, 200, 999, 1000, 4000].map(bigWinTier)).toEqual([-1, 0, 0, 1, 2, 2, 3, 3])
+    expect(BIG_TIERS.map((t: any) => t.title)).toEqual(['BIG WIN', 'MEGA WIN', 'EPIC WIN', 'LEGENDARY'])
+  })
+  it('bigWinPlan: min(9 s, 2.5 s + 2 s · log10 win), a 1.5 s hold; at 4× only the final number for 3600 beat ms', () => {
+    expect(bigWinPlan(0, 381.62, 1).count).toBe(Math.round(Math.min(9000, 2500 + 2000 * Math.log10(381.62))))
+    expect(bigWinPlan(0, 1e6, 1).count).toBe(9000)
+    expect(bigWinPlan(0, 20, 1).hold).toBe(1500)
+    expect(bigWinPlan(0, 20, 2)).toEqual(bigWinPlan(0, 20, 1)) // 2× plays the same plan twice as fast
+    expect(bigWinPlan(0, 20, 4)).toEqual({ count: 0, hold: 3600, len: 3600 }) // 3600 beat ms: 1.35 s real at 4× (realMs, PACE 1.5)
+    // counting on from an earlier big win: the formula's difference, at least 1.5 s
+    expect(bigWinPlan(60, 250, 1).count).toBe(Math.max(1500, Math.round(2000 * Math.log10(250 / 60))))
+    expect(bigWinPlan(12, 4000, 1).count).toBe(Math.round(9000 - 2500 - 2000 * Math.log10(12)))
+  })
+  it('bigWinValue eases out (1 − (1 − k)^2.2) from `from` to `to`', () => {
+    const p = bigWinPlan(0, 100, 1)
+    expect(bigWinValue(0, 100, 0, p)).toBe(0)
+    expect(bigWinValue(0, 100, p.count, p)).toBe(100)
+    expect(bigWinValue(0, 100, p.count + 500, p)).toBe(100)
+    expect(bigWinValue(0, 100, p.count / 2, p)).toBeCloseTo(100 * (1 - 0.5 ** 2.2), 6)
+    expect(bigWinValue(60, 250, 0, bigWinPlan(60, 250, 1))).toBe(60)
+    expect(bigWinValue(0, 100, 0, bigWinPlan(0, 100, 4))).toBe(100) // 4×: the final number at once
+  })
+  it('bigWinUps: the ms each tier is crossed, by the same ease (the fanfare and the pop agree)', () => {
+    const p = bigWinPlan(0, 1200, 1)
+    const ups = bigWinUps({ from: 0, to: 1200 }, p)
+    expect(ups.map((u: any) => u.tier)).toEqual([0, 1, 2, 3])
+    for (const u of ups) {
+      expect(bigWinTier(bigWinValue(0, 1200, u.ms + 0.5, p))).toBe(u.tier)
+      expect(bigWinTier(bigWinValue(0, 1200, u.ms - 0.5, p))).toBe(u.tier - 1)
+    }
+    // counting on from MEGA: only EPIC is reached
+    expect(bigWinUps({ from: 60, to: 250 }, bigWinPlan(60, 250, 1)).map((u: any) => u.tier)).toEqual([2])
+    // 4×: the final tier at once
+    expect(bigWinUps({ from: 0, to: 1200 }, bigWinPlan(0, 1200, 4))).toEqual([{ tier: 3, ms: 0 }])
+  })
+  it('the end beat of a round winning 10× or more carries its big win and lasts its plan', () => {
+    const [a] = annotate([end])
+    expect(a.big).toEqual({ from: 0, to: 381.62 })
+    expect(beatMs(a, 1)).toBe(bigWinPlan(0, 381.62, 1).len)
+    expect(beatMs(a, 2)).toBe(bigWinPlan(0, 381.62, 1).len)
+    expect(beatMs(a, 4)).toBe(3600)
+    expect(beatMs(end, 4)).toBe(BEAT_MS.end) // not annotated: the old end
+    expect(annotate([{ ...end, total: 9.99 * PAY_UNIT }])[0].big).toBeUndefined()
+    expect(annotate([{ ...end, capped: true }])[0].big).toBeUndefined() // MAX WIN instead (Task 2)
+    expect(tapMarks(a, 1)).toEqual([bigWinPlan(0, 381.62, 1).count, bigWinPlan(0, 381.62, 1).len])
+    expect(tapMarks(a, 4)).toEqual([3600]) // no count to jump through
+    expect(tapMarks({ e: 'hit', dmg: 1, crit: false, monsterHp: 3 }, 1)).toEqual([])
+    // annotating twice changes nothing; a plain end stays the same object
+    expect(annotate(annotate([end]))).toEqual(annotate([end]))
+    const small = { ...end, total: 2 * PAY_UNIT }
+    expect(annotate([small])[0]).toBe(small)
+    // the timeline at a speed uses the beat's length at that speed
+    expect(timeline([a], 4)[0].ms).toBe(realMs(3600, 4)) // 1350
+  })
+  it('a buy that wins 10× or more but less than its price gets no big win (no overlay, no big line)', () => {
+    const buy = { ...end, total: 200 * PAY_UNIT, spent: 513 * PAY_UNIT }
+    expect(annotate([buy])[0].big).toBeUndefined()
+    expect(beatMs(annotate([buy])[0], 1)).toBe(BEAT_MS.end)
+    expect(annotate([{ ...buy, total: 513 * PAY_UNIT }])[0].big).toEqual({ from: 0, to: 513 }) // at its price: celebrated
+    expect(resultLine({ bet: BET, cost: 51_300, payout: 20_000, total: 200 * PAY_UNIT, refunded: false })).toEqual({ text: 'Won back 200', kind: 'info' })
+  })
+  it('annotate takes the rules (the default when none or null)', () => {
+    expect(annotate([end], RULES)).toEqual(annotate([end]))
+    expect(annotate([end], null)).toEqual(annotate([end]))
+  })
+  it('resultLine names the big win tier from 10×; the Auto stop stays at 100×', () => {
+    expect(resultLine(spinOf(63.2 * PAY_UNIT)).text).toBe(S.bigWinLine('MEGA WIN', '63.20×'))
+    expect(resultLine(spinOf(63.2 * PAY_UNIT)).kind).toBe('big')
+    expect(resultLine(spinOf(10 * PAY_UNIT))).toEqual({ text: 'BIG WIN 10.00×!', kind: 'big' })
+    expect(resultLine(spinOf(9.99 * PAY_UNIT)).kind).toBe('win')
   })
 })
 

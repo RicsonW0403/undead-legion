@@ -1,13 +1,13 @@
 // The sound cues of each beat (src/cues.js): which sfx plays at which ms, with a seeded ±10 % pitch. Pure: no audio.
 import { describe, expect, it } from 'vitest'
-import { RULES, seededDraw } from '../server/legion-rules.ts'
+import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { beatCues, lagCues } from '../src/cues.js'
+import { beatCues, cuesFrom, lagCues } from '../src/cues.js'
 // @ts-expect-error plain JS module without types
 import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BIG_BOOST, initialState, PACE, realMs, summonMoments, TL } from '../src/playback.js'
+import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, PACE, realMs, summonMoments, TL } from '../src/playback.js'
 
 const st = initialState()
 const hitEv = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
@@ -136,7 +136,8 @@ describe('beat cues', () => {
       let s = initialState()
       ev.forEach((e: any, i: number) => {
         const cues = beatCues(e, s, { i, speed: 1 })
-        if (e.e !== 'takeover' && e.e !== 'summon') expect(cues.length > 0, e.e).toBe(OLD.has(e.e))
+        if (e.e === 'end') expect(cues.length > 0, 'end').toBe(!!e.big) // the big win's ticks and fanfares
+        else if (e.e !== 'takeover' && e.e !== 'summon') expect(cues.length > 0, e.e).toBe(OLD.has(e.e))
         if (e.e === 'summon') expect(cues.length > 0).toBe(true)
         for (const c of cues) expect(typeof c.sfx).toBe('string')
         seen.add(e.e)
@@ -256,5 +257,39 @@ describe('beat cues', () => {
     // no lag, or old sounds without a time: as they were
     expect(lagCues(kill, 0)).toEqual(kill)
     expect(lagCues([{ sfx: 'reels', args: [1.4] }], 50)).toEqual([{ sfx: 'reels', args: [1.4] }])
+  })
+})
+
+describe('the big win\'s sounds', () => {
+  const end = annotate([{ e: 'end', total: 381.62 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }])[0]
+  const plan = bigWinPlan(0, 381.62, 1)
+  it('a tick about every 90 beat ms of the count, and a fanfare per tier at the ms its value crosses it (real time: realMs)', () => {
+    const cues = beatCues(end, st, { i: 9, speed: 1 })
+    const ticks = cues.filter((c: any) => c.sfx === 'bigWinTick')
+    expect(Math.abs(ticks.length - plan.count / 90)).toBeLessThanOrEqual(1)
+    expect(ticks.every((c: any) => c.args[0].at * 1000 < realMs(plan.count) + 1e-6)).toBe(true)
+    expect(ticks[1].args[0].at).toBeCloseTo(realMs(90) / 1000, 9)
+    const tiers = cues.filter((c: any) => c.sfx === 'bigWinTier')
+    const ups = bigWinUps(end.big, plan)
+    expect(tiers.map((c: any) => c.args[0].tier)).toEqual([0, 1, 2])
+    tiers.forEach((c: any, k: number) => expect(c.args[0].at).toBeCloseTo(realMs(ups[k].ms) / 1000, 6))
+    // 2×: twice as fast; 4×: no count, the final tier's fanfare at once
+    const two = beatCues(end, st, { i: 9, speed: 2 })
+    expect(at(two, 'bigWinTier')).toBeCloseTo(realMs(ups[0].ms, 2) / 1000, 6)
+    const four = beatCues(end, st, { i: 9, speed: 4 })
+    expect(names(four)).toEqual(['bigWinTier'])
+    expect(four[0].args[0]).toMatchObject({ at: 0, tier: 2 })
+    // a plain end: none of it
+    expect(beatCues({ e: 'end', total: 2 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }, st, { i: 9, speed: 1 })).toEqual([])
+  })
+  it('cuesFrom: after a tap jumps `ms` real ms into the beat, only the cues from there on play, moved that much earlier', () => {
+    const cues = beatCues(end, st, { i: 9, speed: 1 })
+    const rest = cuesFrom(cues, realMs(plan.count))
+    expect(rest).toEqual([])
+    const mid = cuesFrom(cues, 1000)
+    expect(mid.length).toBeGreaterThan(0)
+    expect(mid.every((c: any) => c.args[0].at >= 0)).toBe(true)
+    expect(mid.length).toBe(cues.filter((c: any) => c.args[0].at >= 1).length)
+    expect(cuesFrom(cues, 0)).toEqual(cues)
   })
 })

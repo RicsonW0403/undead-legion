@@ -28,7 +28,9 @@ export const S = {
 Object.assign(S, {
   refunded: "This round couldn't be played. Your bet was returned.",
   won: (amount) => `You won ${amount}!`,
-  bigWin: (amount) => `BIG WIN ${amount}!`,
+  // The big win's tiers (decision 18) and its result line, e.g. "MEGA WIN 63.20×!".
+  bigWinTiers: ['BIG WIN', 'MEGA WIN', 'EPIC WIN', 'LEGENDARY'],
+  bigWinLine: (title, multiplier) => `${title} ${multiplier}!`,
 });
 Object.assign(S, {
   // Drawn on the canvas during playback.
