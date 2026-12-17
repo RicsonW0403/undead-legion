@@ -19,10 +19,15 @@ const sec = (ms: number, speed = 1) => realMs(ms, speed) / 1000
 const beatAt = (cs: any[], name: string) => cs.filter((c) => c.sfx === name).map((c) => Math.round(c.args[0].at * 1000 / PACE))
 
 describe('beat cues', () => {
-  it('play PACE times later in real time: a kill\'s coin at beat ms 800 sounds at 1.2 s at 1× and 0.3 s at 4×', () => {
+  it('play PACE times later in real time: a cue at beat ms 600 plays at 0.9 s at 1×; a kill\'s coin at beat ms 800 at 1.2 s at 1× and 0.3 s at 4×', () => {
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100, ahead: { chests: [], stage: null } }
     expect(at(beatCues(kill, st, { i: 3, speed: 1 }), 'coinIn')).toBe(1.2)
     expect(at(beatCues(kill, st, { i: 3, speed: 4 }), 'coinIn')).toBe(0.3)
+    // a summon framed from six cells ticks every 120 beat ms: its sixth tick, at beat ms 600, plays at 0.9 s at 1×
+    const ticks = beatCues({ e: 'summon', from: [0, 1, 2, 3, 4, 5], soldier: { level: 2, hpMult: 1 } }, st, { i: 2, speed: 1 })
+      .filter((c: any) => c.sfx === 'countTick')
+    expect(ticks[5].args[0].k).toBe(5)
+    expect(ticks[5].args[0].at).toBe(0.9)
     // the rumble lasts the whole entry beat: 2000 beat ms is 3 s at 1×
     expect(beatCues({ e: 'enterFeature', tier: 1 }, st, { i: 0, speed: 1 })).toEqual([{ sfx: 'rumble', args: [3] }])
     // a chest's own `at` (its second argument) too: the drop ends at 500 beat ms, 0.75 s at 1×
