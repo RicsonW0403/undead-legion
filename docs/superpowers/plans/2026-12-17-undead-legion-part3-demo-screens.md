@@ -698,7 +698,60 @@ it('the first Feature Spin soldier gets the full wheel and power-up; later ones 
 
 ---
 
-### Task 9: Shots, docs and the full check
+### Task 9: The fighters walk in and meet in the middle (the owner, 2026-12-17)
+
+The owner: "I want the soldier and enemy encounter at the middle of the map (currently flying across to fight). Just
+fight in the middle of the map." Chosen: each new fighter visibly **walks in** from its side to the middle, then they
+fight there with short lunges. It comes after Task 8 so the popups, banners and the power-up are moved with it.
+
+**Files:** Modify `src/scene.js` (where fighters stand and walk; `strikeMotion` / `counterMotion` reach; labels),
+`src/playback.js` (`TL.walk`, the beats that carry a walk), `src/cues.js` and `src/sfx.js` (footsteps), `src/strings.js`
+if any copy changes. Test: `tests/scene.test.ts`, `tests/playback.test.ts`, `tests/cues.test.ts`, `tools/legion-test.mjs`.
+
+**Interfaces:**
+- Produces: `TL.walk = { soldier: 500, monster: 500 }` (beat ms, before PACE), and in `scene.js` the two fighting spots:
+  `meetAt('soldier')` and `meetAt('monster')`, mirrored about the lane's centre (the middle platform's centre), each
+  fighter's front edge 4 art px from the centre. The Armored Giant's front edge uses the same gap, so it fills the right
+  half.
+- Consumes: Task 4's popups (from the monster's spot), Task 5's bar, Task 6's banners, Task 8's power-up march.
+
+**Behaviour:**
+- **A monster** rises on the rightmost platform as today, then walks to `meetAt('monster')`; the `monster` beat grows by
+  `TL.walk.monster`. Its labels walk with it.
+- **The opening soldier** lands on the leftmost platform as today (the summon), then walks to `meetAt('soldier')`; the
+  summon beat grows by `TL.walk.soldier`.
+- **Feature Spin:** the power-up's march (Task 8) ends at `meetAt('soldier')`. A takeover's next soldier walks from the
+  queue to the middle (the takeover beat grows by `TL.walk.soldier`). A Revival rises where its soldier fell (the
+  middle) with no walk. Reinforcements still walk to the back of the queue. The queue stays on the left.
+- **The Armored Giant** rises at its spot in the right half (no walk); the soldier is already in the middle.
+- **After a kill** the soldier stays in the middle; the monster falls where it stood; the next monster rises on the right
+  and walks in.
+- **Hits and counters** keep their timings; `reach` becomes the short gap between the two spots, so each is a lunge, not a
+  dash across the lane.
+- The walk uses the sprites' step frames where they have them (`stepOf` in `src/assets.js`), else a small seeded bob; a
+  soft footstep sound per step.
+- Under reduced motion the walk still plays (it is movement, not a flash or shake).
+
+- [ ] **Step 1: Write the failing tests**
+  - Positions: at a `hit` beat the soldier's and monster's boxes sit either side of the lane's centre, 8 art px apart
+    (± 1 device px), at 390×844, 844×390 and 320×568.
+  - A `monster` beat draws the monster on the rightmost platform at its start and at `meetAt('monster')` at its end; a
+    summon beat ends with the soldier at `meetAt('soldier')`.
+  - `strikeMotion`'s contact `dx` equals the new short reach.
+  - The fighters' labels (HP bars, names, ATK) never overlap each other or leave the window at the three sizes.
+  - Kill popups start over the monster's new spot (Task 4's test updated).
+  - Pace: the 90th percentile of seeds 1–2000 at 1× stays at most 30,000 real ms. If 500 ms walks don't fit, shorten
+    `TL.walk` (not below 300); if 300 still doesn't fit, stop and report.
+
+- [ ] **Step 2: Run to fail.**
+- [ ] **Step 3: Implement** as above.
+- [ ] **Step 4: Run** `npx vitest run && npx tsc --noEmit`, then the full legion-test on your own server; update the tests
+  pinned to the old positions and name them in the commit message. Report the p90.
+- [ ] **Step 5: Commit**: "The fighters walk in and meet in the middle: short lunges instead of dashes across the lane".
+
+---
+
+### Task 10: Shots, docs and the full check
 
 **Files:** Modify `tools/legion-test.mjs` (Part 3 shots and checks), `tools/force-round.mjs` (shape
 `capped`, if any seed in 1–200000 caps; otherwise the capped shot uses a synthetic script through the local test
@@ -714,10 +767,11 @@ hooks), `README.md`, `GLOSSARY.md`.
   - the Buy Feature cards
   - the wheel: spinning and its result
   - the power-up: tokens, then READY
+  - the walk-in: a monster mid-walk, and the two fighters meeting in the middle
 
   Each shot asserts something real: a text drawn, a colour sampled at a known place, or a canvas hash change.
 
-- [ ] **Step 2:** README: rewrite the round's end, the kill, the boss fight, the Feature result and Buy Feature
+- [ ] **Step 2:** README: rewrite the round's end, the kill, the fighters meeting in the middle, the boss fight, the Feature result and Buy Feature
   paragraphs. GLOSSARY: add **Big win** (a round or a Feature Spin winning 10× or more; its tier) and **Power-up**.
 
 - [ ] **Step 3: Verify**
