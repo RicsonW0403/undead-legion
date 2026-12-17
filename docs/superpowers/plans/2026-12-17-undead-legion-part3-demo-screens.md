@@ -69,9 +69,10 @@ are names: "ARMORED GIANT", "GIANT'S TREASURE", "TIER n" with Arabic numerals.
 - Round length (2026-12-17, the owner: 50 % slower): the 90th percentile of seeds 1–2000 at 1× is at most 30,000 ms
   real (the pace test, through `timeline`). It is 16,720 beat ms, 25,080 real ms, today. This plan's estimate is about
   19,300 beat ms, ≈ 19,300 × 1.5 ≈ 29,000 real ms.
-- Speeds: a beat's real length is `realMs(beatMs(ev, speed), speed)` (`src/playback.js`: beat ms × `PACE` (1.5) /
+- Speeds (the owner, 2026-12-17): the 1× / 2× / 4× button speeds up only the battle beats (Task 4b, `beatSpeed`); every other
+  beat plays at 1×. A beat's real length is `realMs(beatMs(ev, s), s)` with `s = beatSpeed(ev, speed)` (`src/playback.js`: beat ms × `PACE` (1.5) /
   speed). Beat ms (TL, BEAT_MS, the screens' timings in this plan) stay the design's units; only real time stretches.
-  Every screen runs `speed` times as fast, except the big win at 4× (below).
+  The full-screen screens (big win, MAX WIN, the Feature result, the wheel) always run at 1×.
 - Skip and STOP still fold the round to its end and call `onDone` once. A tap on an overlay calls `player.jump()`,
   never `skip`.
 
@@ -475,6 +476,49 @@ it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 30 s (real ms,
 git add src/playback.js src/scene.js src/strings.js src/cues.js tests/playback.test.ts tests/scene.test.ts tests/cues.test.ts
 git commit -m "Kill popups: +x× pops over the monster with its streak chip, holds 0.4 s and flies to TOTAL, which bumps and counts"
 ```
+
+---
+
+### Task 4b: The speed button speeds up only the battle (the owner, 2026-12-17)
+
+The owner: "only the battle progress is affected by the play speed, others remain the default speed." The 1× / 2× / 4×
+button now applies to the battle alone; everything else always plays at 1× (still with `PACE`).
+
+**Files:** Modify `src/playback.js` (`BATTLE_BEATS`, `beatSpeed(ev, speed)`, `beatMs`, `timeline`, `tapMarks`,
+`bigWinPlan`'s 4× case), `src/player.js` (`lengthOf`, the speed passed to `render`), `src/cues.js`, `src/main.js`
+(the speed passed to the overlay and to `lateCues`/`cuesFrom`). Test: `tests/playback.test.ts`, `tests/player.test.ts`,
+`tests/cues.test.ts`, `tests/overlay.test.ts`, `tools/legion-test.mjs`.
+
+**Interfaces:**
+- Produces: `BATTLE_BEATS` (a Set of event names) and `beatSpeed(ev, speed) -> number`: `speed` for a battle beat, else
+  1. Every place that turns beat ms into real ms, or hands a speed to the scene, the overlay or the cues, uses
+  `beatSpeed(ev, speed)` for that beat.
+- **Battle beats** (the owner chose all four groups): `monster`, `hit`, `counter`, `kill`, `heal`, `gold`,
+  `featureChest`, `fall`, `takeover`, `horn`, `revive`, `boss`, `bossHit`, `bossCounter`, `bossFall`, and a
+  Reinforcement's `summon` (a Feature Spin summon after the opening legion is done). Task 9's walk-ins ride on `monster`
+  and `takeover`, so they follow the speed too.
+- **Always 1×:** `reels` (recruit spins too), the opening `summon`s (and Task 8's wheel and power-up on them), `legion`,
+  `enterFeature`, `exitFeature` (the Feature result and its big win), `end` (the big win, MAX WIN), and any unknown beat.
+- A banner riding on a battle beat (Task 6's stage banners on `kill`, the boss banner on `boss`) runs at that beat's
+  speed, as part of it.
+- The big win always counts at 1×: `bigWinPlan`'s 4× case (final number only, 3600) goes, since the `end` beat is no
+  longer sped up. Its tests change accordingly.
+
+- [ ] **Step 1: Write the failing tests**
+  - `beatSpeed({ e: 'hit' }, 4) === 4`; `beatSpeed({ e: 'reels' }, 4) === 1`; `beatSpeed({ e: 'end', big }, 4) === 1`;
+    a Reinforcement `summon` at 4× is 4, an opening `summon` 1.
+  - At 4× a round's `timeline` gives each battle beat `realMs(beatMs(ev), 4)` and every other beat `realMs(beatMs(ev), 1)`.
+  - The player at 4×: a `reels` beat lasts `beatMs × PACE`; a `hit` beat `beatMs × PACE / 4`.
+  - Cues at 4×: a `reels` beat's cue times equal its 1× times; a `hit` beat's are a quarter.
+  - The big win at 4× counts in full (its tap marks equal the 1× marks).
+  - legion-test: at 4× the spin and the big win take their 1× real time (± a frame); a fight's hits take a quarter.
+
+- [ ] **Step 2: Run to fail.**
+- [ ] **Step 3: Implement** as above. The speed-change rule stays: a change applies from the next beat.
+- [ ] **Step 4: Run** `npx vitest run && npx tsc --noEmit` and the full legion-test on your own server. The pace test
+  (1×) is unchanged.
+- [ ] **Step 5: Commit**: "The speed button speeds up only the battle: spins, summons, the big win and the Feature
+  screens always play at normal speed".
 
 ---
 
