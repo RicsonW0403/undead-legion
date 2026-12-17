@@ -27,15 +27,19 @@ export const TL = {
     tail: 300, l3Tail: 1100, l3Clear: 900 },
 };
 
-const EMPTY_READ = { win: null, level: 0, tier: 0, order: [], nudge: null, nearMiss: false };
+const EMPTY_READ = { win: null, level: 0, tier: 0, order: [], nudge: null, nearMiss: false, soldierMiss: false, missLines: [] };
 const ROW_DIAG = [0, 1, 2, 6, 7];
+/** The rows and diagonals, their cells in column order (column 3's last: it would finish them). */
+const PAIR_LINES = ROW_DIAG.map((l) => [...LINES[l]].sort((a, b) => (a % 3) - (b % 3)));
 const hasRowDiag = (cells, sym) => linesOf(cells, sym).some((l) => ROW_DIAG.includes(l));
 /**
  * What a board shows, for any value (a stored board with no line is read as it stands). `order` is the winning cells:
  * the first line's cells, then the other copies row-major. `nudge` (a soldier win with a row or diagonal line) is column 3
  * as shown before it slides one cell into place: 'down' [c5, c8, x] or 'up' [x, c2, c5], whichever leaves no row or
  * diagonal line of the win, x being a Skull (a Tombstone if the board already shows two). `nearMiss`: no win, one crystal
- * in each of the first two columns.
+ * in each of the first two columns. `soldierMiss` (a soldier near miss, staged as the crystal one): no win and no crystal
+ * near miss, and the first two columns show the same soldier (Infantry, Heavy Armour or Knight) on a row or a diagonal,
+ * so column 3 could have made the line; `missLines` are those lines' cells in column order.
  */
 export function readBoard(cells) {
   if (!Array.isArray(cells) || cells.length !== 9 || !cells.every((c) => Number.isInteger(c) && c >= 0 && c <= 5)) return { ...EMPTY_READ, order: [] };
@@ -44,8 +48,10 @@ export function readBoard(cells) {
   const wins = [0, 1, 2, 3].filter((sym) => shown[sym] >= 3);
   if (wins.length !== 1 || shown[4] >= 3 || shown[5] >= 3) {
     const crystals = (col) => [0, 1, 2].filter((r) => cells[r * 3 + col] === 3).length;
-    const miss = wins.length === 0 && shown[4] < 3 && shown[5] < 3 && crystals(0) === 1 && crystals(1) === 1;
-    return { ...EMPTY_READ, order: [], nearMiss: miss };
+    const loss = wins.length === 0 && shown[4] < 3 && shown[5] < 3;
+    const miss = loss && crystals(0) === 1 && crystals(1) === 1;
+    const missLines = loss && !miss ? PAIR_LINES.filter(([a, b]) => cells[a] <= 2 && cells[a] === cells[b]) : [];
+    return { ...EMPTY_READ, order: [], nearMiss: miss, soldierMiss: missLines.length > 0, missLines };
   }
   const win = wins[0];
   const n = shown[win];
@@ -53,7 +59,7 @@ export function readBoard(cells) {
   const first = lines.length ? LINES[lines[0]] : [];
   const order = [...first];
   cells.forEach((c, i) => { if (c === win && !first.includes(i)) order.push(i); });
-  if (win === 3) return { win, level: 0, tier: Math.min(n - 2, 3), order, nudge: null, nearMiss: false };
+  if (win === 3) return { win, level: 0, tier: Math.min(n - 2, 3), order, nudge: null, nearMiss: false, soldierMiss: false, missLines: [] };
   let nudge = null;
   if (lines.some((l) => ROW_DIAG.includes(l))) {
     const x = shown[4] >= 2 ? 5 : 4;
@@ -63,15 +69,26 @@ export function readBoard(cells) {
     if (without(down)) nudge = { dir: 'down', col: down };
     else if (without(up)) nudge = { dir: 'up', col: up };
   }
-  return { win, level: n <= 5 ? 1 : n <= 8 ? 2 : 3, tier: 0, order, nudge, nearMiss: false };
+  return { win, level: n <= 5 ? 1 : n <= 8 ? 2 : 3, tier: 0, order, nudge, nearMiss: false, soldierMiss: false, missLines: [] };
 }
-/** A reels beat's length: the verdict (1270, 1570 with a nudge), a crystal win's frames, banner and hold, a near miss, or an empty spin. */
+/**
+ * Where a reels beat's columns stop (ms, `read` from readBoard): column 3 1200 ms late in a near miss, crystal or
+ * soldier. The beat, the scene and the sound use it.
+ */
+export function spinStops(read) {
+  const T = TL.spin;
+  return [T.stops[0], T.stops[1], read.nearMiss || read.soldierMiss ? T.nearMiss.stop3 : T.stops[2]];
+}
+/**
+ * A reels beat's length: the verdict (1270, 1570 with a nudge), a crystal win's frames, banner and hold, a near miss
+ * (crystal or soldier), or an empty spin.
+ */
 function reelsMs(ev) {
   const r = readBoard(ev.cells);
   const T = TL.spin;
   if (r.win === 3) return featureBannerMs(r) + T.featureHold;
   if (r.win != null) return r.nudge ? T.nudge[1] + T.verdict : T.stops[2] + T.verdict;
-  return r.nearMiss ? T.nearMiss.end : T.empty;
+  return r.nearMiss || r.soldierMiss ? T.nearMiss.end : T.empty;
 }
 /**
  * A crystal win's banner (R7), ms into its reels beat (`read` from readBoard): from the verdict its crystals are framed

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, readBoard, resultLine, shownBalance, stateAt, summonMoments, timeline, TRAIL } from '../src/playback.js'
+import { annotate, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, readBoard, resultLine, spinStops, shownBalance, stateAt, summonMoments, timeline, TRAIL } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 import { forced, openingDraw } from './draws.ts'
@@ -511,13 +511,33 @@ describe('reading the board and the spin and summon beats', () => {
     expect(readBoard([3, 0, 3, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(false)
     expect(readBoard([3, 3, 3, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(false)
   })
+  it('readBoard: a soldier near miss is a losing board whose first two columns show one soldier on a row or diagonal', () => {
+    expect(readBoard([0, 0, 4, 1, 2, 5, 1, 2, 4]).missLines).toEqual([[0, 1, 2]])
+    expect(readBoard([4, 5, 2, 0, 1, 5, 1, 2, 4]).missLines).toEqual([[6, 4, 2]])
+    expect(readBoard([0, 0, 4, 5, 2, 1, 2, 1, 4]).missLines).toEqual([[0, 1, 2], [6, 4, 2]]) // two lines, two soldiers
+    expect(readBoard([0, 4, 1, 0, 2, 5, 1, 2, 4]).missLines).toEqual([])
+    expect(readBoard([0, 0, 4, 1, 2, 5, 1, 2, 4]).soldierMiss).toBe(true) // row 0: Infantry, Infantry, then a blank
+    expect(readBoard([2, 4, 1, 5, 2, 0, 1, 0, 4]).soldierMiss).toBe(true) // the diagonal 0, 4, 8: cells 0 and 4
+    expect(readBoard([4, 5, 2, 0, 1, 5, 1, 2, 4]).soldierMiss).toBe(true) // the diagonal 6, 4, 2: cells 6 and 4
+    expect(readBoard([0, 4, 1, 0, 2, 5, 1, 2, 4]).soldierMiss).toBe(false) // a pair down column 1 is no row or diagonal
+    expect(readBoard([4, 4, 0, 1, 2, 5, 1, 0, 2]).soldierMiss).toBe(false) // two blanks are no soldier
+    expect(readBoard([0, 0, 0, 1, 2, 4, 2, 1, 4]).soldierMiss).toBe(false) // a win is no near miss
+    // a crystal near miss wins over a soldier pair: the board is a near miss, not a soldier near miss
+    expect(readBoard([3, 3, 4, 0, 0, 5, 2, 1, 4])).toMatchObject({ nearMiss: true, soldierMiss: false })
+  })
+  it('spinStops: column 3 stops 1200 ms late in a near miss, crystal or soldier', () => {
+    expect(spinStops(readBoard([0, 1, 2, 3, 4, 5, 2, 0, 1]))).toEqual([750, 950, 1150])
+    expect(spinStops(readBoard([0, 0, 4, 1, 2, 5, 1, 2, 4]))).toEqual([750, 950, 2350])
+    expect(spinStops(readBoard([3, 3, 0, 1, 4, 5, 2, 0, 1]))).toEqual([750, 950, 2350])
+  })
   it('readBoard: junk gives no win', () => {
     for (const v of [null, [1, 2], [0, 0, 0, 0, 0, 0, 0, 0, 9]])
-      expect(readBoard(v as any)).toEqual({ win: null, level: 0, tier: 0, order: [], nudge: null, nearMiss: false })
+      expect(readBoard(v as any)).toEqual({ win: null, level: 0, tier: 0, order: [], nudge: null, nearMiss: false, soldierMiss: false, missLines: [] })
   })
   it('reels beat lengths', () => {
     expect(beatMs({ e: 'reels', cells: [0, 1, 2, 3, 4, 5, 2, 0, 1] })).toBe(1550)
     expect(beatMs({ e: 'reels', cells: [3, 3, 0, 1, 4, 5, 2, 0, 1] })).toBe(3270)
+    expect(beatMs({ e: 'reels', cells: [0, 0, 4, 1, 2, 5, 1, 2, 4] })).toBe(3270) // a soldier near miss: as a crystal one
     expect(beatMs({ e: 'reels', cells: [0, 1, 0, 1, 0, 2, 0, 4, 5] })).toBe(1570)
     expect(beatMs({ e: 'reels', cells: [0, 1, 2, 0, 4, 5, 0, 1, 2] })).toBe(1270)
     expect(beatMs({ e: 'reels', cells: [3, 1, 3, 0, 4, 3, 2, 0, 1] })).toBe(1270 + 240 + 700 + 900)

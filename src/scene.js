@@ -51,7 +51,7 @@
 import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
-import { BIG_BOOST, TL, TRAIL, beatClock, beatMs, featureBannerMs, readBoard, summonMoments } from './playback.js';
+import { BIG_BOOST, TL, TRAIL, beatClock, beatMs, featureBannerMs, readBoard, spinStops, summonMoments } from './playback.js';
 import { SPRITES, drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
@@ -618,6 +618,7 @@ const LOSER = 0.65; // losing cells dim to 35 % from the frames' start
 const NEAR_VIGNETTE = 0.5; // the near miss's dark vignette over the whole scene's edges
 const PURPLE_GLOW = '#b46aff';
 const GRAY = { flash: 0.85, tint: '#9a96a0' }; // a near miss's crystals gone out: a grey silhouette over them
+const GOLD_LIGHT = '#ffe9a0';
 /**
  * A lit or framed cell (demo reels(): an inset frame, a warm fill and an outer glow): its 1 art px `edge`, its `fill`
  * (top half, bottom half) and the `glow` round it, 2 art px fading out. Gold for a soldier win, purple for crystals.
@@ -840,15 +841,17 @@ export function beatFx(beat, t, reduced) {
 const spinMs = (beat, t, reduced) => Math.round(beatClock(beat, clamp01(num(t)), reduced).ms * 1000) / 1000;
 /**
  * A reels beat's board as the spin plays it: readBoard's, except in a Feature Spin reels beat (an old V6.1 round's),
- * which has no near miss (R4) and no crystal count (R7): it only spins and stops (a crystal board there is an empty spin).
+ * which has no near miss (R4), crystal or soldier, and no crystal count (R7): it only spins and stops (a crystal board
+ * there is an empty spin).
  */
 function spinRead(cells, world) {
   const read = readBoard(cells);
   if (world !== 'feature') return read;
-  return read.win === 3 ? { ...read, win: null, tier: 0, order: [], nearMiss: false } : { ...read, nearMiss: false };
+  const none = { nearMiss: false, soldierMiss: false, missLines: [] };
+  return read.win === 3 ? { ...read, win: null, tier: 0, order: [], ...none } : { ...read, ...none };
 }
-/** Where a reels beat's columns stop (ms): the third 1.2 s late in a near miss. */
-const stopsOf = read => [TL.spin.stops[0], TL.spin.stops[1], read.nearMiss ? TL.spin.nearMiss.stop3 : TL.spin.stops[2]];
+/** Where a reels beat's columns stop (ms): the third 1.2 s late in a near miss, crystal or soldier. */
+const stopsOf = spinStops;
 /** The reels the welcome screen shows before the first round (display artwork only). */
 const WELCOME_REELS = [0, 2, 1, 1, 3, 0, 4, 2, 5];
 /** The verdict (ms): the last stop + 120 (a crystal win's frames start here). */
@@ -862,10 +865,11 @@ const easeOutBack = (k, c = 1.70158) => 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1)
  * an empty spin's 30 % darkening of the board, 1270–1520 ms), and a near miss's (from the second stop to the late
  * third): `vignette` (0..1, the scene's edges darkened 50 %), `colFrame` (0..1, column 3's pulsing purple frame),
  * `slowCol3` (column 3 at half speed), `pulse` (the two crystals' scale, 1 ± 0.07; a crystal win's after its banner)
- * and, once column 3 has stopped, `gray` (0..1, the two crystals gone out). `reduced`: no shake; the rest plays.
+ * and, once column 3 has stopped, `gray` (0..1, the two crystals gone out). A soldier near miss plays the same with the
+ * two soldiers waiting on column 3 (they glow gold) and the frame gold (`colGold`). `reduced`: no shake; the rest plays.
  */
 export function spinFx(beat, t, reduced) {
-  const fx = { shake: 0, dim: 0, vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 };
+  const fx = { shake: 0, dim: 0, vignette: 0, colFrame: 0, colGold: false, slowCol3: false, pulse: 1, gray: 0 };
   if (!isObj(beat) || beat.e !== 'reels') return fx;
   const T = TL.spin;
   const ms = spinMs(beat, t, reduced);
@@ -877,8 +881,9 @@ export function spinFx(beat, t, reduced) {
     if (ms >= banner) fx.pulse = 1 + PULSE * Math.sin((2 * Math.PI * (ms - banner)) / PULSE_MS);
   }
   for (const [level, at, k] of hits) fx.shake = Math.max(fx.shake, k * shakeAmp(level, ms - at).px);
-  if (read.nearMiss) {
+  if (read.nearMiss || read.soldierMiss) {
     const [a, z] = [T.stops[1], T.nearMiss.stop3];
+    fx.colGold = read.soldierMiss;
     if (ms >= a && ms < z) {
       fx.slowCol3 = true;
       fx.colFrame = 0.7 + 0.3 * Math.cos((2 * Math.PI * (ms - a)) / COL_FRAME_MS);
@@ -1467,6 +1472,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const gone = i => summon && ms >= summon.head && framed.has(i); // a winning cell its orb has left
     const glows = []; // the framed cells' places (art px), for their glow after the columns
     const stops = stopsOf(read);
+    const waits = new Set(read.missLines.flatMap(l => l.slice(0, 2))); // a soldier near miss's two soldiers per line
     const over = OVERSHOOT;
     /** The bump of a cell framed `since` ms ago: 1 → 1.14 → 1 twice, TL.spin.bump each. */
     const bump = since => {
@@ -1489,10 +1495,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       drawInBox(ctx, ASSETS.symbols[sym], -size / 2, -size / 2, size, opts);
       ctx.restore();
     };
-    /** How far column `col` has run at `at` ms, in cells (a near miss's column 3 at half speed from the second stop). */
+    /** How far column `col` has run at `at` ms, in cells (a near miss's column 3, either kind, at half speed from stop 2). */
     const travel = (col, at) => {
       const run = Math.max(0, at - T.spin);
-      const slow = col === 2 && read.nearMiss ? Math.max(0, at - T.stops[1]) : 0;
+      const slow = col === 2 && (read.nearMiss || read.soldierMiss) ? Math.max(0, at - T.stops[1]) : 0;
       return (run - slow / 2) * SPIN_CELLS + (at >= T.spin ? col * 0.37 : 0); // the columns out of step once they run
     };
     for (let col = 0; col < 3; col++) {
@@ -1543,16 +1549,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
               frameCell(P, x, cy, light);
               glows.push([x, cy]);
             }
+            // A near miss's waiting pieces (its two crystals or two soldiers) and a crystal win's crystals pulse.
             const crystal = spin && sym === 3 && (read.nearMiss || read.win === 3);
-            if (crystal && fx.slowCol3) {
-              // the near miss's crystals glow purple as they pulse
+            const waiting = crystal || (spin && read.soldierMiss && waits.has(i));
+            if (waiting && fx.slowCol3) {
+              // the near miss's waiting pieces glow (purple, or gold for soldiers) as they pulse
               ctx.save();
               ctx.globalAlpha = 0.25 + 2 * Math.abs(fx.pulse - 1);
-              P(x, cy, CELL, CELL, PURPLE_GLOW);
+              P(x, cy, CELL, CELL, read.soldierMiss ? CELL_LIGHT.gold.glow : PURPLE_GLOW);
               ctx.restore();
             }
-            const scale = (on && (spin || summon) ? bump(ms - at) : 1) * (crystal ? fx.pulse : 1);
-            const gray = crystal && read.nearMiss ? fx.gray : 0;
+            const scale = (on && (spin || summon) ? bump(ms - at) : 1) * (waiting ? fx.pulse : 1);
+            const gray = waiting && (read.nearMiss || read.soldierMiss) ? fx.gray : 0;
             if (sym !== null && !empty) symbolAt(sym, x, top + row * CELL * r + drop, { scale, gray, alpha: 1 - 0.65 * gray });
             if (losers > 0 && at === undefined) P(x, cy, CELL, CELL, `rgba(7, 4, 10, ${losers})`);
           }
@@ -1574,8 +1582,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // The framed cells' outer glow, outside the columns' clips (over the bevels and a neighbour's edge).
     for (const [x, cy] of glows) glowCell(ctx, P, x, cy, light);
     if (fx.colFrame > 0) {
-      // A near miss: column 3's window in a purple frame, its glow pulsing (demo pulseCol).
+      // A near miss: column 3's window in a purple frame, its glow pulsing (demo pulseCol); a soldier near miss's is gold.
       const fx0 = COL_X[2];
+      const [edge, light] = fx.colGold ? [CELL_LIGHT.gold.edge, GOLD_LIGHT] : [PURPLE_GLOW, '#d8a0ff'];
       const ring = (d, alpha, c) => {
         ctx.globalAlpha = alpha;
         P(fx0 - d, COL_Y - d, COL_W + 2 * d, 1, c);
@@ -1584,10 +1593,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         P(fx0 + COL_W - 1 + d, COL_Y - d + 1, 1, COL_H + 2 * d - 2, c);
       };
       ctx.save();
-      ring(0, 1, PURPLE_GLOW);
-      ring(-1, 0.6 * fx.colFrame, '#d8a0ff');
-      ring(1, 0.7 * fx.colFrame, '#d8a0ff');
-      ring(2, 0.35 * fx.colFrame, PURPLE_GLOW);
+      ring(0, 1, edge);
+      ring(-1, 0.6 * fx.colFrame, light);
+      ring(1, 0.7 * fx.colFrame, light);
+      ring(2, 0.35 * fx.colFrame, edge);
       ctx.restore();
     }
   }

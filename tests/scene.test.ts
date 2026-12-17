@@ -407,6 +407,7 @@ describe('spinFx', () => {
   const NEAR = [3, 4, 0, 1, 3, 2, 5, 0, 1] // a crystal in each of the first two columns
   const CRYSTALS = [3, 4, 3, 1, 3, 2, 5, 0, 1] // three crystals: tier 1, no line (cells 0, 2, 4)
   const WIN = [0, 1, 2, 0, 4, 5, 0, 2, 1] // a column of Infantry: no nudge
+  const SOLDIER_MISS = [0, 0, 4, 1, 2, 5, 1, 2, 4] // row 0: two Infantry in the first two columns, then a blank
   const reels = (cells: number[]) => ({ e: 'reels', world: 'normal', cells })
   const at = (cells: number[], ms: number, reduced = false) => { const b = reels(cells); return spinFx(b, ms / beatMs(b), reduced) }
 
@@ -430,11 +431,31 @@ describe('spinFx', () => {
     // a near miss's third column stops late: its shake comes at 2350, not 1150
     expect(at(NEAR, 1150).shake).toBe(0)
     expect(at(NEAR, 2350).shake).toBeGreaterThan(0.75)
-    expect(spinFx(null, 0.5, false)).toEqual({ shake: 0, dim: 0, vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
+    expect(spinFx(null, 0.5, false)).toEqual({ shake: 0, dim: 0, vignette: 0, colFrame: 0, colGold: false, slowCol3: false, pulse: 1, gray: 0 })
     expect(spinFx({ e: 'hit' }, 0.5, false)).toEqual(spinFx(null, 0.5, false))
     for (const b of [{ e: 'reels', cells: null }, { e: 'reels', cells: [99, -4] }, { e: 'reels' }]) {
       for (const t of [0, 0.1, 0.5, 1]) expect(() => spinFx(b, t, false)).not.toThrow()
     }
+  })
+
+  it('spinFx: a soldier near miss plays as a crystal one, its frame gold', () => {
+    expect(readBoard(SOLDIER_MISS)).toMatchObject({ win: null, nearMiss: false, soldierMiss: true, missLines: [[0, 1, 2]] })
+    expect(at(SOLDIER_MISS, 940)).toMatchObject({ colFrame: 0, slowCol3: false })
+    for (let ms = 960; ms < 2340; ms += 20) {
+      const fx = at(SOLDIER_MISS, ms)
+      const near = at(NEAR, ms)
+      expect(fx, `${ms}`).toMatchObject({ colFrame: near.colFrame, vignette: near.vignette, slowCol3: true, pulse: near.pulse, gray: 0, colGold: true })
+    }
+    expect(at(SOLDIER_MISS, 1150).shake).toBe(0)
+    expect(at(SOLDIER_MISS, 2350).shake).toBeGreaterThan(0.75)
+    // column 3 stops: the soldiers go grey, the frame and the vignette clear
+    for (const ms of [2600, 3000, 3270]) expect(at(SOLDIER_MISS, ms)).toMatchObject({ colFrame: 0, vignette: 0, slowCol3: false, pulse: 1, gray: 1 })
+    for (const ms of [1400, 2000, 3000]) expect(at(SOLDIER_MISS, ms).dim).toBe(0)
+    // a crystal near miss stays purple
+    expect(at(NEAR, 1200).colGold).toBe(false)
+    // a feature-world reels beat has no soldier near miss
+    const fw = { e: 'reels', world: 'feature', cells: SOLDIER_MISS }
+    expect(spinFx(fw, 1200 / beatMs(fw), false)).toMatchObject({ colFrame: 0, slowCol3: false })
   })
 
   it('spinFx: an empty spin dims between 1270 and 1520 ms', () => {

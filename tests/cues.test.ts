@@ -114,6 +114,13 @@ describe('beat cues', () => {
     expect(miss.find((c: any) => c.sfx === 'nearMissFail').args[0].pitch).toBe(1)
     expect(ms(miss, 'reelStop')).toEqual([750, 950, 2350])
     expect(names(miss)).not.toContain('emptySpin')
+    // a soldier near miss sounds as a crystal one
+    const soldierMiss = run([0, 0, 4, 1, 2, 5, 1, 2, 4])
+    expect(ms(soldierMiss, 'reelStop')).toEqual([750, 950, 2350])
+    expect(ms(soldierMiss, 'nearMissRiser')).toEqual([950])
+    expect(ms(soldierMiss, 'nearMissFail')).toEqual([2350])
+    expect(names(soldierMiss)).not.toContain('emptySpin')
+    expect(ms(run([0, 0, 4, 1, 2, 5, 1, 2, 4], { world: 'feature' }), 'reelStop')).toEqual([750, 950, 1150])
     expect(names(run([0, 1, 2, 0, 4, 4, 0, 2, 1]))).not.toContain('emptySpin')
     const nudge = run([0, 0, 0, 1, 2, 4, 2, 1, 4]) // a nudge win
     expect(names(nudge)).not.toContain('emptySpin')

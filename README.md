@@ -67,10 +67,12 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 - **The spin and the summon.** The reels beat is a lever pull, then the columns stopping one by one (750, 950 and 1150 ms,
   each with a small overshoot). A soldier win always shows a **line** of its symbol; sometimes reel 3 stops a cell off and
   slides into it (the **nudge**). Two crystals with a third column still to stop make a near miss: column 3 runs slow in a
-  purple frame and ends on "NO FEATURE"; three or more crystals frame in purple and show the Feature Spin tier. A soldier
-  win then plays the summon: the winning cells frame in gold one by one, the banner names the soldier and its level, the
-  cells turn to light that merges and arcs to the battle window, and the soldier lands (level 2 and up with a pillar;
-  level 3 with letterbox bars, slow motion and "ALL NINE!"). While a round plays the Spin button is **STOP** (it skips
+  purple frame and ends on "NO FEATURE"; three or more crystals frame in purple and show the Feature Spin tier. The
+  same soldier in the first two columns of a row or diagonal, on a losing board, is a soldier near miss, played as the
+  crystal one in gold: the two soldiers glow, column 3 runs slow in a gold frame, then they grey out (no caption). A
+  soldier win then plays the summon: the winning cells frame in gold one by one, the banner names the soldier and its
+  level, the cells turn to light that merges and arcs to the battle window, and the soldier lands (level 2 and up with a
+  pillar; level 3 with letterbox bars, slow motion and "ALL NINE!"). While a round plays the Spin button is **STOP** (it skips
   the round, as the S and Esc keys do; a 400 ms guard keeps a tap from changing meaning under the finger); in a Manual
   boss fight it stays Strike. Until the columns start the reels keep the board that was on screen.
 - **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),

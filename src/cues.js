@@ -3,7 +3,7 @@
 // 0.9–1.1 by beat and layer (seeded, so a replay sounds the same). The times are the 1× ms of the beat's visuals.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, featureBannerMs, readBoard, summonMoments, TL } from './playback.js';
+import { beatMs, BIG_BOOST, featureBannerMs, readBoard, spinStops, summonMoments, TL } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
@@ -28,17 +28,19 @@ export function beatCues(ev, before, { i, speed }) {
   };
   switch (ev?.e) {
     case 'reels': {
-      // The spin (L-01 to L-07, L-12). A feature-world reels beat (a stored V6.1 round) plays no near miss and no R7.
+      // The spin (L-01 to L-07, L-12). A feature-world reels beat (a stored V6.1 round) has no near miss of either kind
+      // and no R7.
       const T = TL.spin;
       let read = readBoard(ev.cells);
-      if (ev.world === 'feature') read = read.win === 3 ? { ...read, win: null, order: [], nearMiss: false } : { ...read, nearMiss: false };
-      const stops = [T.stops[0], T.stops[1], read.nearMiss ? T.nearMiss.stop3 : T.stops[2]];
+      const none = { nearMiss: false, soldierMiss: false, missLines: [] };
+      if (ev.world === 'feature') read = read.win === 3 ? { ...read, win: null, order: [], ...none } : { ...read, ...none };
+      const stops = spinStops(read);
       const verdict = read.win != null && read.win !== 3 && read.nudge ? T.nudge[1] + T.verdict : stops[2] + T.verdict;
       add('leverPull', 0);
       add('reelDrone', T.spin, { sec: s(verdict - T.spin) });
       stops.forEach((ms, col) => note('reelStop', ms, { col }));
       if (read.win != null && read.win !== 3 && read.nudge) note('reelStop', T.nudge[1], { col: 2 }); // the nudge lands
-      if (read.nearMiss) { add('nearMissRiser', stops[1]); note('nearMissFail', stops[2]); } // L-06 is its verdict sound
+      if (read.nearMiss || read.soldierMiss) { add('nearMissRiser', stops[1]); note('nearMissFail', stops[2]); } // L-06: its verdict
       else if (read.win == null) add('emptySpin', verdict);
       else if (read.win === 3) {
         read.order.forEach((_, k) => note('countTick', verdict + k * T.frame, { k }));
