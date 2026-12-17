@@ -679,14 +679,29 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     expect(texts(callsAt(short, 2925 + 10).calls)).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
   })
 
-  it('takes the whole beat: the wheel to its end, then nothing drawn while the power-up plays (a tap still jumps), none once the beat is over', () => {
+  it('lets go when the wheel ends (6800, the short one 3400): no screen and inactive through the power-up, so the controls take their taps', () => {
     expect(at(full, 6799)).toMatchObject({ screen: 'wheel' })
-    expect(at(full, 6800)).toMatchObject({ screen: 'powerUp' })
-    expect(at(short, 3400)).toMatchObject({ screen: 'powerUp' })
+    expect(at(short, 3399)).toMatchObject({ screen: 'wheel' })
+    expect(at(short, 3399, 4)).toMatchObject({ screen: 'wheel' })
+    for (const ms of [6800, 9000, 14650, 17449]) {
+      expect(at(full, ms), `${ms}`).toBeNull()
+      const { calls, active } = callsAt(full, ms)
+      expect(active, `${ms}`).toBe(false)
+      expect(calls.filter(([k]) => k === 'fillText' || k === 'fillRect' || k === 'fill'), `${ms}`).toEqual([])
+    }
+    for (const speed of [1, 4]) for (const ms of [3400, 5000, 5699]) {
+      expect(at(short, ms, speed), `${ms} at ${speed}×`).toBeNull()
+      expect(callsAt(short, ms, { speed }).active, `${ms} at ${speed}×`).toBe(false)
+    }
     expect(overlayAt(st, full, 1, 1)).toBeNull()
-    const { calls, active } = callsAt(full, 9000)
-    expect(active).toBe(true)
-    expect(calls.filter(([k]) => k === 'fillText' || k === 'fillRect' || k === 'fill')).toEqual([])
+    // the overlay that showed the wheel clears and hides as the wheel ends
+    const calls: Call[] = []
+    const o = createOverlay(fakeCanvas(390, 844, calls), { reducedMotion: false })
+    o.render(st, full, 6000 / beatMs(full), 1)
+    expect(o.active).toBe(true)
+    o.render(st, full, 6800 / beatMs(full), 1)
+    expect(o.active).toBe(false)
+    expect(calls.at(-1)?.[0]).toBe('clearRect')
     // un-annotated, a summon or takeover has no screen
     expect(overlayAt(st, { e: 'takeover', soldier: 2 }, 0.5, 1)).toBeNull()
     expect(overlayAt(st, { ...full, power: undefined }, 0.1, 1)).toBeNull()

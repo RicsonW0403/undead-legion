@@ -180,6 +180,15 @@ export function powerPlan(ev) {
   return { full, rate, wheel, tokens, ready: t, march, end: march[1] };
 }
 /**
+ * Whether a tap on the battle window jumps beat `ev` (src/main.js) at beat ms `ms`: a power-up's, from its wheel's end
+ * (the overlay takes the taps over the wheel, then lets go) to the beat's end; it jumps to the beat's next tap mark
+ * (READY, the end), as a tap on the overlay does.
+ */
+export function tapsBattle(ev, ms) {
+  const plan = powerPlan(ev);
+  return plan != null && ms >= plan.wheel.end && ms < plan.end;
+}
+/**
  * The numbers a power-up rolls through, from the soldier's own (its view `sol`: the final ATK and HP, Legion Strength
  * in): { atk: [base, boosted, final], hp: [base, boosted, final] }, worked back from the final values, so the rolls
  * always end on the soldier's real stats whatever the rules now say. The base first (final / (legion × multiplier),

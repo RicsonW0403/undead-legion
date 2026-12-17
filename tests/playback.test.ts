@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw, stageMult } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, powerPlan, powerShown, powerStats, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, powerPlan, powerShown, powerStats, readBoard, tapsBattle, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
@@ -1166,6 +1166,25 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(tableOf(1, rules, { atkMult: 300, hpMult: 500 })).toEqual([[3, 500_000], [5, 500_000]])
     // a replay under other rules: the drawn ×8 and ×6 join the table with its smallest weight
     expect(tableOf(2, rules, { atkMult: 800, hpMult: 600 })).toEqual([[3, 1_000_000], [6, 1_000_000], [8, 1_000_000]])
+  })
+
+  it('after the wheel a tap on the battle window jumps: to READY (14650) and the end (17450), the short one to its end (5700)', () => {
+    const a = annotate(events())
+    const full = a[2], short = a[7]
+    // the overlay takes the taps over the wheel; from its end the battle window does, to the beat's end
+    for (const [b, wheel, end] of [[full, 6800, 17450], [short, 3400, 5700]] as const) {
+      expect(tapsBattle(b, wheel - 1), `${b.e}`).toBe(false)
+      expect(tapsBattle(b, wheel), `${b.e}`).toBe(true)
+      expect(tapsBattle(b, end - 1), `${b.e}`).toBe(true)
+      expect(tapsBattle(b, end), `${b.e}`).toBe(false)
+    }
+    // the marks a battle tap can reach (player.jump: the next mark after now)
+    const next = (b: any, ms: number) => tapMarks(b).find((m: number) => m > ms)
+    expect([next(full, 6800), next(full, 9000), next(full, 14650)]).toEqual([14650, 14650, 17450])
+    expect([next(short, 3400), next(short, 5000)]).toEqual([5700, 5700])
+    expect(tapMarks(short, 4)).toEqual(tapMarks(short, 1))
+    // any other beat: never
+    for (const ev of [events()[2], events()[7], { e: 'hit', dmg: 1, crit: false, monsterHp: 2 }, null]) expect(tapsBattle(ev, 100)).toBe(false)
   })
 
   it('speed: the full power-up rides the opening summon at 1×; the short one plays at the takeover\'s (battle) speed', () => {

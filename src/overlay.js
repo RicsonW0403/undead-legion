@@ -6,9 +6,10 @@
 //
 // The screens: the big win on a round's end beat (annotate's `end.big`), MAX WIN on a capped round's (`end.max`), the
 // Feature result on a V7.2 Feature Spin's exitFeature (`exitFeature.result`), after its own big win when it won 10× or
-// more, and the enhancement wheel on a Feature Spin soldier's summon or takeover (`power`, Part 3 Task 8): the wheel,
-// then, while the scene plays the soldier's power-up, nothing drawn but its taps still taken (a tap jumps to READY and
-// on). A takeover's short wheel plays at its beat's (the battle's) speed. Later parts add theirs to SCREENS.
+// more, and the enhancement wheel on a Feature Spin soldier's summon or takeover (`power`, Part 3 Task 8): the wheel
+// only; as it ends the overlay lets go (no screen), and the scene plays the soldier's power-up in the battle window,
+// where a tap jumps on (src/main.js, tapsBattle) while STOP, Auto and speed work. A takeover's short wheel plays at its
+// beat's (the battle's) speed. Later parts add theirs to SCREENS.
 //
 // Layout: a design box, 1920×1080 in landscape and 1080×1920 in portrait, fitted (contain) to the canvas and centred;
 // the dark veil covers the whole canvas. Everything is clipped to the canvas and every rect is cut to it.
@@ -186,7 +187,8 @@ function bigWinAt(big, ms) {
 
 /**
  * The screens: `on(beat)` whether the beat has one, `at(beat, ms, speed, state)` its fields at beat ms `ms` (a beat with
- * two screens in turn, the Feature result's, also gives the `screen` and its own `ms`).
+ * two screens in turn, the Feature result's, also gives the `screen` and its own `ms`), or null where it shows none
+ * (the wheel's beat after the wheel).
  */
 const SCREENS = {
   bigWin: {
@@ -208,7 +210,7 @@ const SCREENS = {
     on: (b) => powerPlan(b) != null,
     at(b, ms) {
       const plan = powerPlan(b);
-      return ms < plan.wheel.end ? wheelAt(b, plan, ms * plan.rate) : { screen: 'powerUp' };
+      return ms < plan.wheel.end ? wheelAt(b, plan, ms * plan.rate) : null; // the power-up is the scene's
     },
   },
   maxWin: {
@@ -228,9 +230,8 @@ const SCREENS = {
  * - result: { ms (from the result's start, after its big win), result (annotate's), kind ('cleared' | 'failed'),
  *   after (a big win came first), count (TOTAL WIN's), treasure (the flip's, hundredths; null before it or failed) }.
  *   An exitFeature's big win shows first as bigWin, its ms from the beat's start.
- * - wheel: { at (wheel ms at full speed), full, tier, atk, hp, table, outer, inner, studs } (wheelAt); then
- *   powerUp: {} while the scene plays the power-up (nothing drawn; the overlay still takes the taps that jump through
- *   it).
+ * - wheel: { at (wheel ms at full speed), full, tier, atk, hp, table, outer, inner, studs } (wheelAt), until the
+ *   wheel's end; then null while the scene plays the power-up.
  */
 export function overlayAt(state, beat, t, speed = 1) {
   const name = Object.keys(SCREENS).find((k) => SCREENS[k].on(beat));
@@ -238,7 +239,8 @@ export function overlayAt(state, beat, t, speed = 1) {
   const len = beatMs(beat, beatSpeed(beat, speed));
   const ms = clamp(Number(t) || 0, 0, 1) * len;
   if (!(ms < len)) return null;
-  return { screen: name, ms, ...SCREENS[name].at(beat, ms, speed, state) }; // a result's big win says its own screen
+  const fields = SCREENS[name].at(beat, ms, speed, state);
+  return fields ? { screen: name, ms, ...fields } : null; // a result's big win says its own screen
 }
 
 // ---------- the canvas ----------
@@ -1095,7 +1097,7 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     ctx.restore();
   }
 
-  const DRAW = { bigWin: drawBigWin, maxWin: drawMaxWin, result: drawResult, wheel: drawWheel, powerUp: () => {} };
+  const DRAW = { bigWin: drawBigWin, maxWin: drawMaxWin, result: drawResult, wheel: drawWheel };
 
   return {
     /** Draws the screen beat `beat` shows at t and `speed` (or clears the canvas); returns overlayAt's answer. */

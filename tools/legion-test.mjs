@@ -2045,6 +2045,51 @@ await group('speed 4×: only the battle is sped up (Task 4b)', `force=${BIG_ROUN
     !h.playing && await balanceText(page) === coins(START - BET + h.spin.payout), await balanceText(page));
 });
 
+// ---------- Part 3 Task 8: the enhancement wheel, then the power-up with the controls working ----------
+// The Boss round's first soldier: the overlay shows the wheel (it takes the taps), then lets go at its end (6800 beat ms)
+// so STOP, Auto and speed take real clicks, and a tap on the battle window jumps the power-up on to READY (14650).
+const POWER_AT = BOSS_BEATS.findIndex((e) => e.e === 'summon' && e.power?.full === true);
+const POWER_MS = beatMs(BOSS_BEATS[POWER_AT]);
+/** Waits until the power beat plays at `ms` beat ms or later. */
+const powerAt = (page, ms) => page.waitForFunction(([n, t]) => {
+  const L = window.__legion;
+  return L.playing && L.index === n && L.frame[1]?.e === 'summon' && L.frame[2] >= t;
+}, [POWER_AT, ms / POWER_MS], { timeout: 60_000 * PACE });
+/** The battle window's centre in page px (the scene's layout). */
+const battleCentre = (page) => page.evaluate(() => {
+  const r = document.getElementById('scene').getBoundingClientRect();
+  const w = window.__legion.layout.window;
+  return { x: r.left + w.x + w.w / 2, y: r.top + w.y + w.h / 2 };
+});
+const powerMs = (page) => page.evaluate((full) => { const L = window.__legion; return { index: L.index, ms: L.frame[2] * full, playing: L.playing }; }, POWER_MS);
+await group('power-up: the overlay lets go after the wheel; speed works, a tap on the battle jumps to READY, STOP ends the round', `force=${BOSS_ROUND.force}&speed=2`, async ({ page }) => {
+  check(`power-up: the Boss round's first soldier has the full wheel (beat ${POWER_AT}, ${POWER_MS} beat ms)`, POWER_AT > 0 && POWER_MS === 17_450, `${POWER_AT} ${POWER_MS}`);
+  await pressSpin(page);
+  await powerAt(page, 3000);
+  check('power-up: over the wheel the overlay shows (and takes the taps)', await overlayShown(page) && await page.evaluate(() => window.__legion.overlay));
+  await powerAt(page, 7300);
+  check('power-up: after the wheel (6800) the overlay is hidden and takes no taps', !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)));
+  // The speed button takes a real click: 2× → 4×, and the beat plays on (the full one stays 1×).
+  await page.click('#speed-btn');
+  const sp = await powerMs(page);
+  check('power-up: a click on the speed button changes the speed (2× → 4×); the power-up plays on', await text(page, '#speed-btn') === S.speeds[2]
+    && sp.playing && sp.index === POWER_AT && sp.ms < 14_650, JSON.stringify({ speed: await text(page, '#speed-btn'), ...sp }));
+  // A tap on the battle window jumps to READY FOR BATTLE.
+  const c = await battleCentre(page);
+  await page.evaluate(() => window.__texts.clear());
+  await page.mouse.click(c.x, c.y);
+  const j = await powerMs(page);
+  check('power-up: a tap on the battle window jumps to READY (14650 beat ms) and READY FOR BATTLE is drawn', j.index === POWER_AT && j.ms >= 14_650 - 1e-6 && j.ms < 14_650 + 1_000
+    && (await drawnTexts(page)).includes(S.readyForBattle) && !(await overlayShown(page)), JSON.stringify(j));
+  // STOP takes a real click: the round folds to its end, seen once.
+  await page.click('#spin-btn.stop:not(.settling)');
+  await page.waitForFunction(() => !window.__legion.playing);
+  const h = await hook(page);
+  const end = await page.evaluate(() => window.__legion.endState);
+  check('power-up: a click on STOP during the power-up ends the round on its total, seen once', !h.playing && h.seenCount === 1
+    && end.total === BOSS_ROUND.events.at(-1).total && (await save(page)).spins.length === 1, JSON.stringify({ seen: h.seenCount, total: end.total }));
+});
+
 // ---------- Part 3: MAX WIN, and Skip or STOP in the middle of an overlay (Review Focus 3) ----------
 const CAP = 5000 * PAY_UNIT;
 const CAP_PAYOUT = Number(BigInt(BET) * BigInt(CAP) / BigInt(PAY_UNIT));

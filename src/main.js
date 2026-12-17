@@ -49,7 +49,7 @@ import { createHubLink } from './hub.js';
 import { featureForce, soldierRange, spinControls } from './game.js';
 import { createLocalBackend, forcedDraw, localRules, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
-import { beatSpeed, initialState, playbackBeats, SPEEDS, stateAt, tapMarks } from './playback.js';
+import { beatMs, beatSpeed, initialState, playbackBeats, SPEEDS, stateAt, tapMarks, tapsBattle } from './playback.js';
 import { createPlayer } from './player.js';
 import { createRounds, errorLine } from './rounds.js';
 import { cryptoInt } from './random.js';
@@ -344,7 +344,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   }
 
   /**
-   * A tap on the overlay: the beat jumps to its next tap mark (player.jump). Its sounds are cut and, if it stays on the
+   * A tap on the overlay (or, during a power-up after its wheel, on the battle window: tapBattle): the beat jumps to its
+   * next tap mark (player.jump). Its sounds are cut and, if it stays on the
    * beat, only those from the mark on play again; one that ends the beat starts the next one's (or the round's end).
    */
   function tapOverlay() {
@@ -418,6 +419,21 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   }
   /** The cabinet's lever: Spin's rules and handler, only when Spin could start a spin (never a Strike). */
   const pullLever = () => { if (controls().lever) pressSpin(); };
+  /**
+   * A tap on the battle window during a soldier's power-up (Part 3 Task 8, tapsBattle): the overlay let go after the
+   * wheel so STOP, Auto, Buy and speed work, and a tap on the battle itself jumps on as the overlay's would. Returns
+   * whether it took the tap.
+   */
+  function tapBattle(e) {
+    const [, ev, t, speed] = frame;
+    const win = scene.layout()?.window;
+    const r = canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    if (!player.playing || !win || x < win.x || x > win.x + win.w || y < win.y || y > win.y + win.h) return false;
+    if (!tapsBattle(ev, t * beatMs(ev, speed))) return false;
+    tapOverlay();
+    return true;
+  }
   /** A point (a pointer event) over the lever, from the scene's layout. */
   const onLever = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -434,9 +450,11 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       sfx.click();
       game.chooseBattle(mode);
     },
-    // A tap on the lever pulls it (and does nothing else, even while a Strike is pending); anywhere else it strikes.
+    // A tap on the lever pulls it (and does nothing else, even while a Strike is pending); on the battle window during a
+    // power-up it jumps on (tapBattle); anywhere else it strikes.
     sceneTap(e) {
       if (onLever(e)) return pullLever();
+      if (tapBattle(e)) return;
       if (striking()) game.strike();
     },
     auto() {
