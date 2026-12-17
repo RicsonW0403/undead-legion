@@ -3287,8 +3287,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     drawSoldier(view, at, { dy: -bob, sx: shown.scale, sy: shown.scale, rise, labels, barW: Math.min(room, Math.round(B.barW * shown.bar)) });
     plan.tokens.forEach((tk, i) => powerSparks(seed + 17 * (i + 1), mid(box), bodyY(box), ms - tk.arrive, POWER[tk.kind].fill));
     const top = st.boss ? bossMeter().bottom : L.laneTop + L.hudH; // the tokens keep under the Giant's bar
+    // Where the soldier's labels end on the right (drawLabels centres its widest row on the art, kept in the lane).
+    const widest = Math.max(textWidth(S.soldierLine(view.type, levelOf(view), shownHp(view.atk)), typeSize ?? B.typeSize),
+      textWidth(S.lordHp(shown.hp, shown.hp), L.font), Math.min(room, Math.round(B.barW * shown.bar)));
+    const labelsRight = Math.max(L.laneX + midGap() + widest / 2, mid(rest)) + widest / 2;
     powerLate = () => {
-      powerTokens(plan, b.power, { x: mid(box), y: bodyY(box) }, box, ms, top);
+      powerTokens(plan, b.power, { x: mid(box), y: bodyY(box) }, box, ms, top, labelsRight);
       if (plan.ready != null) readyBanner(ms - plan.ready, top);
     };
   }
@@ -3300,11 +3304,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * The tokens in flight `ms` into a power-up (`plan`): each drops in from above over TL.power.enter (popping 0.2 →
    * 1.15 → 1 over POWER.pop) to its place, then flies over TL.power.fly into `target` (the soldier's body as it is
    * drawn, its art `box`), shrinking to 0.3× and fading to 0.3. Tokens that come together (the short one's) stand side
-   * by side (stacked where the window is too narrow). Their places: right of the soldier, under `top` (the stats bar or
-   * the Giant's bar) and clear of the speed button; their words in Jersey, never under 9 CSS px at rest. Clipped to the
-   * window under `top`.
+   * by side (stacked where the window is too narrow). Their places: right of the soldier, clear of its labels (right
+   * of `labelsRight`) where the lane has the room, under `top` (the stats bar or the Giant's bar) and clear of the
+   * speed button; their words in Jersey, never under 9 CSS px at rest. Clipped to the window under `top`.
    */
-  function powerTokens(plan, power, target, box, ms, top) {
+  function powerTokens(plan, power, target, box, ms, top, labelsRight) {
     const live = plan.tokens.filter(tk => ms >= tk.at && ms < tk.arrive);
     if (!live.length) return;
     const group = plan.tokens.filter(tk => tk.at === live[0].at);
@@ -3325,6 +3329,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // pop's peak) and clear of the speed button in the window's corner.
     const hw = (W * POWER.peak) / 2, hh = (H * POWER.peak) / 2;
     let cx = clamp(mid(box) + 1.5 * (box.right - box.left), left + hw, Math.max(left + hw, right - hw));
+    if (right - (labelsRight + L.pad) >= 2 * hw) cx = Math.max(cx, labelsRight + L.pad + hw);
     let cy = top + L.pad + hh;
     if (!L.speedOut && L.speedBottom > 0 && cy - hh < L.speedBottom + L.pad && cx + hw > right - L.speedWidth - L.pad) {
       if (right - L.speedWidth - L.pad - left >= 2 * hw) cx = right - L.speedWidth - L.pad - hw;

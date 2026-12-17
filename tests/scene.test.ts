@@ -3209,6 +3209,16 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     expect(texts(frame(FULL_ST, full, P.ready + 100, { reduced: true }).calls)).toContain(S.readyForBattle)
   })
 
+  it('a resting token stands clear of the soldier\'s labels (right of them) at 320×568, 390×844 and 844×390', () => {
+    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) for (const i of [0, 1, 2]) {
+      const tag = `${w}×${h}@${dpr} ${TOKENS[i]}`
+      const { calls } = frame(FULL_ST, full, P.tokens[i].at + 520, { w, h, dpr })
+      const [l] = lineExtent(calls, TOKENS[i])
+      const label = texts(calls).find((x) => x.startsWith('Heavy Armour Ⅰ'))!
+      expect(l, tag).toBeGreaterThan(lineExtent(calls, label)[1])
+    }
+  })
+
   it('the tokens and READY stay inside the battle window at 320×568, 390×844 and 844×390: under the stats bar and the Giant\'s bar, never under 9 CSS px', () => {
     const giant = { ...SHORT_ST, boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
     const style = (calls: Call[], str: string) => {
