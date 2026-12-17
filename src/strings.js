@@ -36,6 +36,7 @@ Object.assign(S, {
   maxWinRibbon: 'THE LEGION CONQUERS',
   maxWinReached: 'MAXIMUM WIN REACHED',
   maxWinCount: (x) => `${x.toLocaleString('en-US', { maximumFractionDigits: 2 })}×`,
+  maxWinLine: (multiplier) => `MAX WIN ${multiplier}!`, // its result line, e.g. "MAX WIN 5,000.00×!"
 });
 Object.assign(S, {
   // Drawn on the canvas during playback.

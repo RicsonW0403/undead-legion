@@ -548,7 +548,8 @@ export function shownBalance(balanceAfter, spin, finished) {
 
 /**
  * The line shown when the round ends, judged against what the round cost (a spin's bet, a buy's price): a refund; a
- * big win (payout ≥ cost and total ≥ 10× the bet: its tier and multiplier, "MEGA WIN 63.20×!"); a win (payout ≥
+ * capped round, MAX WIN (never a big win tier: "MAX WIN 5,000.00×!", kind 'big'); a big win (payout ≥ cost and total
+ * ≥ 10× the bet: its tier and multiplier, "MEGA WIN 63.20×!"); a win (payout ≥
  * cost); "Won back" (something, but less than the cost: no jingle, however big the total); null for no win (no line:
  * the next spin just follows). A buy that pays less than its price is never celebrated. (Auto still stops at
  * BIG_WIN, 100×.)
@@ -557,6 +558,7 @@ export function resultLine(spin) {
   if (spin.refunded) return { text: S.refunded, kind: 'refund' };
   const covered = spin.payout > 0 && spin.payout >= (spin.cost ?? spin.bet);
   const tier = bigWinTier(spin.total / PAY_UNIT);
+  if (covered && spin.capped === true) return { text: S.maxWinLine(mult(spin.total)), kind: 'big' };
   if (covered && tier >= 0) return { text: S.bigWinLine(BIG_TIERS[tier].title, mult(spin.total)), kind: 'big' };
   if (covered) return { text: S.won(coins(spin.payout)), kind: 'win' };
   if (spin.payout > 0) return { text: S.wonBack(coins(spin.payout)), kind: 'info' };

@@ -697,6 +697,14 @@ describe('the big win (decision 18)', () => {
     expect(resultLine(spinOf(10 * PAY_UNIT))).toEqual({ text: 'BIG WIN 10.00×!', kind: 'big' })
     expect(resultLine(spinOf(9.99 * PAY_UNIT)).kind).toBe('win')
   })
+  it('resultLine of a capped round is MAX WIN with its multiplier, never a big win tier; still kind big (Auto stops)', () => {
+    const capped = { ...spinOf(5000 * PAY_UNIT), capped: true }
+    expect(resultLine(capped)).toEqual({ text: 'MAX WIN 5,000.00×!', kind: 'big' })
+    expect(resultLine(capped).text).toBe(S.maxWinLine('5,000.00×'))
+    expect(resultLine(capped).text).not.toContain('LEGENDARY')
+    expect(resultLine({ ...spinOf(2300 * PAY_UNIT), capped: true }).text).toBe('MAX WIN 2,300.00×!')
+    expect(resultLine(spinOf(5000 * PAY_UNIT)).text).toBe('LEGENDARY 5,000.00×!') // not capped: its tier
+  })
 })
 
 it('plays one matching spin per legion soldier, then a blank, with no spins for reinforcements', () => {
