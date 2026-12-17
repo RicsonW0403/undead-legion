@@ -40,7 +40,6 @@ Object.assign(S, {
 });
 Object.assign(S, {
   // Drawn on the canvas during playback.
-  crit: 'CRIT',
   damage: (n) => `−${n}`,
   healed: (n) => `+${n}`,
   reward: (multiplier) => `+${multiplier}`,

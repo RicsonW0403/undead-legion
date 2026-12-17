@@ -1325,7 +1325,7 @@ describe('hit feel', () => {
     for (const reducedMotion of [false, true]) {
       expect(textsAt(mon, hit, 219, { reducedMotion })).not.toContain('−40')
       expect(textsAt(mon, hit, 221, { reducedMotion })).toContain('−40')
-      expect(textsAt(mon, hit, 221, { reducedMotion })).not.toContain(S.crit)
+      expect(textsAt(mon, hit, 221, { reducedMotion })).not.toContain(S.critKill)
       expect(textsAt(mon, counter, 269, { reducedMotion })).not.toContain('−20')
       expect(textsAt(mon, counter, 271, { reducedMotion })).toContain('−20')
     }
@@ -2766,9 +2766,15 @@ describe('the Armored Giant\'s bar and its hits (Part 3 Task 5)', () => {
     expect(fx(400).flashRed).toBeLessThan(fx(300).flashRed)
     expect(fx(541).flashRed).toBe(0)
     for (const ms of [250, 285, 400]) expect([fx(ms, true).shake, fx(ms, true).flashRed]).toEqual([0, 0])
-    const red = (calls: Call[]) => calls.some(([k, a]) => k === '=fillStyle' && String(a[0]).startsWith('rgba(255, 58, 42,'))
-    expect(red(callsAt(st, crit, 300))).toBe(true)
-    expect(red(callsAt(st, crit, 300, { reducedMotion: true }))).toBe(false)
+    const red = (calls: Call[]) => calls.findIndex(([k, a]) => k === '=fillStyle' && String(a[0]).startsWith('rgba(255, 58, 42,'))
+    const flashed = callsAt(st, crit, 300)
+    expect(red(flashed)).toBeGreaterThan(-1)
+    // over the window, the Giant and its bar, but under CRIT! and its number (they read from their first frame)
+    const at = (str: string) => flashed.findIndex(([k, a]) => k === 'fillText' && a[0] === str)
+    expect(red(flashed)).toBeGreaterThan(at(S.giantBar(3)))
+    expect(red(flashed)).toBeLessThan(at(S.critShout))
+    expect(red(flashed)).toBeLessThan(at(S.lordDamage(360)))
+    expect(red(callsAt(st, crit, 300, { reducedMotion: true }))).toBe(-1)
   })
 
   it('a normal hit: the white number in Jersey and an S1 shake; no CRIT!, no slash of the crit\'s, no red flash', () => {

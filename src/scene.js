@@ -730,7 +730,7 @@ const VIGNETTE_MS = 250; // B4: the counter's red vignette
  * The Armored Giant's bar and its hits (Part 3 Task 5, the demo's `boss`): the track and its rings, the red fill with
  * its stripes (28 of 32 red) and its light and dark rows, the pale ghost; the fill drops over `drop` ms from contact.
  * A crit: "CRIT!" turned `tilt` degrees over its white number, both from the stop's end; the slash (`slashMs` from
- * contact); the red flash over the window (`flash`: from the stop's end, `peak` alpha easing out to nothing).
+ * contact); the red flash over the window under the words (`flash`: from the stop's end, `peak` alpha easing out).
  */
 const GIANT = {
   ring: '#8a2020', border: '#07040a', track: '#2a0608', glow: 'rgba(255, 40, 30, .3)',
@@ -2906,6 +2906,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           giantSlash(mid(lord) + kx, chest, 0.75 * (lord.feet - lord.top), hitNow.age);
           debris(hitNow.seed, mid(lord) + kx, chest, hitNow.animAge, 1, TINT.crit);
         } else strike(lord.left + kx + 6 * s, mid(lord) + kx, chest, false, hitNow);
+        if (fx.flashRed > 0) {
+          // The crit's red flash (none with reduced motion) over the whole window but under its words, so CRIT! reads
+          // from its first frame: overdrawn by the shake's reach, the window's clip keeps it inside.
+          const reach = Math.ceil(10 * L.s);
+          ctx.fillStyle = `rgba(${GIANT.flash.rgb}, ${fx.flashRed})`;
+          ctx.fillRect(L.laneX - reach, L.laneTop + L.hudH - reach, L.laneW + 2 * reach, L.laneBottom - L.laneTop - L.hudH + 2 * reach);
+        }
         const dmg = Math.max(0, Math.round(num(b.dmg)));
         const pixel = { weight: 400, family: PIXEL, stroke: GIANT.outline };
         const lines = b.crit
@@ -3541,11 +3548,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     ctx.restore();
     desaturate(fx.gray); // the whole inside (it does not shake)
     vignette(fx.vignette); // on the window's edges, which do not shake
-    if (fx.flashRed > 0) {
-      // a crit on the Armored Giant: the window flashes red (unshaken; none with reduced motion)
-      ctx.fillStyle = `rgba(${GIANT.flash.rgb}, ${fx.flashRed})`;
-      ctx.fillRect(inside.x, inside.y, inside.w, inside.h);
-    }
     if (r6) {
       // R6: the white flash, the letterbox bars over it (unshaken, inside the window), then the gold banners over them
       if (fx.flashWhite > 0) {
