@@ -17,7 +17,8 @@
 // head of its own beat (one at a time), and then opens. A hit or counter (the Lord's too) winds up, dashes in and lands
 // at TL's contact: the hit-stop (a warp of the beat's clock, beatClock), the battle window's shake, the struck body's
 // coloured flash and glow, its knock-back with a squash, the slash (claws on a counter), a crit's star, bone debris, the
-// red vignette of a counter and the spec's numbers; then the attacker walks back.
+// red vignette of a counter and the spec's numbers; then the attacker walks back. A kill with a stage rise ahead, and
+// the Armored Giant's rise, sweep a banner across the window (Part 3 Task 6, drawSweep: "STAGE 7" / "BOSS" and two lines).
 // Everything is seeded by the beat and the kills (never Math.random). prefers-reduced-motion turns off the screen shake,
 // the flashes and the hit-stop only (beatFx, beatClock).
 //
@@ -749,6 +750,18 @@ const PILLAR = { ms: 400, colors: ['#dfe6f0', '#ffd04a'] }; // level 2 silver, l
 const RING_MS = 360; // the landing's ring grows to its radius over this
 const SUMMON_GOLD = { fill: '#ffd04a', edge: '#07040a', text: '#07040a' }; // the SUMMONED banner (demo: gold, dark text)
 /**
+ * The sweeping banners (Part 3 Task 6, the demo's `banners`), in the demo's 1080-unit window: the band `h` tall, the
+ * big word `word` px with two lines (`top`, `low` px, line height `lh`) `gap` px on its right, `edge`-unit borders in the
+ * variant's colour, a `fade` (of the width at each side) to transparent at the edges, `outline` units round the word and
+ * a `glow` in its colour. Variants: gold (stages 2–5), red (from stage 6), purple (the boss).
+ */
+const SWEEP = {
+  h: 200, word: 130, top: 56, low: 60, lh: 0.9, gap: 40, edge: 6, fade: 0.2, steps: 8, outline: 7, glow: 30,
+  over: 1.1, // it comes from, and goes to, 110 % of the window's width away
+  fill: [7, 4, 10, 0.92], line: '#efe6d2', ink: '#07040a',
+  gold: '#ffd04a', red: '#ff3a2a', purple: '#b46aff',
+};
+/**
  * An opening summon's moments, real ms into its beat (null for any other beat): playback's summonMoments, the one
  * timeline the beat's length, its slow motion and its sounds use too.
  */
@@ -852,6 +865,11 @@ export function beatFx(beat, t, reduced, speed = 1) {
     }
     case 'boss':
       if (k >= LORD_RISE[0] && k < LORD_RISE[1]) fx.shake = 2.5;
+      if (isObj(beat.banner)) {
+        // Task 6: S2 as the boss banner has landed (TL.banner.shake), over the rise's rumble while it is the larger
+        const a = shakeAmp(SHAKE.S2, ms - TL.banner.shake);
+        if (a.px > fx.shake) Object.assign(fx, { shake: a.px, rot: a.deg });
+      }
       break;
     case 'bossFall':
       fx.flashMonster = k < 0.2 ? 1 - k / 0.2 : 0;
@@ -1124,13 +1142,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const specFont = px => Math.round((L.font * px) / 18.5);
 
   // ----- text: integer device pixels, a dark outline under light letters -----
-  function text(str, x, y, { size = L.font, color = '#efe6d2', align = 'left', weight = 800, stroke = 'rgba(6, 4, 10, .9)', family = FONT } = {}) {
+  function text(str, x, y, { size = L.font, color = '#efe6d2', align = 'left', weight = 800, stroke = 'rgba(6, 4, 10, .9)', family = FONT, line = Math.max(2, Math.round(size / 4)) } = {}) {
     ctx.font = `${weight} ${size}px ${family}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     if (stroke) {
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(2, Math.round(size / 4));
+      ctx.lineWidth = line;
       ctx.strokeStyle = stroke;
       ctx.strokeText(str, Math.round(x), Math.round(y));
     }
@@ -3633,6 +3651,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       drawPopup(killPopup, beatNow, hudTotalAt);
       ctx.restore();
     }
+    // Task 6: a stage's banner (with its kill) or the boss's, over the window (the flying popup too), unshaken
+    drawSweep(b, raw);
     // R6: the light from the reels to the battlefield, over everything (it crosses the window's edge and its stats bar)
     if (r6) drawOrbs(b, r6, order, r6ms, beatClock(b, raw, reduced(), spd).anim);
     darkEdges(sfx.vignette); // a near miss's, over the whole scene (the cabinet and the window), unshaken
@@ -3677,6 +3697,103 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     });
   }
 
+  /**
+   * The sweeping banner a beat shows (Part 3 Task 6): { color, word, top, low, at: [a, z] beat ms }, or null. A kill
+   * with a stage rise ahead says annotate's `stageInfo` (stages 2–5: the new stage and its tier, gold; from 6: the
+   * multiplier, red) over TL.kill.stage; the boss beat its `banner` (the reward and the highest Treasure, purple) over
+   * TL.banner.boss. An unannotated beat has none.
+   */
+  function sweepOf(b) {
+    if (b?.e === 'kill' && isObj(b.ahead?.stageInfo)) {
+      const { stage, tier, mult: m } = b.ahead.stageInfo;
+      if (!Number.isInteger(stage)) return null;
+      if (Number.isFinite(m)) return { color: SWEEP.red, word: S.stageWord(stage), top: S.growStronger, low: S.stageMults(m), at: TL.kill.stage };
+      if (Number.isInteger(tier)) return { color: SWEEP.gold, word: S.stageWord(stage), top: S.newStage, low: S.moreTier(tier), at: TL.kill.stage };
+      return null;
+    }
+    if (b?.e === 'boss' && Number.isFinite(b.banner?.reward) && Number.isFinite(b.banner?.treasureMax)) {
+      return { color: SWEEP.purple, word: S.bossWord, top: S.giantAwakens, low: S.bossOdds(b.banner.reward, b.banner.treasureMax), at: TL.banner.boss };
+    }
+    return null;
+  }
+
+  /**
+   * A beat's sweeping banner at progress t (the demo's `banners`): a band across the window's full width, centred in it
+   * and 200 / 1080 of its height, dark fading to clear at its sides, with borders in its colour; the big word, then its
+   * two lines on the right, made smaller together if they would not fit. It sweeps in from the left over
+   * TL.banner.sweep (ease-out), holds, and sweeps out right (ease-in), in beat ms (at the beat's speed); with reduced
+   * motion it only shows, still, for the hold. Clipped to the window.
+   */
+  function drawSweep(b, t) {
+    const v = sweepOf(b);
+    if (!v) return;
+    const ms = Math.round(t * beatMs(b, spd) * 1000) / 1000; // to the µs: 600 / 1900 · 1900 is 600
+    const [a, z] = v.at;
+    const sweep = TL.banner.sweep;
+    if (!(ms >= a && ms < z)) return;
+    const inside = insideOf(L);
+    const W = inside.w;
+    let dx = 0;
+    if (reduced()) {
+      if (ms < a + sweep || ms >= z - sweep) return;
+    } else if (ms < a + sweep) dx = -SWEEP.over * W * (1 - easeOut((ms - a) / sweep));
+    else if (ms >= z - sweep) dx = SWEEP.over * W * easeIn((ms - (z - sweep)) / sweep);
+    dx = Math.round(dx);
+    if (dx <= -W || dx >= W) return; // wholly outside the window
+    const u = inside.h / 1080; // the demo's unit
+    const h = Math.round(SWEEP.h * u);
+    const top = Math.round(inside.y + (inside.h - h) / 2);
+    const x = inside.x + dx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(inside.x, inside.y, inside.w, inside.h);
+    ctx.clip();
+    // the band: SWEEP.fill, in steps (pixel style) to clear over SWEEP.fade of the width at each side
+    const [r, g, bl, alpha] = SWEEP.fill;
+    const side = Math.round(W * SWEEP.fade);
+    const step = Math.max(1, Math.ceil(side / SWEEP.steps));
+    for (let i = 0; i * step < side; i++) {
+      ctx.fillStyle = `rgba(${r}, ${g}, ${bl}, ${(alpha * (i + 0.5)) / SWEEP.steps})`;
+      const w = Math.min(step, side - i * step);
+      ctx.fillRect(x + i * step, top, w, h);
+      ctx.fillRect(x + W - i * step - w, top, w, h);
+    }
+    ctx.fillStyle = `rgba(${r}, ${g}, ${bl}, ${alpha})`;
+    ctx.fillRect(x + side, top, W - 2 * side, h);
+    const edge = Math.max(Math.max(1, Math.round(L.dpr)), Math.round(SWEEP.edge * u));
+    ctx.fillStyle = v.color;
+    ctx.fillRect(x, top, W, edge);
+    ctx.fillRect(x, top + h - edge, W, edge);
+    // the word and its two lines, made smaller together until they fit the window less its padding
+    const room = W - 2 * L.pad;
+    const sizes = k => ({ word: Math.max(1, Math.floor(SWEEP.word * u * k)), top: Math.max(1, Math.floor(SWEEP.top * u * k)),
+      low: Math.max(1, Math.floor(SWEEP.low * u * k)), gap: Math.round(SWEEP.gap * u * k) });
+    const widths = f => {
+      const word = textWidth(v.word, f.word, 400, PIXEL);
+      const lines = Math.max(textWidth(v.top, f.top, 400, PIXEL), textWidth(v.low, f.low, 400, PIXEL));
+      return { word, all: word + f.gap + lines };
+    };
+    let k = Math.min(1, room / Math.max(1, widths(sizes(1)).all));
+    while (k > 0.05 && widths(sizes(k)).all > room) k *= 0.97;
+    const f = sizes(k);
+    const wd = widths(f);
+    const left = x + Math.round((W - wd.all) / 2);
+    const cy = top + h / 2;
+    // the lines' boxes are SWEEP.lh of their sizes tall, stacked about the band's centre
+    const topH = SWEEP.lh * f.top, lowH = SWEEP.lh * f.low;
+    const y0 = cy - (topH + lowH) / 2;
+    const pixel = { weight: 400, family: PIXEL, stroke: SWEEP.ink };
+    ctx.save();
+    ctx.shadowColor = v.color;
+    ctx.shadowBlur = Math.round(SWEEP.glow * u * k);
+    text(v.word, left, cy, { ...pixel, size: f.word, color: v.color, line: Math.max(2, Math.round(2 * SWEEP.outline * u * k)) });
+    ctx.restore();
+    const lx = left + wd.word + f.gap;
+    text(v.top, lx, y0 + topH / 2, { ...pixel, size: f.top, color: SWEEP.line, line: Math.max(2, Math.round(f.top / 8)) });
+    text(v.low, lx, y0 + topH + lowH / 2, { ...pixel, size: f.low, color: v.color, line: Math.max(2, Math.round(f.low / 8)) });
+    ctx.restore();
+  }
+
   /** The banners of the V7.2 beats, over the lane (each fades in and out within its beat). */
   function drawV72Banners(st, b, t) {
     const e = b ? b.e : null;
@@ -3689,16 +3806,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const ms = spinMs(b, t, reduced(), spd);
         if (read.nearMiss) popBanner(ms - TL.spin.nearMiss.stop3, S.noFeature, { color: '#efe6d2', edge: 'rgba(150, 130, 180, .5)' });
         if (read.win === 3) popBanner(ms - featureBannerMs(read), S.featureTier(read.tier), PURPLE);
-        break;
-      }
-      case 'kill': {
-        // B8: a stage rise ahead shows with the kill, over TL.kill.stage (in and out over 80 ms each)
-        const stage = b.ahead?.stage;
-        if (stage == null) break;
-        const ms = t * beatMs(b, spd);
-        const [a, z] = TL.kill.stage;
-        faded(span(ms, a, a + 80) * (1 - span(ms, z - 80, z)),
-          () => drawBanner(S.stageBanner(num(stage)), { color: '#AAEEEE', edge: 'rgba(170, 238, 238, .5)', scale: 34 / 18.5 }));
         break;
       }
       case 'legion': {

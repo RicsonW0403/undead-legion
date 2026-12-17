@@ -32,9 +32,10 @@
 //   Strike, never STOP; the WIN box rolling up to the win over 700 ms (class rolling); reduced motion: no breathing, the
 //   win at once; the 400 ms guard after each change of role (a second tap on SPIN, a double click, a late tap on STOP). Shots: shots/spin-btn-{idle,stop}-{390x844,844x390}.png.
 // - the hit feel (FX Part 1), at 390×844 and 844×390: forced rounds (tools/force-round.mjs counter, crit, chest,
-//   stage, feature, woundedHeal) held on one beat with ?beat=, then drawn at a ms into it with
+//   stage, feature, woundedHeal, boss) held on one beat with ?beat=, then drawn at a ms into it with
 //   __legion.show(n, ms / beatMs(playbackBeats(events)[n])) and checked on that frame's canvas texts: a hit's −n, the crit's
-//   "Critical! One hit!", the counter's −n, the kill's reward, the stage banner, each chest's flight (heal, gold,
+//   "Critical! One hit!", the counter's −n, the kill's reward, the stage banner and the boss banner (their three lines,
+//   Part 3 Task 6), each chest's flight (heal, gold,
 //   Feature) and landing, the white trail (the monster's new HP, as "hp / max") and a heal's pale-green gain on a wounded
 //   soldier (the healed HP over its summon HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
 // - the spin (FX Part 2) at 390×844, 320×568 and 844×390: reels beats drawn with __legion.draw and read back as pixels:
@@ -1063,11 +1064,13 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
 }
 
 // ---------- FX Part 1: the hit feel, the health bars and the chest drop, each held at a ms into one beat ----------
-const FX_ROUNDS = Object.fromEntries(['counter', 'crit', 'chest', 'stage', 'feature', 'woundedHeal'].map((s) => [s, findRound(s)]));
+const FX_ROUNDS = Object.fromEntries(['counter', 'crit', 'chest', 'stage', 'feature', 'woundedHeal', 'boss'].map((s) => [s, findRound(s)]));
 const firstAt = (beats, ok) => beats.findIndex(ok);
 const struckAt = (beats) => firstAt(beats, (x) => x.e === 'hit' && x.monsterHp > 0); // the first hit that does not kill
 /** A chest's flight: its kill's beat at 300 ms when that kill dropped it (it is the kill's ahead.chests[0]), else its own beat at 200 ms. */
 const flightOf = (beats, e) => { const i = firstAt(beats, (x) => x.e === e); return beats[i].dropped ? { n: i - 1, ms: 300 } : { n: i, ms: 200 }; };
+/** A stage banner's three lines (Part 3 Task 6), from its kill's stageInfo: stages 2–5 the new tier, from 6 the multiplier. */
+const stageTexts = (i) => [S.stageWord(i.stage), ...(i.mult != null ? [S.growStronger, S.stageMults(i.mult)] : [S.newStage, S.moreTier(i.tier)])];
 /** A fighter's HP label's max (src/scene.js drawSoldierLabels / drawMonsterLabels): `first` (a soldier's initialHp), else maxHp, else hp, at least 1. */
 const hpMax = (f, first) => Math.max(1, first ?? f.maxHp ?? f.hp ?? 1);
 /** Each shot: the round (a tools/force-round.mjs shape), the beat and the ms into it (1×), and the texts the canvas must draw then. */
@@ -1076,7 +1079,10 @@ const FX_SHOTS = [
   { name: 'crit', shape: 'crit', at: (b) => ({ n: normalCrit(b), ms: 320 }), texts: () => [S.critKill] },
   { name: 'counter', shape: 'counter', at: (b) => ({ n: firstAt(b, (x) => x.e === 'counter'), ms: 340 }), texts: (ev) => [S.damage(ev.dmg)] },
   { name: 'kill', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill'), ms: 250 }), texts: (ev) => [S.reward(mult(ev.pay))] },
-  { name: 'stage', shape: 'stage', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.stage != null), ms: 600 }), texts: (ev) => [S.stageBanner(ev.ahead.stage)] },
+  // the stage banner at its hold (in over 300–600 ms), and the boss banner at its (0–300 in)
+  { name: 'stage', shape: 'stage', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.stage != null), ms: 1000 }), texts: (ev) => stageTexts(ev.ahead.stageInfo) },
+  { name: 'boss-banner', shape: 'boss', at: (b) => ({ n: firstAt(b, (x) => x.e === 'boss'), ms: 800 }),
+    texts: (ev) => [S.bossWord, S.giantAwakens, S.bossOdds(ev.banner.reward, ev.banner.treasureMax)] },
   { name: 'chest-heal', shape: 'chest', at: (b) => flightOf(b, 'heal'), texts: () => [] },
   { name: 'chest-gold', shape: 'chest', at: (b) => flightOf(b, 'gold'), texts: () => [] },
   { name: 'chest-feature', shape: 'feature', at: (b) => flightOf(b, 'featureChest'), texts: () => [] },
@@ -1126,7 +1132,7 @@ for (const size of [PORTRAIT, LANDSCAPE]) for (const shot of FX_SHOTS) await fxS
 await fxShot(FX_BARS_320, { width: 320, height: 568 });
 
 // ---------- Auto / Manual Battle before the Undead Lord (decisions 5-7; Review Focus 1-3) ----------
-const BOSS_ROUND = findRound('boss');
+const BOSS_ROUND = FX_ROUNDS.boss;
 const BOSS_BEATS = playbackBeats(BOSS_ROUND.events); // the player's beats: its index counts the recruit spins
 const BOSS_AT = BOSS_BEATS.findIndex((e) => e.e === 'boss');
 /** The beat index of the k-th bossHit (from 0). */

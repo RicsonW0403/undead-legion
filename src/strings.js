@@ -112,13 +112,32 @@ Object.assign(S, {
 });
 Object.assign(S, {
   // Part 3: the kill popup's chip over its "+x×" (its streak, or the gold chest it drops) and the stats bar's TOTAL.
-  // FX Part 1: the stage banner that comes with a kill (B8).
   total: 'TOTAL',
   /** "STREAK 4 ×1.25": the soldier's kills in a row and the streak multiplier `m` (a number: 1.25, 2). */
   streakChip: (n, m) => `STREAK ${n} ×${m}`,
   /** "GOLD CHEST ×10": the gold chest's multiplier `m` (a number: 10, 2.5). */
   goldChip: (m) => `GOLD CHEST ×${m}`,
-  stageBanner: (n) => `Stage ${n} · Monsters grow stronger`,
+});
+/** A multiplier without trailing zeros, grouped: 1.69 → "×1.69", 1.3 → "×1.3", 1234.5 → "×1,234.5". */
+const timesX = (m) => `×${m.toLocaleString('en', { maximumFractionDigits: 2 })}`;
+Object.assign(S, {
+  // Part 3 Task 6: the banners that sweep across the battle window (the demo's `banners`): a stage's with its kill, the
+  // boss's as the Armored Giant rises. The big word, then two lines on its right.
+  /** "STAGE 7". */
+  stageWord: (n) => `STAGE ${n}`,
+  newStage: 'NEW STAGE',
+  /** Stages 2–5: "MORE TIER-2 MONSTERS", the highest tier the stage adds. */
+  moreTier: (tier) => `MORE TIER-${tier} MONSTERS`,
+  growStronger: 'MONSTERS GROW STRONGER',
+  /** From stage 6: "REWARD ×1.69 · HP ×1.69", the stage's multiplier `m` (a number) on the monsters' pay and HP. */
+  stageMults: (m) => `REWARD ${timesX(m)} · HP ${timesX(m)}`,
+  bossWord: 'BOSS',
+  giantAwakens: 'THE ARMORED GIANT AWAKENS',
+  /**
+   * "REWARD 1,101× · TREASURE UP TO ×5": the tier's Clear Prize and the highest Treasure (multipliers), the reward as
+   * the Feature result writes it (S.resultWhole: "1,101×", "325.50×").
+   */
+  bossOdds: (reward, treasure) => `REWARD ${S.resultWhole(Math.round(reward * 100) * 100)} · TREASURE UP TO ${timesX(treasure)}`,
 });
 Object.assign(S, {
   // FX Part 1: the type line over a fighter's HP number and health bar (the labels stand over its head).

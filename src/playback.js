@@ -2,7 +2,7 @@
 // event gets a duration, and the balance stays held back until the round has played.
 import { coins, mult } from './format.js';
 import { easeIn, hash, rand, trailValue, warp } from './fx.js';
-import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts';
+import { PAY_UNIT, RULES, seededDraw, stageMult } from '../server/legion-rules.ts';
 import { LINES, linesOf, layoutReels } from '../server/reels.ts';
 import { S } from './strings.js';
 
@@ -10,15 +10,19 @@ import { S } from './strings.js';
  * The beats' timelines at 1×, in ms. `hit` and `counter` are real ms with contact at the hit-stop's start; the rest are
  * animation ms. `kill.popup` is measured from the kill beat's start: the popup pops over the monster (`pop`), holds,
  * flies to the stats bar's TOTAL (`fly`, which ends the plain kill's beat), and TOTAL bumps (`bump`), on into the beat
- * after it (payIn); `heal` is ms into a chest's opening.
+ * after it (payIn); `heal` is ms into a chest's opening. `kill.stage` is a stage banner's run in its kill beat (it comes
+ * in as the stats bar shows the new stage, and leaves as the beat ends); `banner` (Part 3 Task 6, the demo's `banners`):
+ * a banner sweeps in from the left over `sweep` ms, holds and sweeps out right over `sweep` ms, the boss banner over
+ * `boss` of its beat with an S2 shake at `shake`.
  */
 export const TL = {
   hit: { windup: 90, contact: 220, stop: 40, critStop: 80, bossCritStop: 60, back: [380, 560], toKill: 130 },
   counter: { windup: 150, contact: 270, stop: 40, back: [420, 600] },
   kill: { fade: [60, 330], souls: [100, 650], soldierBack: [30, 210],
-    chest: { burst: 150, land: 450, end: 650 }, stage: [300, 1100],
+    chest: { burst: 150, land: 450, end: 650 }, stage: [300, 1900],
     popup: { pop: [180, 530], fly: [930, 1380], bump: [1380, 1680] } },
   rise: { up: 320, ripple: 420, labels: [320, 450] },
+  banner: { sweep: 300, boss: [0, 1600], shake: 600 },
   drop: { burst: 60, land: 360, end: 500 },
   heal: 315,
   fall: { slow: 300, rate: 0.5, tip: 400, fade: [400, 850], gray: [700, 1100] },
@@ -137,7 +141,7 @@ export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, count
  * when the stage banner rises after it; 1680 when the Undead Lord comes straight after it (the total's bump is over
  * before the Lord's beat, which may be held for a choice).
  */
-const KILL_MS = { plain: TL.kill.popup.fly[1], chest: TL.kill.popup.fly[1] + 200, stage: 1900, boss: TL.kill.popup.bump[1] };
+const KILL_MS = { plain: TL.kill.popup.fly[1], chest: TL.kill.popup.fly[1] + 200, stage: TL.kill.stage[1], boss: TL.kill.popup.bump[1] };
 const CHESTS = { heal: 'heal', gold: 'gold', featureChest: 'feature' };
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
 const ENTER_FEATURE_MS = [2000, 2600, 3200];
@@ -529,19 +533,21 @@ function fold(state, ev) {
  * it, in order ('heal' | 'gold' | 'feature'), and the next monster's stage when it is higher than the world's stage at
  * the kill and no enterFeature / exitFeature / boss / end comes first (else null); a kill that drops a gold chest also
  * gets `gold`: that chest's multiplier (hundredths: 1000 is ×10), for its popup's chip; a kill straight before the Undead
- * Lord also gets `boss: true`. A V7.2 Feature Spin's Reinforcement summon (after the legion's opening summons) gets
- * `reinforcement: true`: it plays at the battle's speed (beatSpeed). Each chest gets `dropped`: true for the first
+ * Lord also gets `boss: true`; a kill with a stage rise ahead also gets `stageInfo`, what its banner says: { stage, tier }
+ * for stages 2–5 (`tier` the highest monster tier the stage adds: the stage), from stage 6 { stage, mult } (`mult` the
+ * rules' stageMult / 100: ×1.69 at stage 7 with growth 130), none when the rules give no growth. A V7.2 Feature Spin's
+ * Reinforcement summon (after the legion's opening summons) gets `reinforcement: true`: it plays at the battle's speed (beatSpeed). Each chest gets `dropped`: true for the first
  * chest after a kill (the kill beat already dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
  * of a round that won 10× or more (and was not capped) gets `big` { from, to }: the big win's multipliers, counted from
  * `from` (what an earlier big win of the round showed; 0 for now) to the round's total; the `end` of a capped round
  * gets `max` { to }: MAX WIN, counting to the cap's multiplier (total / PAY_UNIT). A V7.2 Feature Spin's exitFeature
  * (its `cleared` a boolean) gets `result` (featureResult): its result screen, with the big win before it; the end's
  * `from` is the highest such big win's `to`. The boss beat has `tier` (its Giant's, for the bar's title): one without it
- * gets the Feature Spin's. Every other event is the same object. `rules`: the round's rules (null
- * for the defaults), for the banners that quote them.
+ * gets the Feature Spin's; and `banner` (bossBanner): the reward and the highest Treasure its banner quotes. Every other
+ * event is the same object. `rules`: the round's rules (null for the defaults), for the banners that quote them.
  */
 export function annotate(events, rules = RULES) {
-  rules ??= RULES; // null: the defaults (the stage and boss banners of later parts read them)
+  rules ??= RULES; // null: the defaults (the stage and boss banners quote them)
   const out = [];
   let s = initialState();
   let stageUp = null; // the stage a kill's banner announced, while its chests play
@@ -575,7 +581,8 @@ export function annotate(events, rules = RULES) {
       const { boss, ...ahead } = { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage), boss: events[i + 1]?.e === 'boss' };
       stageUp = ahead.stage;
       const gold = goldAfter(events, i);
-      const look = gold != null ? { ...ahead, gold } : ahead;
+      const info = ahead.stage != null ? stageInfo(rules, ahead.stage) : null;
+      const look = { ...ahead, ...(info ? { stageInfo: info } : {}), ...(gold != null ? { gold } : {}) };
       out.push({ ...ev, ahead: boss ? { ...look, boss } : look });
     } else if (ev?.e === 'end') {
       // The big win, unless MAX WIN plays (capped: `max`). `from`: what a Feature result's big win already showed.
@@ -594,10 +601,15 @@ export function annotate(events, rules = RULES) {
         out.push({ ...rest, result });
       }
       feature = null;
-    } else if (ev?.e === 'boss' && ![1, 2, 3].includes(ev.tier) && [1, 2, 3].includes(s.featureTier)) {
-      // The Giant's bar names its tier: an event without one (none today) gets the Feature Spin's.
+    } else if (ev?.e === 'boss') {
+      // The Giant's bar names its tier: an event without one (none today) gets the Feature Spin's. Its banner quotes the
+      // tier's Clear Prize and the highest Treasure from the round's rules.
       stageUp = null;
-      out.push({ ...ev, tier: s.featureTier });
+      const { banner: _, ...rest } = ev;
+      const tier = [1, 2, 3].includes(ev.tier) ? ev.tier : [1, 2, 3].includes(s.featureTier) ? s.featureTier : null;
+      const look = tier != null && tier !== ev.tier ? { ...rest, tier } : rest;
+      const banner = tier != null ? bossBanner(rules, tier) : null;
+      out.push(banner ? { ...look, banner } : look === rest && !('banner' in ev) ? ev : look);
     } else if (Object.hasOwn(CHESTS, ev?.e)) {
       const { stageAhead: _, ...chest } = ev;
       out.push(stageUp != null ? { ...chest, dropped: events[i - 1]?.e === 'kill', stageAhead: stageUp } : { ...chest, dropped: events[i - 1]?.e === 'kill' });
@@ -671,6 +683,30 @@ function goldAfter(events, i) {
     if (events[k].e === 'gold') return Number.isFinite(events[k].mult) && events[k].mult > 0 ? events[k].mult : null;
   }
   return null;
+}
+
+/**
+ * What a stage rise's banner says: { stage, tier } for stages 2–5 (the highest monster tier the stage adds is the
+ * stage); from stage 6, { stage, mult }, the rules' stageMult as a multiplier (×1.69 at stage 7, growth 130); null
+ * when the rules have no usable growth, or none at all (growth 100: no "MONSTERS GROW STRONGER" at ×1).
+ */
+function stageInfo(rules, stage) {
+  if (!Number.isInteger(stage) || stage < 2) return null;
+  if (stage <= 5) return { stage, tier: stage };
+  if (!Number.isInteger(rules?.growth) || rules.growth <= 100) return null;
+  return { stage, mult: stageMult(rules, stage) / 100 };
+}
+
+/**
+ * The boss banner's numbers: { reward, treasureMax }, the tier's Clear Prize (`rules.boss.prize`, hundredths) and the
+ * highest Treasure a Giant can pay (a value with no weight never is), as multipliers; null when the rules have none.
+ */
+function bossBanner(rules, tier) {
+  const prize = Array.isArray(rules?.boss?.prize) ? rules.boss.prize[tier - 1] : undefined;
+  const values = (Array.isArray(rules?.boss?.treasure) ? rules.boss.treasure : [])
+    .filter((x) => !(x?.weight <= 0)).map((x) => x?.value).filter((v) => Number.isFinite(v) && v > 0);
+  if (!Number.isFinite(prize) || prize < 0 || !values.length) return null;
+  return { reward: prize / 100, treasureMax: Math.max(...values) / 100 };
 }
 
 const STAGE_STOPS = new Set(['enterFeature', 'exitFeature', 'boss', 'end']);

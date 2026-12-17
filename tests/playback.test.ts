@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
+import { PAY_UNIT, RULES, seededDraw, stageMult } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, readBoard, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
@@ -498,7 +498,8 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
   it('annotate: a kill knows its chests in order and a stage rise; the first chest is marked dropped; idempotent; no mutation', () => {
     const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2)])
     const a = annotate(ev)
-    expect(a[3].ahead).toEqual({ chests: ['heal', 'gold'], stage: 2, gold: 300 }) // gold: the chest's multiplier, for the popup's chip
+    // gold: the chest's multiplier, for the popup's chip; stageInfo: what the stage banner says (Part 3 Task 6)
+    expect(a[3].ahead).toEqual({ chests: ['heal', 'gold'], stage: 2, stageInfo: { stage: 2, tier: 2 }, gold: 300 })
     expect([a[4].dropped, a[5].dropped]).toEqual([true, false])
     expect(annotate(a)).toEqual(a)
     expect(a[0]).toBe(ev[0])
@@ -515,6 +516,53 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(stateAt(a, 3).payIn).toBeNull()
     // a chest between them: the kill is not the one before the Lord
     expect(annotate([summon, monster(1), hitKill, kill, heal, boss])[3].ahead).toEqual({ chests: ['heal'], stage: null })
+  })
+  it('annotate (Task 6): a stage kill\'s stageInfo: stages 2–5 name the tier they add, from stage 6 the rules\' multiplier', () => {
+    const rise = (stage: number, rules?: any) => annotate([summon, monster(stage - 1), hitKill, kill, monster(stage)], rules)[3].ahead.stageInfo
+    for (const stage of [2, 3, 4, 5]) expect(rise(stage)).toEqual({ stage, tier: stage })
+    expect(rise(6)).toEqual({ stage: 6, mult: stageMult(RULES, 6) / 100 })
+    expect(rise(7)).toEqual({ stage: 7, mult: 1.69 }) // growth 130: 1.3² = 1.69
+    expect(rise(7, { ...RULES, growth: 120 })).toEqual({ stage: 7, mult: 1.44 })
+    expect(rise(7, null)).toEqual({ stage: 7, mult: 1.69 }) // null: the default rules
+    // no stage rise: no stageInfo
+    expect(annotate([summon, monster(2), hitKill, kill, monster(2)])[3].ahead).not.toHaveProperty('stageInfo')
+    // rules with no usable growth never throw: no multiplier to quote, no stageInfo
+    expect(() => rise(7, { ...RULES, growth: undefined })).not.toThrow()
+    expect(rise(7, { ...RULES, growth: undefined })).toBeUndefined()
+    // growth 100: the monsters don't grow, so no banner says they do (stages 2–5 still name their tier)
+    expect(rise(7, { ...RULES, growth: 100 })).toBeUndefined()
+    expect(rise(3, { ...RULES, growth: 100 })).toEqual({ stage: 3, tier: 3 })
+    // idempotent, and a stale stageInfo is replaced
+    const a = annotate([summon, monster(6), hitKill, kill, monster(7)])
+    expect(annotate(a)).toEqual(a)
+    expect(annotate(a, { ...RULES, growth: 120 })[3].ahead.stageInfo).toEqual({ stage: 7, mult: 1.44 })
+  })
+  it('annotate (Task 6): the boss beat\'s banner quotes its tier\'s Clear Prize and the highest Treasure, from the round\'s rules', () => {
+    const boss = (tier?: number) => ({ e: 'boss', ...(tier ? { tier } : {}), hp: 4_320, counter: 300 })
+    const at = (ev: any[], rules?: any) => annotate(ev, rules).find((x: any) => x.e === 'boss')
+    expect(at([summon, monster(1), hitKill, kill, boss(3)]).banner).toEqual({ reward: 1_101, treasureMax: 5 })
+    expect(at([summon, monster(1), hitKill, kill, boss(1)]).banner).toEqual({ reward: RULES.boss.prize[0] / 100, treasureMax: 5 })
+    // a boss beat with no tier takes the Feature Spin's
+    expect(at([{ e: 'enterFeature', tier: 2 }, boss()])).toMatchObject({ tier: 2, banner: { reward: RULES.boss.prize[1] / 100, treasureMax: 5 } })
+    // other rules: their prize and their Treasure (a value with no weight is never paid, so never quoted)
+    const rules = { ...RULES, boss: { ...RULES.boss, prize: [10_000, 20_050, 30_000],
+      treasure: [{ value: 100, weight: 500_000 }, { value: 250, weight: 500_000 }, { value: 800, weight: 0 }] } }
+    expect(at([boss(2)], rules).banner).toEqual({ reward: 200.5, treasureMax: 2.5 })
+    // idempotent; a stale banner is replaced; the input is not changed
+    const ev = deepFreeze([summon, monster(1), hitKill, kill, boss(3)])
+    const a = annotate(ev)
+    expect(annotate(a)).toEqual(a)
+    expect(at(a, rules).banner).toEqual({ reward: 300, treasureMax: 2.5 })
+    expect(ev[4]).not.toHaveProperty('banner')
+    // no tier to read, or no prize for it: no banner, and no throw
+    expect(at([boss()])).not.toHaveProperty('banner')
+    expect(at([boss(3)], { ...RULES, boss: { ...RULES.boss, prize: [] } })).not.toHaveProperty('banner')
+  })
+  it('the banners\' timing (Task 6): a stage\'s from 300 to its kill\'s end (1900), the boss\'s over 0–1600 of its 1800 ms; beats no longer', () => {
+    expect(TL.kill.stage).toEqual([300, 1900])
+    expect(TL.banner).toEqual({ sweep: 300, boss: [0, 1600], shake: 600 })
+    expect(beatMs({ ...kill, ahead: { chests: [], stage: 4, stageInfo: { stage: 4, tier: 4 } } })).toBe(TL.kill.stage[1])
+    expect(beatMs({ e: 'boss', tier: 3, hp: 1, counter: 1, banner: { reward: 1_101, treasureMax: 5 } })).toBe(1800)
   })
   it('annotate (R9): the chests between a stage kill and its monster carry the stage ahead; idempotent; no mutation', () => {
     const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2), hitKill, kill, heal, monster(2)])
@@ -569,10 +617,11 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
   it('annotate (Task 5): the boss beat carries the Giant\'s tier for its bar\'s title, the Feature Spin\'s when the event has none', () => {
     const boss = { e: 'boss', tier: 2, hp: 9_890, counter: 450 }
     const ev = deepFreeze([{ e: 'enterFeature', tier: 2 }, boss])
-    expect(annotate(ev)[1]).toBe(ev[1]) // it has one: the same object
+    const banner = (tier: number) => ({ reward: RULES.boss.prize[tier - 1] / 100, treasureMax: 5 }) // Task 6: its banner
+    expect(annotate(ev)[1]).toEqual({ ...boss, banner: banner(2) }) // it has one: kept
     const { tier: _, ...bare } = boss
     const a = annotate(deepFreeze([{ e: 'enterFeature', tier: 3 }, bare]))
-    expect(a[1]).toEqual({ ...bare, tier: 3 })
+    expect(a[1]).toEqual({ ...bare, tier: 3, banner: banner(3) })
     expect(annotate(a)).toEqual(a)
   })
   it('payIn: a kill leaves its pay flying in, aged by the next beats, gone once the roll is over', () => {

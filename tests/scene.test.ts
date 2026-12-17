@@ -601,7 +601,14 @@ describe('V7.2 copy', () => {
     expect(S.goldChip(10)).toBe('GOLD CHEST ×10')
     expect(S.goldChip(2.5)).toBe('GOLD CHEST ×2.5')
     expect(S).not.toHaveProperty('streakLine')
-    expect(S.stageBanner(4)).toBe('Stage 4 · Monsters grow stronger')
+    // Part 3 Task 6: the stage banners and the boss banner (the demo's words); the old one-line banner is gone
+    expect(S).not.toHaveProperty('stageBanner')
+    expect([S.stageWord(2), S.newStage, S.moreTier(2)]).toEqual(['STAGE 2', 'NEW STAGE', 'MORE TIER-2 MONSTERS'])
+    expect([S.stageWord(7), S.growStronger, S.stageMults(1.69)]).toEqual(['STAGE 7', 'MONSTERS GROW STRONGER', 'REWARD ×1.69 · HP ×1.69'])
+    expect([S.stageMults(1.3), S.stageMults(1_234.5)]).toEqual(['REWARD ×1.3 · HP ×1.3', 'REWARD ×1,234.5 · HP ×1,234.5'])
+    expect([S.bossWord, S.giantAwakens, S.bossOdds(1_101, 5)]).toEqual(['BOSS', 'THE ARMORED GIANT AWAKENS', 'REWARD 1,101× · TREASURE UP TO ×5'])
+    // the reward as the Feature result writes it (S.resultWhole): "325.50×", "217×"
+    expect([S.bossOdds(325.5, 1.5), S.bossOdds(217, 2)]).toEqual(['REWARD 325.50× · TREASURE UP TO ×1.5', 'REWARD 217× · TREASURE UP TO ×2'])
   })
 })
 
@@ -1870,12 +1877,13 @@ describe('kill, rise and fall', () => {
     }
   })
 
-  it('a kill with a stage rise ahead shows "Stage n" with the kill; the monster beat shows none', () => {
-    expect(textsAt(base, up, 600)).toContain('Stage 4 · Monsters grow stronger')
-    expect(textsAt(base, up, 250)).not.toContain('Stage 4 · Monsters grow stronger')
-    expect(textsAt(base, kill, 600)).not.toContain('Stage 4 · Monsters grow stronger')
-    expect(textsAt({ ...initialState(), stage: 3 }, { ...next, stage: 4 }, 300)).not.toContain('Stage 4 · Monsters grow stronger')
-    expect(lookOf(callsAt(base, up, 600), 'Stage 4 · Monsters grow stronger')?.fill).toBe('#AAEEEE')
+  it('a kill with a stage rise ahead shows its stage banner with the kill; the monster beat shows none', () => {
+    const [upAt] = annotate([up, { ...next, stage: 4 }])
+    expect(textsAt(base, upAt, 1000)).toContain('STAGE 4')
+    expect(textsAt(base, upAt, 250)).not.toContain('STAGE 4')
+    expect(textsAt(base, kill, 1000)).not.toContain('STAGE 4')
+    expect(textsAt({ ...initialState(), stage: 3 }, { ...next, stage: 4 }, 300)).not.toContain('STAGE 4')
+    expect(lookOf(callsAt(base, upAt, 1000), 'STAGE 4')?.fill).toBe('#ffd04a')
   })
 
   it('R7: with a stage rise ahead the stats bar shows the new stage from 300 ms (as the banner comes in), and the next monster beat keeps it', () => {
@@ -2822,6 +2830,168 @@ describe('the Armored Giant\'s bar and its hits (Part 3 Task 5)', () => {
       let font: unknown
       for (const [k, a] of calls) { if (k === '=font') font = a[0]; else if (k === 'fillText' && a[0] === line) break }
       expect(textAt(calls, line)!.y - fontPx(font) / 2, `${w}@${dpr}`).toBeGreaterThanOrEqual(ry + rh)
+    }
+  })
+})
+
+describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
+  const sol = { id: 1, type: 1, level: 2, hp: 300, atk: 120, maxHp: 300 }
+  const mon = (stage: number) => ({ e: 'monster', world: 'normal', stage, tier: 1, config: 0, hp: 10, pay: 1_000, protected: false })
+  const killEv = { e: 'kill', pay: 1_000, total: 2_000, streak: 1, mult: 100 }
+  /** A stage kill into `stage`, annotated with `rules`; the state before it (the stage before, its monster slain). */
+  const stageKill = (stage: number, rules?: any) => {
+    const [k] = annotate([killEv, mon(stage)], rules)
+    const st = { ...initialState(), stage: stage - 1, kills: 4, total: 1_000, soldier: sol,
+      monster: { tier: 1, config: 0, hp: 0, maxHp: 10, pay: 1_000 } }
+    return { st, k }
+  }
+  const knight = { id: 1, type: 2, level: 3, hp: 900, atk: 120, maxHp: 900 }
+  const giantSt = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 }, soldier: knight }
+  const [bossEv] = annotate([{ e: 'boss', tier: 3, hp: RULES.boss.hp[2], counter: RULES.boss.counter[2] }])
+  const BOSS_TEXTS = ['BOSS', 'THE ARMORED GIANT AWAKENS', 'REWARD 1,101× · TREASURE UP TO ×5']
+  const STAGE7 = ['STAGE 7', 'MONSTERS GROW STRONGER', 'REWARD ×1.69 · HP ×1.69']
+
+  /** One render at `ms` into the beat, `w`×`h` CSS px at `dpr` (measured at 0.6 em a letter); its calls and layout. */
+  function frame(st: object, b: any, ms: number, { w = 390, h = 673, dpr = 1, reduced = false } = {}) {
+    const calls: Call[] = []
+    ;(globalThis as any).devicePixelRatio = dpr
+    try {
+      const scene = createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: reduced, lineRoom: 40 })
+      scene.render(st, b, ms / beatMs(b))
+      return { calls, layout: scene.layout(), L: computeLayout(w * dpr, h * dpr, dpr, 40) }
+    } finally { delete (globalThis as any).devicePixelRatio }
+  }
+  const texts = (calls: Call[]) => calls.filter(([k]) => k === 'fillText').map(([, a]) => String(a[0]))
+  /** The fill, font and stroke a line was drawn in (its first fillText). */
+  function styleOf(calls: Call[], str: string) {
+    let fill: unknown, font = '', stroke: unknown
+    const stack: [unknown, string, unknown][] = []
+    for (const [k, a] of calls) {
+      if (k === '=fillStyle') fill = a[0]
+      else if (k === '=font') font = String(a[0])
+      else if (k === '=strokeStyle') stroke = a[0]
+      else if (k === 'save') stack.push([fill, font, stroke])
+      else if (k === 'restore') [fill, font, stroke] = stack.pop() ?? [fill, font, stroke]
+      else if (k === 'fillText' && a[0] === str) return { fill, font, stroke, size: fontPx(font) }
+    }
+    return undefined
+  }
+  /** The band's two borders: the full-width rects in `color` (top first). */
+  const borders = (calls: Call[], color: string, L: any) =>
+    rectsIn(calls, color).filter(([, , rw]) => rw === L.laneW).sort((a, b) => a[1] - b[1])
+
+  it('stages 2–5: "STAGE n", "NEW STAGE", "MORE TIER-n MONSTERS" in #ffd04a, the big word with two lines on its right', () => {
+    for (const stage of [2, 3, 4, 5]) {
+      const { st, k } = stageKill(stage)
+      const { calls, L } = frame(st, k, 1000)
+      const [word, a, z] = [`STAGE ${stage}`, 'NEW STAGE', `MORE TIER-${stage} MONSTERS`]
+      expect(texts(calls), `stage ${stage}`).toEqual(expect.arrayContaining([word, a, z]))
+      expect(styleOf(calls, word)).toMatchObject({ fill: '#ffd04a', stroke: '#07040a' })
+      expect(styleOf(calls, word)!.font).toContain('Jersey')
+      expect(styleOf(calls, a)).toMatchObject({ fill: '#efe6d2', stroke: '#07040a' })
+      expect(styleOf(calls, z)).toMatchObject({ fill: '#ffd04a', stroke: '#07040a' })
+      // the word, then the two lines on its right, one over the other
+      expect(lineExtent(calls, word)[1]).toBeLessThan(lineExtent(calls, a)[0])
+      expect(lineExtent(calls, a)[0]).toBe(lineExtent(calls, z)[0])
+      expect(textAt(calls, a)!.y).toBeLessThan(textAt(calls, z)!.y)
+      expect(styleOf(calls, word)!.size).toBeGreaterThan(styleOf(calls, z)!.size)
+      // 6-unit borders in the variant colour across the window
+      const [top, bottom] = borders(calls, '#ffd04a', L)
+      expect(top[0]).toBe(L.laneX)
+      expect(bottom[1]).toBeGreaterThan(top[1])
+    }
+  })
+
+  it('stage 7 (growth 130): "STAGE 7", "MONSTERS GROW STRONGER", "REWARD ×1.69 · HP ×1.69" in #ff3a2a; growth 120 says ×1.44', () => {
+    const { st, k } = stageKill(7)
+    const { calls } = frame(st, k, 1000)
+    expect(texts(calls)).toEqual(expect.arrayContaining(STAGE7))
+    expect(styleOf(calls, 'STAGE 7')!.fill).toBe('#ff3a2a')
+    expect(styleOf(calls, 'MONSTERS GROW STRONGER')!.fill).toBe('#efe6d2')
+    expect(styleOf(calls, 'REWARD ×1.69 · HP ×1.69')!.fill).toBe('#ff3a2a')
+    const other = stageKill(7, { ...RULES, growth: 120 })
+    expect(texts(frame(other.st, other.k, 1000).calls)).toContain('REWARD ×1.44 · HP ×1.44')
+    // a kill without its look-ahead's stageInfo (not annotated) draws no banner
+    expect(texts(frame(st, { ...killEv, ahead: { chests: [], stage: 7 } }, 1000).calls)).not.toContain('STAGE 7')
+  })
+
+  it('the boss beat: "BOSS", "THE ARMORED GIANT AWAKENS", "REWARD 1,101× · TREASURE UP TO ×5" in #b46aff over 0–1600, with S2 at 600 ms', () => {
+    const { calls } = frame(giantSt, bossEv, 800)
+    expect(texts(calls)).toEqual(expect.arrayContaining(BOSS_TEXTS))
+    expect(styleOf(calls, 'BOSS')!.fill).toBe('#b46aff')
+    expect(styleOf(calls, BOSS_TEXTS[1])!.fill).toBe('#efe6d2')
+    expect(styleOf(calls, BOSS_TEXTS[2])!.fill).toBe('#b46aff')
+    // none at the beat's first frame (held there under the Boss Warning), nor after 1600
+    for (const reduced of [false, true]) {
+      expect(texts(frame(giantSt, bossEv, 0, { reduced }).calls), `t 0 reduced ${reduced}`).not.toContain('BOSS')
+      expect(texts(frame(giantSt, bossEv, 1700, { reduced }).calls), `1700 reduced ${reduced}`).not.toContain('BOSS')
+    }
+    // S2 at 600 ms (over the giant's rise rumble), none with reduced motion
+    const fx = (ms: number, reduced = false) => beatFx(bossEv, ms / 1800, reduced)
+    expect(fx(500).shake).toBe(2.5)
+    expect(fx(601).shake).toBeGreaterThan(4.5)
+    expect(fx(601).rot).toBeGreaterThan(0)
+    expect(fx(700).shake).toBe(2.5) // the rumble again as S2 dies away
+    expect(fx(601, true)).toMatchObject({ shake: 0, rot: 0 })
+    // a boss beat with no banner (not annotated) draws none
+    const { banner: _, ...bare } = bossEv
+    expect(texts(frame(giantSt, bare, 800).calls)).not.toContain('BOSS')
+  })
+
+  it('sweeps in from the left over 300 ms (ease-out), holds 1000, sweeps out right over 300 (ease-in): kill 300–1900, boss 0–1600', () => {
+    const { st, k } = stageKill(7)
+    const x = (b: any, s: object, ms: number, reduced = false) => textAt(frame(s, b, ms, { reduced }).calls, String(b.e === 'boss' ? 'BOSS' : 'STAGE 7'))?.x
+    for (const [b, s, a] of [[k, st, 300], [bossEv, giantSt, 0]] as const) {
+      const hold = x(b, s, a + 300)!
+      expect(hold, b.e).toBeDefined()
+      expect(x(b, s, a + 800), b.e).toBe(hold)
+      expect(x(b, s, a + 1300), b.e).toBe(hold)
+      // in: from the left, ease-out (more than half way at half time); out: to the right, ease-in (less than half way)
+      const W = L390.laneW * 1.1
+      const half = x(b, s, a + 150)!
+      expect(half, b.e).toBeLessThan(hold)
+      expect(hold - half, b.e).toBeLessThan(W / 2)
+      const out = x(b, s, a + 1450)!
+      expect(out, b.e).toBeGreaterThan(hold)
+      expect(out - hold, b.e).toBeLessThan(W / 2)
+      if (b.e === 'kill') expect(x(b, s, 290), b.e).toBeUndefined()
+      // reduced motion: no sweep; it appears for the hold only, where it holds
+      expect(x(b, s, a + 150, true), `${b.e} reduced in`).toBeUndefined()
+      expect(x(b, s, a + 300, true), `${b.e} reduced hold`).toBe(hold)
+      expect(x(b, s, a + 1299, true), `${b.e} reduced hold end`).toBe(hold)
+      expect(x(b, s, a + 1450, true), `${b.e} reduced out`).toBeUndefined()
+    }
+    // the kill's banner runs to its beat's end: the beat is no longer
+    expect(beatMs(k)).toBe(1900)
+    expect(beatMs(bossEv)).toBe(1800)
+  })
+
+  it('stays inside the battle window at 320×568, 390×844 and 844×390: under the Giant\'s bar and the stats bar, its height ∝ the window', () => {
+    const { st, k } = stageKill(7)
+    const cases: [object, any, number, string[], string][] = [[st, k, 1000, STAGE7, '#ff3a2a'], [giantSt, bossEv, 800, BOSS_TEXTS, '#b46aff']]
+    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) for (const [s, b, ms, strs, color] of cases) {
+      const tag = `${w}×${h}@${dpr} ${b.e}`
+      const { calls, layout, L } = frame(s, b, ms, { w, h, dpr })
+      const [top, bottom] = borders(calls, color, L)
+      expect(top, tag).toBeTruthy()
+      expect(top[0], tag).toBe(L.laneX)
+      const bandTop = top[1], bandBottom = bottom[1] + bottom[3]
+      const inside = { y: L.laneTop + L.hudH, h: L.laneBottom - L.laneTop - L.hudH }
+      // under the stats bar (TOTAL and the kill popup's landing) and the Giant's bar (glow and gap included)
+      expect(bandTop, tag).toBeGreaterThan(inside.y)
+      expect(bandTop, tag).toBeGreaterThanOrEqual((layout.meter.y + layout.meter.h) * dpr)
+      expect(bandBottom, tag).toBeLessThanOrEqual(L.laneBottom)
+      // the demo's 200 of 1080
+      expect(Math.abs(bandBottom - bandTop - (200 * inside.h) / 1080), tag).toBeLessThanOrEqual(2)
+      for (const str of strs) {
+        const [l, r] = lineExtent(calls, str)
+        const { y } = textAt(calls, str)!
+        const { size } = styleOf(calls, str)!
+        expect(l, `${str} ${tag}`).toBeGreaterThanOrEqual(L.laneX + L.pad)
+        expect(r, `${str} ${tag}`).toBeLessThanOrEqual(L.laneX + L.laneW - L.pad)
+        expect(y - size / 2, `${str} ${tag}`).toBeGreaterThanOrEqual(bandTop)
+        expect(y + size / 2, `${str} ${tag}`).toBeLessThanOrEqual(bandBottom)
+      }
     }
   })
 })
