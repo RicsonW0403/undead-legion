@@ -675,6 +675,18 @@ describe('the big win (decision 18)', () => {
     expect(annotate([{ ...buy, total: 513 * PAY_UNIT }])[0].big).toEqual({ from: 0, to: 513 }) // at its price: celebrated
     expect(resultLine({ bet: BET, cost: 51_300, payout: 20_000, total: 200 * PAY_UNIT, refunded: false })).toEqual({ text: 'Won back 200', kind: 'info' })
   })
+  it('beatClock reads the beat at its speed: a big-win end at 4× is 3600 beat ms, at 1× its plan', () => {
+    const [a] = annotate([end])
+    const len = bigWinPlan(0, 381.62, 1).len
+    expect(beatClock(a, 0.5, false).ms).toBe(len / 2) // 1× by default
+    expect(beatClock(a, 0.5, false, 1).ms).toBe(len / 2)
+    expect(beatClock(a, 0.5, false, 2).ms).toBe(len / 2)
+    expect(beatClock(a, 0.5, false, 4).ms).toBe(1800)
+    expect(beatClock(a, 1, true, 4)).toEqual({ ms: 3600, anim: 3600 })
+    // any other beat is the same at every speed
+    const crit = { e: 'hit', dmg: 9, crit: true, monsterHp: 0 }
+    expect(beatClock(crit, 0.5, false, 4)).toEqual(beatClock(crit, 0.5, false, 1))
+  })
   it('annotate takes the rules (the default when none or null)', () => {
     expect(annotate([end], RULES)).toEqual(annotate([end]))
     expect(annotate([end], null)).toEqual(annotate([end]))

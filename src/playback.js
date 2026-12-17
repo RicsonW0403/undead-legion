@@ -190,11 +190,12 @@ export function beatWarps(ev) {
 }
 
 /**
- * Beat progress t (0..1) as real ms into the beat and animation ms. With reduced motion there is no hit-stop and no
- * slow motion: the animation runs straight through (contact still falls at the same real ms).
+ * Beat progress t (0..1) as ms into the beat (beat ms at the speed it plays at: beatMs(ev, speed)) and animation ms.
+ * With reduced motion there is no hit-stop and no slow motion: the animation runs straight through (contact still
+ * falls at the same ms).
  */
-export function beatClock(ev, t, reduced) {
-  const ms = t * beatMs(ev);
+export function beatClock(ev, t, reduced, speed = 1) {
+  const ms = t * beatMs(ev, speed);
   return { ms, anim: reduced ? ms : warp(ms, beatWarps(ev)) };
 }
 

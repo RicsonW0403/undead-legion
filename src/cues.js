@@ -4,7 +4,7 @@
 // turned into real time as the player does (realMs: × PACE / speed), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, readBoard, realMs, spinStops, summonMoments, TL } from './playback.js';
+import { beatMs, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, readBoard, realMs, spinStops, summonMoments, tapMarks, TL } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
@@ -121,6 +121,15 @@ export function lagCues(cues, ms) {
   if (!(ms > 0)) return cues;
   const shift = (a) => (a && typeof a === 'object' && typeof a.at === 'number' ? { ...a, at: Math.max(0, a.at - ms / 1000) } : a);
   return cues.map((c) => ({ ...c, args: c.args.map(shift) }));
+}
+
+/**
+ * The cues of beat `ev` (at `speed`) whose frame came `ms` real ms late (a hidden tab, a slow frame): an overlay beat's
+ * (one with tap marks: the big win's long count) drop the ones it missed (cuesFrom), else a burst of every passed tick
+ * and fanfare would play at once; any other beat's move earlier, not before 0 (lagCues), so its sound matches its picture.
+ */
+export function lateCues(ev, cues, ms, speed = 1) {
+  return tapMarks(ev, speed).length ? cuesFrom(cues, ms) : lagCues(cues, ms);
 }
 
 /**

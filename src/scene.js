@@ -1,4 +1,5 @@
-// The canvas renderer: draws a SceneState, and the beat being played over it (render(state, beat, t)).
+// The canvas renderer: draws a SceneState, and the beat being played over it (render(state, beat, t, speed): the
+// beat's clock is beatClock at the speed it plays at, so a beat whose length depends on it, the big win's end, reads right).
 //
 // SceneState = { world: 'normal'|'feature', reels: number[9] | null, featureReels: number[9] | null,
 //   soldier: SoldierView | null, queue: SoldierView[], monster: { tier, hp, maxHp, pay, protected } | null,
@@ -50,7 +51,7 @@
 import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
-import { BIG_BOOST, TL, TRAIL, beatClock, beatMs, featureBannerMs, readBoard, spinStops, summonMoments } from './playback.js';
+import { BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, featureBannerMs, readBoard, spinStops, summonMoments } from './playback.js';
 import { drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
@@ -734,11 +735,11 @@ export function orbPath(from, to, u, { lift = 0, top = -Infinity } = {}) {
  * `reduced` (the player's prefers-reduced-motion) turns off the shake and the flashes; the vignette, the grey, the dim
  * and the letterbox stay.
  */
-export function beatFx(beat, t, reduced) {
+export function beatFx(beat, t, reduced, speed = 1) {
   const fx = { shake: 0, rot: 0, flashSoldier: 0, flashMonster: 0, tintSoldier: TINT.white, tintMonster: TINT.white, vignette: 0, gray: 0 };
   if (!isObj(beat)) return fx;
   const k = num(t);
-  const { ms, anim } = beatClock(beat, clamp01(k), reduced);
+  const { ms, anim } = beatClock(beat, clamp01(k), reduced, speed);
   const shake = (level, since) => {
     const a = shakeAmp(level, since);
     fx.shake = a.px;
@@ -826,7 +827,7 @@ export function beatFx(beat, t, reduced) {
 }
 
 /** ms into a reels beat at progress t, to the µs (so 150 / beatMs · beatMs is 150, not 149.99…). */
-const spinMs = (beat, t, reduced) => Math.round(beatClock(beat, clamp01(num(t)), reduced).ms * 1000) / 1000;
+const spinMs = (beat, t, reduced, speed = 1) => Math.round(beatClock(beat, clamp01(num(t)), reduced, speed).ms * 1000) / 1000;
 /**
  * A reels beat's board as the spin plays it: readBoard's, except in a Feature Spin reels beat (an old V6.1 round's),
  * which has no near miss (R4), crystal or soldier, and no crystal count (R7): it only spins and stops (a crystal board
@@ -856,11 +857,11 @@ const easeOutBack = (k, c = 1.70158) => 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1)
  * and, once column 3 has stopped, `gray` (0..1, the two crystals gone out). A soldier near miss plays the same with the
  * two soldiers waiting on column 3 (they glow gold) and the frame gold (`colGold`). `reduced`: no shake; the rest plays.
  */
-export function spinFx(beat, t, reduced) {
+export function spinFx(beat, t, reduced, speed = 1) {
   const fx = { shake: 0, dim: 0, vignette: 0, colFrame: 0, colGold: false, slowCol3: false, pulse: 1, gray: 0 };
   if (!isObj(beat) || beat.e !== 'reels') return fx;
   const T = TL.spin;
-  const ms = spinMs(beat, t, reduced);
+  const ms = spinMs(beat, t, reduced, speed);
   const read = spinRead(beat.cells, beat.world);
   const hits = [[SHAKE.S1, T.lever[1], 1], ...stopsOf(read).map(at => [SHAKE.S1, at, 0.5])];
   if (read.win === 3) {
@@ -892,10 +893,10 @@ export function spinFx(beat, t, reduced) {
  * (TL.spin.lever, ease-in) and lets it back up (TL.spin.back, on a back curve: ~10 % past the top, so `swing` dips to
  * about −0.1, then 0). `swing` −0.1..1 (down at 1); `reduced` (prefers-reduced-motion): no swing, the knob lights instead.
  */
-export function leverFx(beat, t, reduced) {
+export function leverFx(beat, t, reduced, speed = 1) {
   if (!isObj(beat) || beat.e !== 'reels') return { swing: 0, flash: 0 };
   const T = TL.spin;
-  const ms = spinMs(beat, t, reduced);
+  const ms = spinMs(beat, t, reduced, speed);
   const p = ms < T.lever[1] ? easeIn(span(ms, T.lever[0], T.lever[1])) : 1 - easeOutBack(span(ms, T.back[0], T.back[1]));
   return reduced ? { swing: 0, flash: 0.6 * Math.max(0, p) } : { swing: p, flash: 0 };
 }
@@ -947,6 +948,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   let cabinetHalo;
   const chromes = new Map(); // the room, the cabinet and the window's frame, per world
   let leverOn = false;
+  let spd = 1; // the speed the beat being drawn plays at (render's 4th argument): its clock is beatMs(beat, spd)
   const motionQuery = reducedMotion === undefined ? globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
   const reduced = () => (reducedMotion === undefined ? !!motionQuery?.matches : !!reducedMotion);
 
@@ -2375,10 +2377,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const legion = !!st.legion && st.world === 'feature';
     // Real and animation ms into the beat (beatClock): the bodies move, the bars drop and the flashes fade on the
     // animation's clock (held through the hit-stop); the trails, numbers and the strike's marks run in real ms from contact.
-    const { ms, anim } = b ? beatClock(b, t, reduced()) : { ms: 0, anim: 0 };
+    const { ms, anim } = b ? beatClock(b, t, reduced(), spd) : { ms: 0, anim: 0 };
     // A chest beat: its kind, and its opening (0..1) after its own drop (none when its kill dropped it).
     const chest = e && Object.hasOwn(CHEST_OF, e) ? CHEST_OF[e] : null;
-    const opening = chest ? span(anim, b.dropped === true ? 0 : TL.drop.end, beatMs(b)) : 0;
+    const opening = chest ? span(anim, b.dropped === true ? 0 : TL.drop.end, beatMs(b, spd)) : 0;
     fitLabels(st, b);
     const lord = lordBox();
     // The fighters' art, and how far a strike or counter travels: until the centres are the spec's distance apart (70
@@ -2408,7 +2410,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // hit's clock at its end (as this frame's reduced motion has it) and `struck` the ages since its contact now, in real
     // and animation ms, so its bar's trail, its marks, its number and the soldier's walk back carry on without a jump.
     const struckHit = e === 'kill' && mon ? { e: 'hit', monsterHp: 0, crit: !!mon.struck?.crit } : null;
-    const hitEnd = struckHit ? beatClock(struckHit, 1, reduced()) : null;
+    const hitEnd = struckHit ? beatClock(struckHit, 1, reduced(), spd) : null;
     const struck = hitEnd ? { real: hitEnd.ms - TL.hit.contact + ms, anim: hitEnd.anim - TL.hit.contact + anim } : null;
 
     // ----- the queue -----
@@ -2504,7 +2506,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         o.rot = -80 * k;
         o.dy = Math.round(8 * L.sp * k);
         o.labels = 1 - span(ms, 0, 150);
-        o.alpha = anim < z ? lerp(1, 0.35, span(anim, a, z)) : 0.35 * (1 - span(anim, z, beatClock(b, 1, reduced()).anim));
+        o.alpha = anim < z ? lerp(1, 0.35, span(anim, a, z)) : 0.35 * (1 - span(anim, z, beatClock(b, 1, reduced(), spd).anim));
       }
       if (e === 'enterFeature' || e === 'exitFeature') { o.alpha = worldFade; o.labels = worldFade; }
       drawSoldier(sol, first, o);
@@ -2688,7 +2690,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       else floatLines(lines, (lo + hi) / 2, risingTo(lines, ceil), age, { left: lo, right: hi, ceil, life });
     };
     // Preserve the killing blow's motion across the beat boundary, then fade it before the reward.
-    const lifeFrom = contact => (b && b.e === 'hit' && b.monsterHp === 0 ? 800 : (b ? beatMs(b) : 0) - contact);
+    const lifeFrom = contact => (b && b.e === 'hit' && b.monsterHp === 0 ? 800 : (b ? beatMs(b, spd) : 0) - contact);
     const roomGap = midGap();
     // A counter's red number alone (R10: no caption under it; the rule is in the rulebook).
     const counterNumbers = (attacker, ceil) => numbers([{ str: S.damage(shownHp(b.dmg)), size: specFont(24), color: TINT.soldier }],
@@ -2748,7 +2750,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           }
           // B5 / FX-10 / FX-11: the bone shards at once (on the ground, fading over the beat's last 200 ms), the souls.
           const y = bodyY(monBox);
-          const end = beatMs(b);
+          const end = beatMs(b, spd);
           boneShards(st.kills + 1, mid(monBox), y, monBox.feet, ms, 1 - span(ms, end - 200, end));
           souls(((st.kills + 1) * 13 + 5) | 0, mid(monBox), y, ms);
         }
@@ -2926,7 +2928,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       mergeRing(centre, big * reel, since, color);
     } else {
       // The flight, in animation ms from its start to the drop's.
-      const at = v => beatClock(b, v / T.end, reduced()).anim;
+      const at = v => beatClock(b, v / T.end, reduced(), spd).anim;
       const a0 = at(T.flight);
       const len = Math.max(1, at(T.drop) - a0);
       const box = isObj(b.soldier) ? soldierArt(b.soldier, standAt(0)) ?? boxAt(standAt(0)) : boxAt(standAt(0));
@@ -3233,12 +3235,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * Draws `state` with `beat` (a RoundEvent) animated at progress `t` (0..1). `state` is the state before the beat's
+   * Draws `state` with `beat` (a RoundEvent) animated at progress `t` (0..1) at `speed` (1, 2 or 4: the beat's clock). `state` is the state before the beat's
    * event is applied; the beat draws the change it makes. With no beat the state is drawn still. Never throws on a
    * state or beat that is missing fields or holds an index out of range: what cannot be drawn is left out.
    */
-  function render(state, beat = null, t = 0) {
+  function render(state, beat = null, t = 0, speed = 1) {
     if (!L) resize();
+    spd = SPEEDS.includes(speed) ? speed : 1;
     const st = normalize(state);
     const b = isObj(beat) && typeof beat.e === 'string' ? beat : null;
     const raw = Number.isFinite(t) ? clamp01(t) : 0;
@@ -3246,10 +3249,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // A V7.2 Feature Spin that failed shows its banner alone first; the way back to the normal world plays under it after.
     const failed = e === 'exitFeature' && b.cleared === false;
     const k = failed ? span(raw, FAIL_HOLD, 1) : raw;
-    const fx = beatFx(b, raw, reduced());
-    const sfx = spinFx(b, raw, reduced()); // the cabinet's: a reels beat's
+    const fx = beatFx(b, raw, reduced(), spd);
+    const sfx = spinFx(b, raw, reduced(), spd); // the cabinet's: a reels beat's
     const r6 = summonTimes(b); // the normal world's opening summon (R6), or null
-    const r6ms = r6 ? beatClock(b, raw, reduced()).ms : 0;
+    const r6ms = r6 ? beatClock(b, raw, reduced(), spd).ms : 0;
     const back = e === 'exitFeature' && st.paused.length > 0; // returning to the paused forest
 
     // The world the reels and the cabinet's glow are in (it changes halfway through the way in or out of Feature Spin).
@@ -3268,7 +3271,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (fx.shake > 0 || fx.rot !== 0) {
       // Spec px to whole device px (× 0.4 · s), a new offset every 16 animation ms, turned about the window's centre;
       // the backdrop is overdrawn so no edge shows.
-      const step = Math.floor(beatClock(b, raw, reduced()).anim / 16);
+      const step = Math.floor(beatClock(b, raw, reduced(), spd).anim / 16);
       const amp = fx.shake * 0.4 * L.s;
       const cx = inside.x + inside.w / 2;
       const cy = inside.y + inside.h / 2;
@@ -3340,7 +3343,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // The board on screen outside a spin; a reels beat keeps it, still, until its columns start (TL.spin.spin).
     const still = welcome || (e === 'reels' && idle) ? WELCOME_REELS
       : hell && !back ? st.featureReels ?? st.reels : st.reels;
-    const spin = e === 'reels' ? { ms: spinMs(b, raw, reduced()), fx: sfx, world: b.world } : null;
+    const spin = e === 'reels' ? { ms: spinMs(b, raw, reduced(), spd), fx: sfx, world: b.world } : null;
     const turning = spin && spin.ms >= TL.spin.spin;
     ctx.save();
     if (sfx.shake > 0) {
@@ -3365,7 +3368,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const order = r6 ? b.from.filter(i => Number.isInteger(i) && i >= 0 && i < 9) : [];
     const r6Reels = r6 ? { ms: r6ms, order, head: r6.head, land: r6.land } : null;
     drawReels(turning ? b.cells : still, hell, turning ? spin : null, r6Reels);
-    const pull = leverFx(b, raw, reduced());
+    const pull = leverFx(b, raw, reduced(), spd);
     if (recruiting) {
       ctx.shadowColor = '#d577ff';
       ctx.shadowBlur = 2 * L.rs;
@@ -3376,7 +3379,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // A kill's pay flying in (FX-12) and the total rolling up to it, in the kill beat (from st.total to its total) and on
     // into the beats after it (st.payIn). While it rolls it is the total shown (a gold chest's own roll comes after it).
     // Its coins leave the window for the stats bar: drawn outside the window's clip, and they never shake.
-    const beatNow = b ? beatClock(b, raw, reduced()).ms : 0;
+    const beatNow = b ? beatClock(b, raw, reduced(), spd).ms : 0;
     const pay = e === 'kill' ? { from: st.total, to: num(b.total, st.total), age: beatNow }
       : st.payIn && num(st.payIn.age) + beatNow < TL.kill.roll[1] ? { from: num(st.payIn.from), to: st.total, age: num(st.payIn.age) + beatNow } : null;
     const shown = pay ? Math.round(lerp(pay.from, pay.to, span(pay.age, TL.kill.roll[0], TL.kill.roll[1]))) : total;
@@ -3385,7 +3388,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     // The stats bar on the window's top.
     // R7 / R9: a kill with a stage rise ahead shows the new stage from when its banner comes in, the chests after it
     // (annotate's stageAhead) keep it, and the monster beat shows its own.
-    const stageUp = e === 'kill' && b.ahead?.stage != null && raw * beatMs(b) >= TL.kill.stage[0] ? b.ahead.stage
+    const stageUp = e === 'kill' && b.ahead?.stage != null && raw * beatMs(b, spd) >= TL.kill.stage[0] ? b.ahead.stage
       : b?.stageAhead != null ? b.stageAhead : e === 'monster' ? b.stage : null;
     const hud = back && k >= 0.4
       ? { ...st, world: 'normal', featureTier: 0, stage: num(st.paused[st.paused.length - 1].stage, 1) }
@@ -3394,7 +3397,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
     drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown);
     // R6: the light from the reels to the battlefield, over everything (it crosses the window's edge and its stats bar)
-    if (r6) drawOrbs(b, r6, order, r6ms, beatClock(b, raw, reduced()).anim);
+    if (r6) drawOrbs(b, r6, order, r6ms, beatClock(b, raw, reduced(), spd).anim);
     darkEdges(sfx.vignette); // a near miss's, over the whole scene (the cabinet and the window), unshaken
     ctx.restore();
   }
@@ -3446,7 +3449,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       case 'reels': {
         // R4: a near miss's "no feature" as column 3 stops; R7: the crystals' tier as their banner comes
         const read = spinRead(b.cells, b.world);
-        const ms = spinMs(b, t, reduced());
+        const ms = spinMs(b, t, reduced(), spd);
         if (read.nearMiss) popBanner(ms - TL.spin.nearMiss.stop3, S.noFeature, { color: '#efe6d2', edge: 'rgba(150, 130, 180, .5)' });
         if (read.win === 3) popBanner(ms - featureBannerMs(read), S.featureTier(read.tier), PURPLE);
         break;
@@ -3455,7 +3458,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         // B8: a stage rise ahead shows with the kill, over TL.kill.stage (in and out over 80 ms each)
         const stage = b.ahead?.stage;
         if (stage == null) break;
-        const ms = t * beatMs(b);
+        const ms = t * beatMs(b, spd);
         const [a, z] = TL.kill.stage;
         faded(span(ms, a, a + 80) * (1 - span(ms, z - 80, z)),
           () => drawBanner(S.stageBanner(num(stage)), { color: '#AAEEEE', edge: 'rgba(170, 238, 238, .5)', scale: 34 / 18.5 }));

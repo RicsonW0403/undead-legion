@@ -1846,17 +1846,29 @@ const overlayShown = (page) => page.$eval('#overlay', (el) => !el.hidden && el.g
 const spinCentre = (page) => page.$eval('#spin-btn', (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
 /** The frame's t and whether the overlay shows. */
 const bigFrame = (page) => page.evaluate(() => ({ t: window.__legion.frame[2], overlay: window.__legion.overlay, index: window.__legion.index }));
-/** A tap over SPIN: with the mouse (down, a pause, up) or a finger (touchscreen.tap). */
-async function tapSpin(page, touch) {
+/** A finger on the page through the DevTools protocol (as touchscreen.tap does, but held, or cancelled): 'touchStart' | 'touchEnd' | 'touchCancel'. */
+const cdpOf = new WeakMap(); // one DevTools session a page: a touch started in one must end in the same
+const touchEvent = async (page, type, at = null) => {
+  if (!cdpOf.has(page)) cdpOf.set(page, await page.context().newCDPSession(page));
+  await cdpOf.get(page).send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at.x, y: at.y }] : [] });
+};
+/** A press over SPIN held `hold` ms: with the mouse (down, the hold, up) or a finger (touch start, the hold, touch end). */
+async function tapSpin(page, touch, hold = 80) {
   const at = await spinCentre(page);
-  if (touch) return page.touchscreen.tap(at.x, at.y);
+  if (touch) {
+    await touchEvent(page, 'touchStart', at);
+    await page.waitForTimeout(hold);
+    return touchEvent(page, 'touchEnd');
+  }
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
-  await page.waitForTimeout(80);
+  await page.waitForTimeout(hold);
   await page.mouse.up();
 }
-for (const touch of [false, true]) {
-  const how = touch ? 'a finger' : 'the mouse';
+// The tap that ends the round is a short one, or a long press (900 ms: past SPIN's own 400 ms guard): its click is the
+// overlay's however long it is held (Review Focus 1).
+for (const [touch, hold] of [[false, 80], [true, 80], [false, 900], [true, 900]]) {
+  const how = `${touch ? 'a finger' : 'the mouse'}${hold > 700 ? `, the last press held ${hold} ms` : ''}`;
   await group(`big win: a tap with ${how}`, `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
     await pressSpin(page);
     await bigWinShows(page);
@@ -1875,7 +1887,7 @@ for (const touch of [false, true]) {
       f.overlay && f.index === BIG_END && f.t >= count / len - 1e-6 && f.t < 1 && texts.includes(BIG_TOTAL) && texts.includes(S.bigWinTiers[0])
       && (await save(page)).spins.length === 1, JSON.stringify({ f, n: (await save(page)).spins.length, texts: texts.filter((x) => x.includes('×')) }));
     // The second tap ends the beat, and with it the round: the overlay hides between the press and the release.
-    await tapSpin(page, touch);
+    await tapSpin(page, touch, hold);
     await settled(page);
     await page.waitForTimeout(1000);
     const h = await hook(page);
@@ -1886,6 +1898,25 @@ for (const touch of [false, true]) {
     check(`big win (${how}): the balance is start − bet + payout`, await balanceText(page) === coins(START - BET + h.spin.payout), await balanceText(page));
   }, PORTRAIT, { touch });
 }
+// A pointer cancelled after it went down on the overlay makes no click, so it leaves nothing to swallow: a real click
+// straight after it (on the speed button, under 700 ms later) is not eaten.
+await group('big win: a cancelled touch on the overlay eats no later click', `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await bigWinShows(page);
+  await tapSpin(page, true); // to the count's end
+  await page.waitForTimeout(100);
+  await touchEvent(page, 'touchStart', await spinCentre(page)); // ends the round
+  await touchEvent(page, 'touchCancel');
+  const done = await page.evaluate(() => !window.__legion.playing);
+  const sp = await page.$eval('#speed-btn', (b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.mouse.click(sp.x, sp.y);
+  await page.waitForTimeout(100);
+  const speed = await page.evaluate(() => window.__legion.speed);
+  check('big win: after a cancelled touch on the overlay (which ended the round), the next click works: the speed button goes 1× → 2×',
+    done && speed === 2 && (await text(page, '#speed-btn')) === S.speeds[1], JSON.stringify({ done, speed }));
+  await settled(page);
+  check('big win: the cancelled touch started no spin', (await save(page)).spins.length === 1, `${(await save(page)).spins.length} spins`);
+});
 await group('big win: the S key skips the round', `force=${BIG_ROUND.force}&speed=2`, async ({ page }) => {
   await pressSpin(page);
   await bigWinShows(page);

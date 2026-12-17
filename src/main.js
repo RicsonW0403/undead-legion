@@ -57,7 +57,7 @@ import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
 import { loadArt, withTimeout } from './sprites.js';
-import { beatCues, cuesFrom, lagCues } from './cues.js';
+import { beatCues, cuesFrom, lateCues } from './cues.js';
 import { createOverlay } from './overlay.js';
 import { S } from './strings.js';
 import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
@@ -219,7 +219,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   }
   const show = (state, beat = null, t = 0, speed = st.speed, live = player.playing || st.paused) => {
     frame = [state, beat, t, speed];
-    scene.render(state, beat, t);
+    scene.render(state, beat, t, speed);
     drawOverlay(live);
   };
   const sounds = test ? [] : null; // the sounds played, for the test hook only
@@ -332,8 +332,9 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
    */
   function beatSound(i, ev, late, over = 0) {
     if (late || !ev) return;
-    // A frame that came `over` ms after the beat's start is that much into it: its cues shift earlier by as much.
-    const cues = lagCues(beatCues(ev, player.state, { i, speed: player.speed }), over);
+    // A frame that came `over` ms after the beat's start is that much into it: its cues shift earlier by as much (an
+    // overlay beat's passed ones are dropped: lateCues).
+    const cues = lateCues(ev, beatCues(ev, player.state, { i, speed: player.speed }), over, player.speed);
     if (!cues.length) return;
     sounds?.push(ev.e);
     for (const c of cues) sfx[c.sfx](...c.args);
@@ -352,19 +353,29 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     if (ms == null || !(ms > 0) || !player.playing || player.beat !== i) return;
     for (const c of cuesFrom(beatCues(ev, player.state, { i, speed }), ms)) sfx[c.sfx](...c.args);
   }
-  // The overlay swallows its taps: pointerdown is taken here, and the click that follows it (wherever it lands, even
-  // if the overlay hid in between, as when the tap ended the round) is dropped, so SPIN, Buy and Auto never get it.
-  let swallowClickUntil = 0;
+  // The overlay swallows its taps, tied to the gesture, not to a time: its pointerdown is taken here, and the click
+  // that pointer's release makes (wherever it lands, even if the overlay hid in between, as when the tap ended the
+  // round, however long the press) is dropped, so SPIN, Buy and Auto never get it. A cancelled pointer makes no click,
+  // and any new press ends the wait: no later click is ever eaten.
+  let tapPointer = null; // the pointer that went down on the overlay, until it is released or cancelled
+  let swallowClick = false; // that pointer was released: the click it makes is the overlay's
+  document.addEventListener('pointerdown', () => { swallowClick = false; }, true); // a new gesture: the last one's click has come, or never will
   overlayEl.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    swallowClickUntil = performance.now() + 700;
+    tapPointer = e.pointerId;
     sfx.unlock();
     tapOverlay();
   });
+  document.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== tapPointer) return;
+    tapPointer = null;
+    swallowClick = true;
+  }, true);
+  document.addEventListener('pointercancel', (e) => { if (e.pointerId === tapPointer) tapPointer = null; }, true);
   document.addEventListener('click', (e) => {
-    if (performance.now() >= swallowClickUntil) return;
-    swallowClickUntil = 0;
+    if (!swallowClick) return;
+    swallowClick = false;
     e.preventDefault();
     e.stopPropagation();
   }, true);

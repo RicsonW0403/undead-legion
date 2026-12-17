@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { beatCues, cuesFrom, lagCues } from '../src/cues.js'
+import { beatCues, cuesFrom, lagCues, lateCues } from '../src/cues.js'
 // @ts-expect-error plain JS module without types
 import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
@@ -281,6 +281,19 @@ describe('the big win\'s sounds', () => {
     expect(four[0].args[0]).toMatchObject({ at: 0, tier: 2 })
     // a plain end: none of it
     expect(beatCues({ e: 'end', total: 2 * PAY_UNIT, normal: 0, feature: 0, capped: false, spent: PAY_UNIT }, st, { i: 9, speed: 1 })).toEqual([])
+  })
+  it('lateCues: a big win that started late drops the sounds it missed (no burst of ticks); other beats move theirs earlier', () => {
+    const cues = beatCues(end, st, { i: 9, speed: 1 })
+    const over = 2000 // real ms: the frame came 2 s after the beat's start (a hidden tab)
+    const late = lateCues(end, cues, over, 1)
+    expect(late).toEqual(cuesFrom(cues, over))
+    expect(late.filter((c: any) => c.args[0].at === 0).length).toBeLessThanOrEqual(1) // never ~20 ticks at once
+    expect(late.length).toBeLessThan(cues.length)
+    // a kill keeps lagCues: every cue, moved earlier, none before 0
+    const kill = { e: 'kill', pay: 1, total: 1, streak: 1, mult: 100, ahead: { chests: ['gold'], stage: null } }
+    const kc = beatCues(kill, st, { i: 3, speed: 1 })
+    expect(lateCues(kill, kc, 200, 1)).toEqual(lagCues(kc, 200))
+    expect(lateCues(end, cues, 0, 1)).toEqual(cues)
   })
   it('cuesFrom: after a tap jumps `ms` real ms into the beat, only the cues from there on play, moved that much earlier', () => {
     const cues = beatCues(end, st, { i: 9, speed: 1 })
