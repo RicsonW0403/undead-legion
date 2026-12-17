@@ -62,7 +62,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { annotate, beatMs, featureBannerMs, playbackBeats, readBoard, stateAt, summonMoments, TL } from '../src/playback.js';
+import { annotate, beatMs, featureBannerMs, PACE, playbackBeats, readBoard, stateAt, summonMoments, TL } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
@@ -117,7 +117,7 @@ async function open(params = '', size = PORTRAIT, { autoBattle = true, scale = 1
     CanvasRenderingContext2D.prototype.fillText = function (str, ...rest) { window.__texts.add(String(str)); return fillText.call(this, str, ...rest); };
   });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(20_000 * PACE); // rounds play PACE times their beat ms (src/playback.js)
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // networkidle: the dev server's client can reload a fresh page once, just after it connects
@@ -220,7 +220,7 @@ const dialogShown = (page) => page.$eval('#battle-dialog', (el) => !el.hidden &&
  * Waits (up to `timeout`) until n rounds have settled, the auto-picker answering the dialog. Returns each time it
  * asked on this page: { index, beat (the held beat's event name), t, held, shown (the dialog visible) }.
  */
-async function playThrough(page, n = 1, timeout = 90_000) {
+async function playThrough(page, n = 1, timeout = 90_000 * PACE) {
   await page.waitForFunction((n) => window.__legion.seenCount >= n && !window.__legion.playing, n, { timeout });
   return page.evaluate(() => (window.__battleAsked ?? []).slice());
 }
@@ -960,7 +960,7 @@ await group('a failed load', '', async ({ page }) => {
 });
 
 // ---------- V7.2: the Boss fight, its failure, and a V6.1 round watched from History ----------
-const PLAY_MS = 90_000; // a whole round at 4×, unskipped
+const PLAY_MS = 90_000 * PACE; // a whole round at 4×, unskipped (rounds play PACE times their beat ms)
 /** The first index of each beat named, `name+k` the k-th after it. */
 const beatIndex = (events, name) => {
   const [e, plus] = name.split('+');
@@ -1152,7 +1152,7 @@ const holdsUntilDone = (page) => page.evaluate(() => new Promise((resolve) => {
   };
   step();
 }));
-const askedAtBoss = (page) => page.waitForFunction(() => window.__legion.battle.phase === 'choosing', null, { timeout: 30_000 });
+const askedAtBoss = (page) => page.waitForFunction(() => window.__legion.battle.phase === 'choosing', null, { timeout: 30_000 * PACE });
 
 await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
   // 1. The dialog, before the Lord rises: held on the boss beat at t = 0, at 4× too

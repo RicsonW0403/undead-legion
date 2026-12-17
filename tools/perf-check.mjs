@@ -9,6 +9,7 @@
 // Saves shots/perf-skip-end-844x390.png. Prints PASS/FAIL per check; exits 1 on any FAIL.
 import { chromium } from 'playwright';
 import { findRound } from './force-round.mjs';
+import { PACE } from '../src/playback.js';
 
 const base = process.argv[2] ?? 'http://localhost:5178';
 const SAMPLE_MS = 5000;
@@ -61,12 +62,12 @@ async function measure(label, ms) {
 }
 await measure('forest', SAMPLE_MS);
 // And again once Feature Spin is under way (hell, embers and the Feature Spin soldiers).
-await page.waitForFunction(a => window.__legion.index > a, enter, { timeout: 75000 });
+await page.waitForFunction(a => window.__legion.index > a, enter, { timeout: 75000 * PACE }); // rounds play PACE times their beat ms
 const inHell = await measure('Feature Spin', 3000);
 check(inHell.index > enter && inHell.index < exit, 'the second sample ran inside Feature Spin');
 
 // Skip in the middle of Feature Spin.
-await page.waitForFunction(([a, b]) => window.__legion.index > a + 3 && window.__legion.index < b - 3, [enter, exit], { timeout: 75000 });
+await page.waitForFunction(([a, b]) => window.__legion.index > a + 3 && window.__legion.index < b - 3, [enter, exit], { timeout: 75000 * PACE });
 const before = await page.evaluate(() => {
   const L = window.__legion;
   const r = { index: L.index, world: L.state.world, playing: L.playing };

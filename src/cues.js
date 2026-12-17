@@ -1,9 +1,10 @@
 // The sound cues of a beat: pure (no AudioContext), so they can be tested. Each cue names an export of sfx.js and its
-// arguments; the new L-xx sounds take { at, pitch, ... }: `at` seconds from the beat's start at this speed, `pitch`
-// 0.9–1.1 by beat and layer (seeded, so a replay sounds the same). The times are the 1× ms of the beat's visuals.
+// arguments; the new L-xx sounds take { at, pitch, ... }: `at` real seconds from the beat's start at this speed, `pitch`
+// 0.9–1.1 by beat and layer (seeded, so a replay sounds the same). The times are the beat ms of the beat's visuals,
+// turned into real time as the player does (realMs: × PACE / speed), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, BIG_BOOST, featureBannerMs, readBoard, spinStops, summonMoments, TL } from './playback.js';
+import { beatMs, BIG_BOOST, featureBannerMs, readBoard, realMs, spinStops, summonMoments, TL } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
@@ -11,8 +12,8 @@ const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knig
 /** The cues of beat `i` (event `ev`, played from state `before`) at `speed`: [{ sfx, args }]. */
 export function beatCues(ev, before, { i, speed }) {
   const cues = [];
-  const sec = beatMs(ev) / 1000 / speed;
-  const s = (ms) => ms / 1000 / speed;
+  const s = (ms) => realMs(ms, speed) / 1000; // beat ms → real seconds
+  const sec = s(beatMs(ev));
   // A new sound: its layer is its place in the beat, which sets its pitch.
   const add = (sfx, ms, extra) => cues.push({ sfx, args: [{ at: s(ms), pitch: 0.9 + 0.2 * rand(i, cues.length), ...extra }] });
   // A musical note keeps its exact pitch, so a scale (the stops, the count) always rises.
@@ -24,7 +25,7 @@ export function beatCues(ev, before, { i, speed }) {
     if (ev.dropped === true) return cues.push({ sfx: 'chest', args: [kind, { at: 0 }] });
     add('chestDrop', 0, { kind });
     add('chestLand', TL.drop.land, { kind });
-    cues.push({ sfx: 'chest', args: [kind, { at: TL.drop.end / 1000 / speed }] });
+    cues.push({ sfx: 'chest', args: [kind, { at: s(TL.drop.end) }] });
   };
   switch (ev?.e) {
     case 'reels': {

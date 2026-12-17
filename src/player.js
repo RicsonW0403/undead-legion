@@ -1,4 +1,5 @@
-// Plays a round's event script on the scene, one beat per event, at 1×, 2× or 4×, with Skip.
+// Plays a round's event script on the scene, one beat per event, at 1×, 2× or 4×, with Skip. A beat of beatMs(ev)
+// beat ms lasts realMs(beatMs(ev), speed) real ms (src/playback.js: × PACE / speed).
 //
 // Convention: during beat i the scene is drawn as render(before, events[i], t), where `before` is the state with
 // events[0..i-1] applied and t runs 0..1 over the beat; the scene animates the change the event makes (an HP bar
@@ -18,7 +19,7 @@
 // start; true holds the round before that beat. A held beat has not started: it is drawn as render(state, events[i],
 // 0), fires no onEvent, and a late frame cannot pass it (the time it overshoots is dropped). While held, whileHeld()
 // is called on each frame; true releases. release() starts the beat at now(). skip() while held ends the round as usual.
-import { playbackBeats, apply, beatMs, initialState, SPEEDS, stateAt } from './playback.js';
+import { playbackBeats, apply, beatMs, initialState, realMs, SPEEDS, stateAt } from './playback.js';
 
 export function createPlayer({
   scene, now = () => performance.now(), raf = cb => requestAnimationFrame(cb), onEvent = () => {}, onDone = () => {},
@@ -35,7 +36,7 @@ export function createPlayer({
   let round = 0; // bumped by play() and skip(), so frames requested for an older round do nothing
 
   const okSpeed = s => (SPEEDS.includes(s) ? s : 1);
-  const lengthOf = ev => beatMs(ev) / speed;
+  const lengthOf = ev => realMs(beatMs(ev), speed);
 
   /**
    * Starts beat i at `at`, unless holdBefore holds it; `t` is the frame's time (late: this frame passes the whole beat,

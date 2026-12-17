@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, readBoard, resultLine, spinStops, shownBalance, stateAt, summonMoments, timeline, TRAIL } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatClock, beatMs, beatWarps, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, PACE, readBoard, realMs, resultLine, spinStops, shownBalance, stateAt, summonMoments, timeline, TRAIL } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 import { forced, openingDraw } from './draws.ts'
@@ -152,21 +152,34 @@ describe('chest round trip on real engine scripts', () => {
   })
 })
 
+describe('PACE: a round plays 50 % slower in real time (owner, 2026-12-17)', () => {
+  it('realMs: beat ms × PACE / speed; beat ms stay the design\'s units', () => {
+    expect(PACE).toBe(1.5)
+    expect(realMs(1000, 1)).toBe(1500)
+    expect(realMs(1000, 2)).toBe(750)
+    expect(realMs(1000, 4)).toBe(375)
+    expect(realMs(1000)).toBe(1500)
+    expect(realMs(0, 4)).toBe(0)
+    expect(beatMs({ e: 'kill' })).toBe(650) // unchanged
+  })
+})
+
 describe('timeline', () => {
-  it('scales by speed and never goes backwards', () => {
+  it('scales by speed (real ms: realMs) and never goes backwards', () => {
     const ev = round(5).events!
     const t = timeline(ev, 2)
     expect(t).toHaveLength(ev.length)
     t.forEach((b: { i: number; at: number; ms: number }, k: number) => {
       expect(b.i).toBe(k)
-      expect(b.ms).toBe(beatMs(ev[k]) / 2)
+      expect(b.ms).toBe(realMs(beatMs(ev[k]), 2))
       if (k > 0) expect(b.at).toBeGreaterThanOrEqual(t[k - 1].at)
     })
     expect(timeline([], 1)).toEqual([])
   })
   it('gives inherited names and unknown events the default length, never NaN', () => {
     const t = timeline([{ e: 'toString' }, { e: 'constructor' }, { e: 'mystery' }, { e: '__proto__' }, { e: 'kill' }], 2)
-    expect(t.map((b: { ms: number }) => b.ms)).toEqual([DEFAULT_BEAT_MS / 2, DEFAULT_BEAT_MS / 2, DEFAULT_BEAT_MS / 2, DEFAULT_BEAT_MS / 2, BEAT_MS.kill / 2])
+    const d = realMs(DEFAULT_BEAT_MS, 2)
+    expect(t.map((b: { ms: number }) => b.ms)).toEqual([d, d, d, d, realMs(BEAT_MS.kill, 2)])
     expect(DEFAULT_BEAT_MS).toBe(400)
     expect(beatMs({ e: 'toString' })).toBe(400)
     expect(beatMs({ e: 'hit' })).toBe(BEAT_MS.hit)
@@ -174,7 +187,7 @@ describe('timeline', () => {
   })
   it('ends a round that won nothing at once (a 0 ms end beat); a paying or capped end still holds', () => {
     expect(beatMs({ e: 'end', total: 0, capped: false })).toBe(0)
-    expect(timeline([{ e: 'reels' }, { e: 'end', total: 0 }], 1).map((b: { ms: number }) => b.ms)).toEqual([BEAT_MS.reels, 0])
+    expect(timeline([{ e: 'reels' }, { e: 'end', total: 0 }], 1).map((b: { ms: number }) => b.ms)).toEqual([realMs(BEAT_MS.reels, 1), 0])
     expect(beatMs({ e: 'end', total: 4_300, capped: false })).toBe(BEAT_MS.end)
     expect(beatMs({ e: 'end', total: 0, capped: true })).toBe(BEAT_MS.end)
   })
@@ -388,14 +401,15 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(beatMs({ e: 'featureChest', world: 'normal' })).toBe(1400)
     expect(beatMs({ e: 'hit' })).toBe(BEAT_MS.hit)
   })
-  it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 20 s', () => {
+  it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 30 s (real ms, the beats the player plays)', () => {
     const ms: number[] = []
     for (let seed = 1; seed <= 2000; seed++) {
       const ev = playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
-      ms.push(annotate(ev).reduce((a: number, e: any) => a + beatMs(e), 0))
+      const t = timeline(playbackBeats(ev), 1)
+      ms.push(t.length ? t.at(-1)!.at + t.at(-1)!.ms : 0)
     }
     ms.sort((a, b) => a - b)
-    expect(ms[Math.floor(0.9 * 1999)]).toBeLessThanOrEqual(20_000)
+    expect(ms[Math.floor(0.9 * 1999)]).toBeLessThanOrEqual(30_000)
   }, 60_000)
   it('annotate: a kill knows its chests in order and a stage rise; the first chest is marked dropped; idempotent; no mutation', () => {
     const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2)])

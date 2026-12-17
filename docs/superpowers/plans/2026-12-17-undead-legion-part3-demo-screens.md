@@ -66,10 +66,12 @@ are names: "ARMORED GIANT", "GIANT'S TREASURE", "TIER n" with Arabic numerals.
   1080×1920 in portrait, fitted (contain) to the viewport. Nothing drawn falls outside the viewport.
 
 ### Timing
-- Round length: the 90th percentile of seeds 1–2000 at 1× is at most 20,000 ms (the pace test). It is 16,720 today.
-  This plan's estimate is about 19,300.
-- Speeds: a beat's length is `beatMs(ev, speed) / speed`. Every screen runs `speed` times as fast, except the big win
-  at 4× (below).
+- Round length (2026-12-17, the owner: 50 % slower): the 90th percentile of seeds 1–2000 at 1× is at most 30,000 ms
+  real (the pace test, through `timeline`). It is 16,720 beat ms, 25,080 real ms, today. This plan's estimate is about
+  19,300 beat ms, ≈ 19,300 × 1.5 ≈ 29,000 real ms.
+- Speeds: a beat's real length is `realMs(beatMs(ev, speed), speed)` (`src/playback.js`: beat ms × `PACE` (1.5) /
+  speed). Beat ms (TL, BEAT_MS, the screens' timings in this plan) stay the design's units; only real time stretches.
+  Every screen runs `speed` times as fast, except the big win at 4× (below).
 - Skip and STOP still fold the round to its end and call `onDone` once. A tap on an overlay calls `player.jump()`,
   never `skip`.
 
@@ -433,7 +435,7 @@ lines, `drawHud`), `src/strings.js`, `src/cues.js`. Test: `tests/playback.test.t
 
 ```ts
 it('kill beats hold the popup: 1380, 1580 with a chest, 1900 with a stage rise', () => {})
-it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 20 s') // existing test; must still pass
+it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 30 s (real ms, the beats the player plays)') // existing test; must still pass
 ```
 
 `tests/scene.test.ts`:
@@ -465,7 +467,7 @@ it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 20 s') // exis
 - The old reward and streak lines and FX-12 coins go.
 
 - [ ] **Step 4: Run.** Run `npx vitest run && npx tsc --noEmit`. Report the pace test's p90; this plan expects about
-19,300 ms. If it is over 20,000, stop and report.
+19,300 beat ms (≈ 29,000 real ms). If it is over 30,000 real ms, stop and report.
 
 - [ ] **Step 5: Commit**
 
@@ -730,7 +732,7 @@ source tools/env.sh && node tools/legion-test.mjs && node tools/e2e-test.mjs && 
 
 Expected:
 - all pass
-- the pace test's p90 is at most 20,000
+- the pace test's p90 is at most 30,000 real ms
 - perf-check is within its budget
 
 - [ ] **Step 4: Commit** the tools and docs: "Part 3 shots, README and glossary".

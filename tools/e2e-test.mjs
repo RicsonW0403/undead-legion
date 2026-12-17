@@ -30,6 +30,7 @@ import { createApi } from '../server/api.ts';
 import { createApp, hubOriginOf } from '../server/app.ts';
 import { PAY_UNIT, PPM, RULES, seededDraw } from '../server/legion-rules.ts';
 import { coins } from '../src/format.js';
+import { PACE } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { forced } from '../tests/draws.ts';
 import { startFakePlatform } from '../tests/fake-platform.ts';
@@ -160,7 +161,7 @@ try {
     requestAnimationFrame(pick);
   });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(20_000 * PACE); // rounds play PACE times their beat ms (src/playback.js)
   const errors = [];
   // `expect404`: the page redeems a made-up launch token, so the browser logs the 404 bad_launch reply as an error
   const watchErrors = (p, tag, expect404 = false) => {
@@ -190,7 +191,7 @@ try {
   // A round plays while the Spin button reads STOP (enabled: its press skips); it has ended once it no longer does.
   const playingNow = (frame) => frame.$eval('#spin-btn', (el) => el.classList.contains('stop') && !el.disabled);
   const waitPlaying = (frame) => frame.waitForFunction(() => { const s = document.querySelector('#spin-btn'); return s.classList.contains('stop') && !s.disabled; });
-  const waitEnded = (frame) => frame.waitForFunction(() => !document.querySelector('#spin-btn').classList.contains('stop'), null, { timeout: 40_000 });
+  const waitEnded = (frame) => frame.waitForFunction(() => !document.querySelector('#spin-btn').classList.contains('stop'), null, { timeout: 40_000 * PACE });
   /** WIN, once it has rolled up to the round's win. */
   const winText = async (frame) => { await frame.waitForSelector('#win:not(.rolling)', { state: 'attached' }); return text(frame, '#win b'); };
   const spinsRows = () => sql`select id, status, payout, refunded, seen_at from legion_spins_v2 order by id`;

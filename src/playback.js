@@ -136,6 +136,15 @@ const FAILED_EXIT_MS = 2400;
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
 const ENTER_FEATURE_MS = [2000, 2600, 3200];
 export const SPEEDS = [1, 2, 4];
+/**
+ * The pace (the owner, 2026-12-17: "slow the game process down", 50 % slower): every beat of a round plays PACE times
+ * its beat ms in real time, at every speed, and its animation and sounds stretch with it (the scene draws from the
+ * beat's progress t). Beat ms (TL, BEAT_MS, beatMs, summonMoments, ...) stay the design's timeline units; where their
+ * comments say "real ms" they mean the beat's own clock before a warp, not this. Only realMs turns them into real time.
+ */
+export const PACE = 1.5;
+/** Beat ms as real ms at `speed`: beat ms × PACE / speed. The player (a beat's length), timeline and the sound cues. */
+export const realMs = (ms, speed = 1) => (ms * PACE) / speed;
 export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or a name like 'toString') still gets a beat
 
 /**
@@ -395,12 +404,12 @@ export function stateAt(events, i) {
   return s;
 }
 
-/** [{ i, at, ms }]: when each event starts and how long it lasts at this speed. */
+/** [{ i, at, ms }]: when each event starts and how long it lasts at this speed, in real ms (realMs). */
 export function timeline(events, speed = 1) {
   const out = [];
   let at = 0;
   for (let i = 0; i < events.length; i++) {
-    const ms = beatMs(events[i]) / speed;
+    const ms = realMs(beatMs(events[i]), speed);
     out.push({ i, at, ms });
     at += ms;
   }

@@ -4,7 +4,7 @@ import { playRound, type RoundEvent } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
 import { createPlayer } from '../src/player.js'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BEAT_MS, beatMs, initialState, stateAt } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BEAT_MS, beatMs, initialState, realMs, stateAt } from '../src/playback.js'
 import { forced, openingDraw } from './draws.ts'
 
 const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
@@ -51,7 +51,24 @@ function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: (
   return { player, renders, events, overs, done, frame, runOut, pending: () => queue.length, now: () => clock }
 }
 
+/** A beat's real length in the player at `speed` (src/playback.js realMs: beat ms × PACE / speed). */
+const real = (ev: any, speed = 1) => realMs(beatMs(ev), speed)
+
 describe('createPlayer', () => {
+  it('plays each beat PACE times as long in real time: a horn beat (1100 beat ms) ends after 1650 ms at 1×, 412.5 at 4×', () => {
+    const ev = [{ e: 'horn' }, { e: 'end', total: 0, normal: 0, feature: 0, capped: false }] as unknown as RoundEvent[]
+    expect(beatMs(ev[0])).toBe(1100)
+    for (const [speed, ms] of [[1, 1650], [2, 825], [4, 412.5]]) {
+      const r = rig()
+      r.player.play(ev, speed)
+      r.frame(ms - 0.5)
+      expect(r.done).toHaveLength(0)
+      expect(r.renders.at(-1)!.t).toBeCloseTo((ms - 0.5) / ms, 9)
+      r.frame(0.5)
+      expect(r.done).toHaveLength(1)
+    }
+  })
+
   it('a round starts from the board on screen before it (play\'s third argument): its reels beat draws it until the columns start', () => {
     const ev = fight(1)
     const before = [1, 4, 1, 1, 0, 1, 5, 1, 1]
@@ -82,14 +99,14 @@ describe('createPlayer', () => {
     const r = rig()
     r.player.play(ev, 1)
     expect(r.overs[0]).toBe(0)
-    r.frame(beatMs(a[0]) + 40) // the frame comes 40 ms after the first beat ended
+    r.frame(real(a[0]) + 40) // the frame comes 40 ms after the first beat ended
     expect(r.events[1].slice(0, 1)).toEqual([1])
     expect(r.events[1][2]).toBe(false)
     expect(r.overs[1]).toBe(40)
     // a frame that passes over a whole beat: that beat is late, with its own overshoot; the next carries the rest
-    r.frame(beatMs(a[1]) + beatMs(a[2]) + 25)
+    r.frame(real(a[1]) + real(a[2]) + 25)
     expect(r.events[2][2]).toBe(true)
-    expect(r.overs[2]).toBe(beatMs(a[2]) + 25 + 40) // the 40 ms of beat 1 carried on
+    expect(r.overs[2]).toBe(real(a[2]) + 25 + 40) // the 40 ms of beat 1 carried on
     expect(r.events[3][2]).toBe(false)
     expect(r.overs[3]).toBe(25 + 40)
   })
@@ -104,15 +121,15 @@ describe('createPlayer', () => {
     const r = rig()
     r.player.play(ev, 1)
     for (let i = 0; i < a.length - 1; i++) {
-      r.frame(beatMs(a[i]) / 2)
+      r.frame(real(a[i]) / 2)
       expect(r.renders.at(-1)).toEqual({ state: stateAt(a, i - 1), beat: a[i], t: 0.5 })
-      r.frame(beatMs(a[i]) / 2)
+      r.frame(real(a[i]) / 2)
     }
     expect(r.done).toHaveLength(0)
-    const took = r.runOut(1) + a.slice(0, -1).reduce((n: number, x: any) => n + beatMs(x), 0)
+    const took = r.runOut(1) + a.slice(0, -1).reduce((n: number, x: any) => n + real(x), 0)
     expect(r.events).toHaveLength(ev.length)
     r.events.forEach(([i, e]) => expect(e).toEqual(a[i]))
-    expect(took).toBe(a.reduce((n: number, x: any) => n + beatMs(x), 0))
+    expect(took).toBe(a.reduce((n: number, x: any) => n + real(x), 0))
   })
 
   it('fires onEvent once per playback beat, in order, and onDone once with stateAt(last)', () => {
@@ -148,7 +165,7 @@ describe('createPlayer', () => {
     // Halfway through each beat in turn.
     let before = initialState()
     for (let i = 0; i < ev.length; i++) {
-      const ms = beatMs(ev[i])
+      const ms = real(ev[i])
       r.frame(ms / 2)
       const last = r.renders.at(-1)!
       expect(last.beat).toEqual(ev[i])
@@ -177,7 +194,7 @@ describe('createPlayer', () => {
     const ev = [{ e: 'reels', cells: [] }, { e: 'end', total: 0, normal: 0, feature: 0, capped: false, spent: 10_000 }]
     const r = rig()
     r.player.play(ev, 1)
-    r.frame(beatMs(ev[0]) - 1)
+    r.frame(real(ev[0]) - 1)
     expect(r.done).toHaveLength(0)
     r.frame(1)
     expect(r.done).toHaveLength(1)
@@ -190,7 +207,7 @@ describe('createPlayer', () => {
     const a = annotate(ev)
     const r = rig()
     r.player.play(ev, 1)
-    r.frame(beatMs(a[0]) + beatMs(a[1]) + beatMs(a[2]) + 10)
+    r.frame(real(a[0]) + real(a[1]) + real(a[2]) + 10)
     expect(r.events.map(([i]) => i)).toEqual([0, 1, 2, 3])
     expect(r.renders.at(-1)!.beat).toBe(ev[3])
     expect(r.renders.at(-1)!.state).toEqual(stateAt(ev, 2))
@@ -201,7 +218,7 @@ describe('createPlayer', () => {
     const a = annotate(ev)
     const r = rig()
     r.player.play(ev, 1)
-    r.frame(beatMs(a[0]) + beatMs(a[1]) + beatMs(a[2]) + 5)
+    r.frame(real(a[0]) + real(a[1]) + real(a[2]) + 5)
     expect(r.events.at(-1)![0]).toBe(3)
     const fired = r.events.length
     r.player.skip()
@@ -239,14 +256,14 @@ describe('createPlayer', () => {
     at2.player.play(ev, 2)
     at4.player.play(ev, 2)
     // Into beat 1, then switch one of them to 4×.
-    const into = beatMs(ev[0]) / 2 + 100
+    const into = real(ev[0], 2) + 100
     at2.frame(into)
     at4.frame(into)
     at4.player.setSpeed(4)
     const rest2 = at2.runOut(1)
     const rest4 = at4.runOut(1)
     // The beat already running keeps its 2× length; every later beat is half as long.
-    const current = beatMs(ev[0]) / 2 + beatMs(ev[1]) / 2 - into
+    const current = real(ev[0], 2) + real(ev[1], 2) - into
     expect(rest4 - current).toBeCloseTo((rest2 - current) / 2, -1)
     expect(at4.done[0]).toEqual(at2.done[0])
   })
@@ -309,11 +326,11 @@ describe('createPlayer', () => {
     const a = annotate(ev)
     r.player.play(ev, 1)
     expect(r.events[0][2]).toBe(false)
-    r.frame(beatMs(a[0]) + beatMs(a[1]) + beatMs(a[2]) + 10)
+    r.frame(real(a[0]) + real(a[1]) + real(a[2]) + 10)
     // beats 1 and 2 were started and passed in the same frame; beat 3 is the one on screen
     expect(r.events.map(([i, , late]) => [i, late])).toEqual([[0, false], [1, true], [2, true], [3, false]])
     // an ordinary frame: one beat, not late
-    r.frame(beatMs(ev[3]))
+    r.frame(real(ev[3]))
     const [i, , late] = r.events.at(-1)!
     expect([i, late]).toEqual([4, false])
   })
@@ -336,7 +353,7 @@ describe('createPlayer', () => {
     natural.runOut(16)
     const r = rig()
     r.player.play(ev, 1)
-    r.frame(beatMs(ev[0]) + 5)
+    r.frame(real(ev[0]) + 5)
     r.player.skip()
     expect(r.player.beat).toBe(ev.length)
     expect(r.player.beat).toBe(natural.player.beat)
@@ -380,7 +397,7 @@ describe('createPlayer', () => {
     expect(r.events.at(-1)).toEqual([3, ev[3], false])
     expect(r.pending()).toBe(1)
     // the beat starts at the release: half of it later it is halfway through
-    r.frame(beatMs(ev[3]) / 4 / 2)
+    r.frame(real(ev[3], 4) / 2)
     expect(r.renders.at(-1)!.beat).toBe(ev[3])
     expect(r.renders.at(-1)!.t).toBeCloseTo(0.5, 6)
     r.player.release() // not held: nothing
@@ -423,7 +440,7 @@ describe('createPlayer', () => {
     let go = false
     const r = rig({ holdBefore: (i: number) => i === 1, whileHeld: () => go })
     r.player.play(ev, 1)
-    r.frame(beatMs(ev[0]) + 50)
+    r.frame(real(ev[0]) + 50)
     expect(r.player.held).toBe(true)
     r.frame(1000)
     expect(r.player.held).toBe(true)

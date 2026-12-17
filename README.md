@@ -178,7 +178,8 @@ unit-tested. Pictures and roles:
 
 ### Playback
 
-Each event of the script is a beat (`src/playback.js` gives its length at 1×, `src/scene.js` draws it from the state
+Each event of the script is a beat (`src/playback.js` gives its length at 1× in beat ms, and plays it `PACE` = 1.5 times
+as long in real time: `realMs(beatMs, speed)`; `src/scene.js` draws it from the state
 before it, the event and its progress t, seeded, never `Math.random`), so a replay at any speed, STOP, `?beat=N` and
 `__legion.show(n, t)` draw the same beat: everything it moves is in the same place. Only the ambient embers and the
 fighters' idle frames follow the clock instead. FX Part 1 (`docs/superpowers/specs/2026-12-14-undead-legion-fx-design.md`):
@@ -206,9 +207,12 @@ fighters' idle frames follow the clock instead. FX Part 1 (`docs/superpowers/spe
 - **Sounds.** `src/cues.js` lists each beat's sounds (pure, tested) from the spec's L-xx, layered at contact; each
   plays at a pitch of ±10 % seeded by the beat and layer, so a replay sounds the same. `src/sfx.js` synthesises them
   (Web Audio) and honours mute. A tab in the background lets sounds already scheduled play out (the reel drone, at
-  most 2.4 s); STOP (or S / Esc) and mute cut them.
-- **Pace.** Waits are short and effects overlap where they don't compete: over seeds 1–2000 the 90th percentile of a
-  round at 1× (the sum of `beatMs` over `annotate(events)`) is about 16.7 s; a test pins it at 20 s or less.
+  most 3.5 s); STOP (or S / Esc) and mute cut them.
+- **Pace.** Waits are short and effects overlap where they don't compete. Since 2026-12-17 every round plays 50 %
+  slower (the owner's choice): a beat of `beatMs` beat ms lasts `realMs` = beat ms × `PACE` (1.5) / speed real ms, its
+  animation and sounds with it. Over seeds 1–2000 the 90th percentile of a round at 1× (`timeline` over the beats the
+  player plays, `playbackBeats(events)`) is about 25.1 s; a test pins it at 30 s or less. The Boss fight's 10 s choice
+  and 8 s Strike, Auto's waits and the idle SPIN button keep their real time.
 - **`annotate(events)`** gives the beats their look-ahead without changing the script: a kill learns the chests after
   it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Armored Giant comes next (`ahead.boss`), which set
   its length and what it draws; the first chest is marked `dropped` (its kill already dropped it), and chests between a

@@ -95,6 +95,11 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
     clearer what they are getting". Effects hold the round instead of overlapping the next beat, so the kill popup and
     the stage banner lengthen their beats. Part 2's spin and summon use the spec's full timings. The 90th percentile of
     seeds 1–2000 at 1× must be at most 20 s. The 2× and 4× speeds stay for players who want it faster.
+    - 2026-12-17: the owner found it too fast ("slow the game process down", "everything") and chose 50 % slower:
+      every beat of a round plays `PACE` = 1.5 times its beat ms in real time at every speed (`realMs(beatMs, speed)`
+      = beat ms × 1.5 / speed, `src/playback.js`), its animation and sounds with it. Beat ms stay the design's units.
+      The limit is now 30 s: the 90th percentile of seeds 1–2000 at 1×, in real ms, must be at most 30 s. The Boss
+      fight's 10 s choice and 8 s Strike, Auto's waits and the idle SPIN button keep their real time.
 17. **Part 2 also takes the demo's "转轴" (reels) and "SPIN 按钮" (SPIN button).**
     - The reels: losing cells dim to 35 %; winning cells get a gold frame and bounce twice, 120 ms apart; then the
       banner "INFANTRY LV1 SUMMONED!". This replaces R5's count label. A crystal near miss gives column 3 a pulsing
