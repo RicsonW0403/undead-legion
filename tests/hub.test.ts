@@ -152,3 +152,50 @@ describe('the hub is told of the balance once the round has played and its seen(
     expect(g.hub.balance).toBe(0)
   })
 })
+
+/** A framed window whose animation frames, fonts and load event are stepped by the test. */
+function startingWin() {
+  const sent: [unknown, string][] = []
+  let frames: (() => void)[] = []
+  let fontsIn = () => {}
+  let loaded = () => {}
+  const win = {
+    parent: { postMessage: (m: unknown, o: string) => void sent.push([m, o]) },
+    requestAnimationFrame: (f: () => void) => frames.push(f),
+    addEventListener: (_: string, f: () => void) => { loaded = f },
+    document: { readyState: 'complete', fonts: { ready: new Promise<void>(r => { fontsIn = r }) } },
+  }
+  const settle = () => new Promise(r => setTimeout(r))
+  const draw = async (n: number) => { for (let i = 0; i < n; i++) { const now = frames; frames = []; now.forEach(f => f()); await settle() } }
+  return { win, sent, draw, fontsIn: () => { fontsIn(); return settle() }, load: () => { loaded(); return settle() } }
+}
+
+describe('the hub loading scene', () => {
+  it('hub:loading goes out at once; hub:ready once, when the fonts are in and the picture is drawn', async () => {
+    const s = startingWin()
+    const hub = createHubLink({ win: s.win, hubUrl: 'https://hub.example/x' })
+    hub.loading()
+    expect(s.sent).toEqual([[{ type: 'hub:loading' }, 'https://hub.example']])
+    hub.ready()
+    hub.ready()
+    await s.draw(5)
+    expect(s.sent).toHaveLength(1) // the fonts are still on their way
+    await s.fontsIn()
+    expect(s.sent).toHaveLength(1) // not drawn with them yet
+    await s.draw(5)
+    expect(s.sent.slice(1)).toEqual([[{ type: 'hub:ready' }, 'https://hub.example']])
+  })
+
+  it('not framed, or with no hub: neither is sent', async () => {
+    const s = startingWin()
+    const top: Record<string, unknown> = { ...s.win }
+    top.parent = top
+    for (const hub of [createHubLink({ win: top, hubUrl: 'https://hub.example' }), createHubLink({ win: s.win })]) {
+      hub.loading()
+      hub.ready()
+    }
+    await s.fontsIn()
+    await s.draw(5)
+    expect(s.sent).toEqual([])
+  })
+})
