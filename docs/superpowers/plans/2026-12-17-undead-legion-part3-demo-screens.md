@@ -66,7 +66,7 @@ are names: "ARMORED GIANT", "GIANT'S TREASURE", "TIER n" with Arabic numerals.
   1080×1920 in portrait, fitted (contain) to the viewport. Nothing drawn falls outside the viewport.
 
 ### Timing
-- Round length (2026-12-17, the owner: 50 % slower): the 90th percentile of seeds 1–2000 at 1× is at most 30,000 ms
+- Round length (2026-12-18, the owner, for Task 9's 500 ms walks; it was 30,000): the 90th percentile of seeds 1–2000 at 1× is at most 33,000 ms
   real (the pace test, through `timeline`). It is 16,720 beat ms, 25,080 real ms, today. This plan's estimate is about
   19,300 beat ms, ≈ 19,300 × 1.5 ≈ 29,000 real ms.
 - Speeds (the owner, 2026-12-17): the 1× / 2× / 4× button speeds up only the battle beats (Task 4b, `beatSpeed`); every other
@@ -784,8 +784,9 @@ if any copy changes. Test: `tests/scene.test.ts`, `tests/playback.test.ts`, `tes
   - `strikeMotion`'s contact `dx` equals the new short reach.
   - The fighters' labels (HP bars, names, ATK) never overlap each other or leave the window at the three sizes.
   - Kill popups start over the monster's new spot (Task 4's test updated).
-  - Pace: the 90th percentile of seeds 1–2000 at 1× stays at most 30,000 real ms. If 500 ms walks don't fit, shorten
-    `TL.walk` (not below 300); if 300 still doesn't fit, stop and report.
+  - Pace: the 90th percentile of seeds 1–2000 at 1× stays at most 33,000 real ms (the owner raised it from 30,000 on
+    2026-12-18 to keep `TL.walk` at 500; measured 32,865). Update the pace test's limit and title. Over 33,000: stop and
+    report.
 
 - [ ] **Step 2: Run to fail.**
 - [ ] **Step 3: Implement** as above.
@@ -830,7 +831,7 @@ source tools/env.sh && node tools/legion-test.mjs && node tools/e2e-test.mjs && 
 
 Expected:
 - all pass
-- the pace test's p90 is at most 30,000 real ms
+- the pace test's p90 is at most 33,000 real ms
 - perf-check is within its budget
 
 - [ ] **Step 4: Commit** the tools and docs: "Part 3 shots, README and glossary".
