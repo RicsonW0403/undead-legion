@@ -939,7 +939,7 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
   /**
    * A ring (wheelAt's) between radii [r0, r1] (demo units, `k` device px each) round (x, y): its wedges in their
    * colours, turned `rot`; once it has stopped the others dim to .6 and the one it landed on gets a gold outline; then
-   * each wedge's bevel and its value, turning with it.
+   * each wedge's bevel and its value, turning with it, upright at the bottom under the pointer (the owner, 2026-12-18).
    */
   function drawRing(r, [r0, r1], x, y, k, table) {
     r.wedges.forEach((wd, i) => {
@@ -964,12 +964,12 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
       ctx.lineWidth = 4 * k;
       ctx.strokeStyle = 'rgba(255, 255, 255, .18)';
       ctx.stroke();
-      // its value, along the ring
+      // its value, along the ring, its foot outwards: upright at the bottom, where the pointer is
       const m = (a0 + a1) / 2, rm = ((r0 + r1) / 2) * k;
       const size = Math.max(1, Math.round((r1 - r0) * (wd.v >= 10 ? 0.5 : 0.44) * k));
       ctx.save();
       ctx.translate(Math.round(x + Math.cos(m) * rm), Math.round(y + Math.sin(m) * rm));
-      ctx.rotate(m + Math.PI / 2);
+      ctx.rotate(m - Math.PI / 2);
       text(S.wheelValue(wd.v), 0, 0, size, wd.v === 12 ? '#fff6c8' : '#ffffff', [{ color: INK, at: ring(5 * k) }]);
       ctx.restore();
     });

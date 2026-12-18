@@ -718,6 +718,31 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     expect(texts(callsAt(short, 2925 + 10).calls)).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
   })
 
+  it("the numbers read upright at the bottom, where the pointer is: each ring's landed value stands straight, full and short", () => {
+    const at0 = (r: number) => Math.abs((((r + Math.PI) % TAU) + TAU) % TAU - Math.PI) // the angle from upright
+    for (const tier of [1, 2, 3]) for (const beat of wheels(tier, { atkMult: 400, hpMult: 600 })) {
+      const o = at(beat, 3000)
+      const { calls } = callsAt(beat, 3000)
+      // each value's turn, in drawing order: the outer ring's wedges, then the inner's
+      const turns: { v: string; r: number }[] = []
+      let r = 0
+      for (const [k, a] of calls) {
+        if (k === 'rotate') r = Number(a[0])
+        else if (k === 'fillText' && /^×\d+$/.test(String(a[0])) && turns.at(-1)?.r !== r) turns.push({ v: String(a[0]), r })
+      }
+      const wedges = [...o.outer.wedges.map((w: any) => ({ ...w, rot: o.outer.rot })), ...o.inner.wedges.map((w: any) => ({ ...w, rot: o.inner.rot }))]
+      expect(turns.map((t) => t.v)).toEqual(wedges.map((w: any) => `×${w.v}`))
+      const tag = `tier ${tier} ${beat.e}`
+      for (const [i, v] of [[o.outer.landed, 4], [o.outer.wedges.length + o.inner.landed, 6]]) {
+        expect(turns[i].v, tag).toBe(`×${v}`)
+        // it stops within the middle 70 % of its wedge of the pointer, so its turn is at most that off upright
+        expect(at0(turns[i].r), tag).toBeLessThanOrEqual(0.35 * (wedges[i].a1 - wedges[i].a0) + 1e-9)
+      }
+      // (a number's foot points out of the wheel: its turn is its wedge's middle less a quarter)
+      turns.forEach((t, i) => expect(at0(t.r - ((wedges[i].a0 + wedges[i].a1) / 2 + wedges[i].rot - Math.PI / 2)), tag).toBeLessThan(1e-9))
+    }
+  })
+
   it('lets go when the wheel ends (3400, full and short): no screen and inactive through the power-up, so the controls take their taps', () => {
     expect(at(full, 3399)).toMatchObject({ screen: 'wheel' })
     expect(at(short, 3399)).toMatchObject({ screen: 'wheel' })
