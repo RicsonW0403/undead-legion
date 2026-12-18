@@ -223,6 +223,8 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   return L;
 }
 
+/** The least size a fighter's type line draws at: 9 CSS px, in whole device px. */
+const typeLeast = L => Math.ceil(9 * L.dpr);
 /**
  * A fighter's label block over its head (device px): the type line, the HP number, then its health bar (the spec's
  * 120×10) just over the head, a gap after each; `h` is the whole block with its three gaps.
@@ -232,7 +234,7 @@ function labelBlock(L) {
   const barH = Math.max(5, Math.round(14 * L.sp));
   const gap = Math.max(2, Math.round(L.font * 0.2));
   const numH = Math.round(L.font * 1.35);
-  const typeSize = Math.round(L.font * 0.8);
+  const typeSize = Math.max(Math.round(L.font * 0.8), typeLeast(L));
   const typeH = Math.round(typeSize * 1.35);
   return { barW, barH, gap, numH, typeSize, typeH, h: barH + numH + typeH + 3 * gap };
 }
@@ -1916,7 +1918,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function fitTypeSize(soldierLines, monsterLines, room) {
     const B = labelBlock(L);
     const solRoom = soldierRoom();
-    const least = Math.min(B.typeSize, Math.round(9 * L.dpr));
+    const least = typeLeast(L);
     const over = size => soldierLines.some(str => textWidth(str, size) > solRoom) || monsterLines.some(str => textWidth(str, size) > room);
     let size = B.typeSize;
     while (size > least && over(size)) size--;
@@ -1932,7 +1934,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const room = Math.min(...tops) - (L.laneTop + L.hudH);
     let gap = B.gap;
     while (gap > 1 && labelsOver(gap, size) > room) gap--;
-    const least = Math.min(B.typeSize, Math.round(9 * L.dpr));
+    const least = typeLeast(L);
     while (size > least && labelsOver(gap, size) > room) size--;
     return { gap, size };
   }

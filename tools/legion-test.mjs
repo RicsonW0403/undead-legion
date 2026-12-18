@@ -54,7 +54,8 @@
 //   and Lv8 (level 3, config (T − 1)·5 + 4) with their pictures and the monster's line; the three Armored Giants
 //   (feature world, featureTier T, a Knight L3, the giant at half its HP) with S.giantBar(T) and its "hp / max", their
 //   heights printed in fighter heights (at most 2.6, under the stats bar, 2.0 unless pressed up under the boss meter,
-//   never under 1.8, and 389–411 device px at 844×390); each chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
+//   never under 1.8, and 389–411 device px at 844×390; 320×568 is exempt from the 1.8 and pinned to 1.40–1.49); each
+//   chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
 //   shots/art-<name>-<size>.png (tier<T>-lv4, tier<T>-lv8, giant<T>, chest-heal, chest-gold, chest-feature).
 // - Part 2's shots at deviceScaleFactor 3, 390×844 and 844×390: shots/part2-<name>-<size>.png (nudge-before/-after,
 //   nearmiss-framed/-grey, r7-banner, l1/l2/l3-framed/-flight/-landing, spin-btn-idle/-stop).
@@ -1737,7 +1738,8 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
 // ---------- Art A: the owner's pictures at a phone's pixel ratio (DPR 3), each state drawn with __legion.draw ----------
 const ART_REELS = [0, 1, 2, 0, 1, 2, 3, 4, 5];
 const ART_MANIFEST = JSON.parse(readFileSync(new URL('../src/art/manifest.json', import.meta.url), 'utf8'));
-const FIGHTER = 24; // a fighter's height in art px (src/scene.js)
+/** A fighter's height (1.0: a soldier L1) in device px at DPR 3, by size: plain numbers, checked on each Lv4 shot's soldier. */
+const FIGHTER_PX = { '390x844': 168, '844x390': 216, '320x568': 144 };
 /** A soldier of `type` at `level` with its rules' HP and attack, as a summon leaves it (src/playback.js withMax). */
 const artSoldier = (type, level, hp = RULES.soldiers[type].hp) =>
   ({ type, level, hp, atk: RULES.soldiers[type].atk[level - 1], maxHp: RULES.soldiers[type].hp, initialHp: RULES.soldiers[type].hp });
@@ -1753,7 +1755,7 @@ const ART_SHOTS = [
   ...[1, 2, 3, 4, 5].flatMap((T) => [['lv4', 1, 0], ['lv8', 3, 4]].map(([lv, level, k]) => {
     const type = (T - 1) % 3, config = (T - 1) * 5 + k, monster = artMonster(config);
     return { name: `tier${T}-${lv}`, state: artState({ soldier: artSoldier(type, level), monster }),
-      pictures: [ASSETS.soldiers[type][level - 1], ASSETS.monsters[T - 1][k]], texts: [S.monsterLine(T, config, monster.pay)] };
+      fighter: level === 1 ? ASSETS.soldiers[type][0] : null, pictures: [ASSETS.soldiers[type][level - 1], ASSETS.monsters[T - 1][k]], texts: [S.monsterLine(T, config, monster.pay)] };
   })),
   ...[1, 2, 3].map((T) => {
     const max = RULES.boss.hp[T - 1], hp = Math.round(max / 2);
@@ -1834,17 +1836,21 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
       const absent = shot.texts.filter((x) => !drawn.texts.includes(x));
       if (shot.texts.length) check(`${label}: the canvas shows ${shot.texts.map((x) => `"${x}"`).join(', ')}`, absent.length === 0,
         `missing ${absent.join(', ')}; drawn ${drawn.texts.join(' | ')}`);
+      if (shot.fighter) {
+        const one = drawn.pictures.find((p) => p.name === shot.fighter);
+        check(`${label}: a soldier L1 is one fighter height, ${FIGHTER_PX[sz]} device px`, one && pictureH(one) === FIGHTER_PX[sz], `${one && pictureH(one)} px`);
+      }
       if (shot.giant) {
-        // The giant's height in fighter heights: the lane's scale from the Knight L3 beside it (1.2 fighter heights, a whole scale).
-        const knight = drawn.pictures.find((p) => p.name === ASSETS.soldiers[2][2]);
+        // The giant's height in fighter heights (FIGHTER_PX: never from the Knight beside it, which shrinks at 320×568).
         const giant = drawn.pictures.find((p) => p.name === shot.giant);
-        const s = knight && Math.round(pictureH(knight) / (1.2 * FIGHTER));
-        const f = knight && giant ? pictureH(giant) / (FIGHTER * s) : NaN;
+        const f = giant ? pictureH(giant) / FIGHTER_PX[sz] : NaN;
         giantHeights.push({ size: sz, name: shot.giant, h: giant && pictureH(giant), f });
         // src/scene.js giantBoxOf: min(the room under the stats bar and the Giant's bar, 2.6, max(2.0, its width's)). So
         // at most 2.6 and under the stats bar; at least 2.0 unless it is pressed up under the Giant's bar: then the room
         // left over its head is no more than that bar's band can take (layout().meter, or the speed button's height, and
-        // the gap at the 16 px font cap), and never under 1.8.
+        // the gap at the 16 px font cap), and never under 1.8. 320×568 is exempt from the 1.8 and pinned to its own band,
+        // 1.40–1.49: 1.8 needs about 259 device px and there are only 208 between its bar and the ground.
+        const [least, most] = sz === '320x568' ? [1.4, 1.49] : [1.8, 2.6];
         const { bar, meter } = await page.evaluate(() => {
           const { bar: b, meter: m } = window.__legion.layout, d = devicePixelRatio, speed = document.querySelector('#main > #speed-btn');
           const font = 16 * d;
@@ -1852,8 +1858,8 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
           return { bar: (b.y + b.h) * d, meter: band + Math.max(2, Math.round(font * 0.15)) + 1 };
         });
         const room = giant ? giant.top - bar : NaN;
-        check(`${label}: the giant stands ${f.toFixed(3)} fighter heights tall: at most 2.6, under the stats bar, 2.0 or pressed up under the Giant's bar, never under 1.8`,
-          f <= 2.6 + 1e-9 && room >= -0.5 && f >= 1.8 && (f >= 2 - 1e-9 || room <= meter), `${f}; ${room} px over its head (the meter's band at most ${meter})`);
+        check(`${label}: the giant stands ${f.toFixed(3)} fighter heights tall: ${least}–${most}, under the stats bar, 2.0 or pressed up under the Giant's bar`,
+          f <= most + 1e-9 && room >= -0.5 && f >= least && (f >= 2 - 1e-9 || room <= meter), `${f}; ${room} px over its head (the meter's band at most ${meter})`);
         // The same in plain numbers where the window is shortest for it (no layout(), which the scene itself computes): at
         // 844×390 and DPR 3 a fighter is 216 px tall; the giant is 400 px today, so 389 (1.8 fighters) to 411 (1.9).
         if (sz === '844x390') check(`${label}: the giant is 389–411 device px tall`, pictureH(giant) >= 389 && pictureH(giant) <= 411, `${giant && pictureH(giant)} px`);

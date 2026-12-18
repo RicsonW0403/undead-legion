@@ -3323,8 +3323,11 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
         expect(Math.abs(g.x - centre - 4 * L.s), `${tag} tier ${tier}`).toBeLessThanOrEqual(1)
         expect(Math.abs(g.x - (s.x + s.w) - 8 * L.s), `${tag} tier ${tier}`).toBeLessThanOrEqual(1)
         expect(g.x + g.w, `${tag} tier ${tier}`).toBeLessThanOrEqual(L.laneX + L.laneW)
-        // At 320×568 the room under its bar caps it at 1.42–1.44 (as before it moved), short of the 1.8 it keeps elsewhere.
-        expect(g.h / (24 * L.s), `${tag} tier ${tier}`).toBeGreaterThanOrEqual(size[0] === 320 ? 1.41 : 1.8)
+        // At least 1.8 fighter heights tall. 320×568 is exempt and pinned to its own band, 1.40–1.49 (as tools/legion-test.mjs
+        // has it): at DPR 3 1.8 needs about 259 device px and there are only 208 between its bar and the ground.
+        const [least, most] = size[0] === 320 ? [1.4, 1.49] : [1.8, 2.61]
+        expect(g.h / (24 * L.s), `${tag} tier ${tier}`).toBeGreaterThanOrEqual(least)
+        expect(g.h / (24 * L.s), `${tag} tier ${tier}`).toBeLessThanOrEqual(most)
       }
     })
   })
@@ -3479,9 +3482,22 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
           expect(r, at).toBeLessThanOrEqual(L.laneX + L.laneW)
         }
         for (const one of [s, m]) expect(one.top, at).toBeGreaterThan(L.laneTop + L.hudH)
+        // and the type lines never draw under 9 CSS px
+        for (const line of ['Heavy Armour', 'Death Knight']) expect(typePx(calls, line) / dpr, `${at} ${line}`).toBeGreaterThanOrEqual(9)
       }
+      const giant = frame(feature({ soldier: big, boss: { hp: 900, maxHp: 900, counter: 5 } }), null, 0, size, dpr, true)
+      expect(typePx(giant.calls, 'Heavy Armour') / dpr, `${tag} beside the Giant`).toBeGreaterThanOrEqual(9)
     })
   })
+  /** The font size (device px) of the first line drawn that starts with `line`. */
+  const typePx = (calls: Call[], line: string) => {
+    let font: unknown
+    for (const [k, a] of calls) {
+      if (k === '=font') font = a[0]
+      else if (k === 'fillText' && String(a[0]).startsWith(line)) return fontPx(font)
+    }
+    throw new Error(`${line} not drawn`)
+  }
 
   it('a chest beat keeps off the soldier: the chest, and its popups clear of the soldier\'s labels', () => {
     const beats: [any, string[]][] = [
