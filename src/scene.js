@@ -58,6 +58,7 @@ import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
 import { BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, featureBannerMs, giantTrail, powerPlan, powerShown, powerStats, readBoard, spinStops, summonMoments, walkOf } from './playback.js';
+import { overlayAt } from './overlay.js';
 import { drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
 
@@ -3655,9 +3656,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * and on the right the round's total after "TOTAL" (Jersey, #07040a outlines). Its letters get smaller if they would
    * not fit on one line with room for the total's 1.12× bump; where the items' letters are already at their least size,
    * TOTAL and its number get smaller still, so the bump never reaches the items. `bump` (a kill's popup landing): TOTAL's `scale` about its right edge, and `flash`
-   * (1 → 0) its number in pale gold with a pale gold fill behind it (neither with reduced motion).
+   * (1 → 0) its number in pale gold with a pale gold fill behind it (neither with reduced motion). `hidden`: TOTAL and
+   * its number are left out, the rest where it was.
    */
-  function drawHud(st, total, bump = null) {
+  function drawHud(st, total, bump = null, hidden = false) {
     const cy = L.laneTop + Math.round(L.hudH / 2) + 1;
     const left = L.laneX + Math.round(L.font * 0.5);
     const right = L.laneX + L.laneW - Math.round(L.font * 0.5);
@@ -3703,6 +3705,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       x += gap;
     });
     hudTotalAt = { x: right - textWidth(shown, Math.round(tsz * 1.25), 400, PIXEL) / 2, y: cy };
+    if (hidden) return;
     const k = bump ? bump.scale : 1;
     const big = Math.max(1, Math.round(tsz * 1.25 * k));
     const labelRight = right - textWidth(shown, big, 400, PIXEL) - Math.round(tsz * 0.4 * k);
@@ -3997,7 +4000,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       : stageUp != null ? { ...st, stage: num(stageUp, st.stage) } : st;
     // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
     const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
-    drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown, bump);
+    // No TOTAL under a full-screen count (the big win, MAX WIN, the Feature result): it can be read through their veils,
+    // and would give the win away. It is back as the screen ends.
+    const counting = ['bigWin', 'maxWin', 'result'].includes(overlayAt(st, b, raw, spd)?.screen);
+    drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown, bump, counting);
     // The kill's popup flying to the stats bar's total, over it: inside the battle window, unshaken.
     if (e === 'kill' && killPopup && beatNow >= P.fly[0]) {
       ctx.save();

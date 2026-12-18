@@ -10,7 +10,7 @@ import { mult } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
-import { TL, TRAIL, annotate, apply, beatMs, initialState, powerPlan, readBoard, stateAt, walkOf } from '../src/playback.js'
+import { TL, TRAIL, annotate, apply, beatMs, initialState, powerPlan, readBoard, resultBigLen, stateAt, walkOf } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit, orbPath, spinFx, strikeMotion, summonTimes } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
@@ -896,6 +896,26 @@ describe('the cabinet and the battle window', () => {
     expect(textsAt(st, big, 400)).not.toContain(S.totalBanner(mult(total)))
     const rects = (b: any) => callsAt(st, b, 400).filter(([k]) => k === 'fillRect').length
     expect(rects(big)).toBeLessThan(rects(plain))
+  })
+  it('the stats bar hides TOTAL and its number while the big win, MAX WIN or the Feature result counts, so it does not give the win away; both are back when the screen ends', () => {
+    const total = 63.2 * PAY_UNIT
+    const st = { ...initialState(), total, stage: 3 }
+    const plain = { e: 'end', total, normal: total, feature: 0, capped: false, spent: PAY_UNIT }
+    const feature = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'kill', pay: total, total, streak: 1, mult: 100 },
+      { e: 'exitFeature', cleared: false, kills: 35, quota: 35, bossHp: 10, bossMaxHp: 26_090 }, plain])[2]
+    const bar = (b: any, ms: number) => textsAt(st, b, ms).filter((x) => x === S.total || x === mult(total))
+    const pre = resultBigLen(feature.result)
+    expect(pre).toBeGreaterThan(0)
+    for (const [name, b] of [['big win', annotate([plain])[0]], ['MAX WIN', annotate([{ ...plain, capped: true }])[0]], ["a Feature Spin's big win and its result", feature]] as const) {
+      const len = beatMs(b)
+      for (const ms of [0, 100, len / 2, len - 20, ...(b === feature ? [pre - 20, pre + 20, pre + 1500] : [])]) {
+        expect(bar(b, ms), `${name} at ${ms}`).toEqual([])
+        expect(textsAt(st, b, ms), `${name} at ${ms}: the rest of the bar stays`).toContain(S.stage(3))
+      }
+      expect(bar(b, len), `${name}, over`).toEqual([S.total, mult(total)])
+    }
+    // a V6.1 Feature Spin's end (no result screen) and a round with neither keep it (its Total banner says the same number)
+    for (const b of [{ e: 'exitFeature' }, plain]) expect(bar(b, 400)).toEqual(expect.arrayContaining([S.total, mult(total)]))
   })
   it('390x844: the Total banner sits in the sky, clear of the fighters\' labels over their heads', () => {
     const calls: Call[] = []

@@ -2591,6 +2591,9 @@ for (const size of P3_SIZES) {
         const f = await p3Draw(page, n, ms, ev);
         const [what, ok, detail] = await see({ page, f, n, ms, ev, beats, before: stateAt(beats, n - 1) });
         check(`${label}: ${what}`, ok, detail);
+        // A full-screen count never gives itself away: the battle's TOTAL is not drawn under its veil.
+        if (['bigwin', 'maxwin', 'result'].includes(screen)) check(`${label}: the stats bar behind it shows no TOTAL`, f.overlay
+          && f.drawn.some((d) => d.on === 'scene' && d.text?.startsWith('Stage ')) && !f.drawn.some((d) => d.on === 'scene' && d.text === S.total));
         // Review Focus 5: no word leaves the screen (the overlay's) or the battle window (the scene's).
         const out = f.drawn.filter((d) => d.text?.trim() && (d.on === 'overlay' ? d.x0 < 0 || d.y0 < 0 || d.x1 > f.size[0] || d.y1 > f.size[1]
           : d.x0 < f.win.x || d.y0 < f.win.y || d.x1 > f.win.x + f.win.w || d.y1 > f.win.y + f.win.h));
