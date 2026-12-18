@@ -431,6 +431,8 @@ export function showLine(line, note = null) {
   el.querySelector('.line-note').textContent = note ?? '';
   el.querySelector('.line-note').hidden = !note;
 }
+/** Hides the line while `on`: a banner sweeps over the ground it lies on (landscape: placeLine), then it is back. */
+export const sweepLine = (on) => { $('#line').classList.toggle('swept', on); };
 export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) => s.textContent).filter(Boolean).join(' · ');
 
 /**

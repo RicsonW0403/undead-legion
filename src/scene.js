@@ -783,7 +783,7 @@ const SUMMON_GOLD = { fill: '#ffd04a', edge: '#07040a', text: '#07040a' }; // th
  */
 const SWEEP = {
   h: 200, word: 130, top: 56, low: 60, lh: 0.9, gap: 40, edge: 6, fade: 0.2, steps: 8, outline: 7, glow: 30,
-  least: 9, // the two small lines never draw under 9 CSS px: where the window is short (320×568) the band grows to fit
+  least: 9, // the two small lines never draw under 9 CSS px, however short the window (320×568)
   over: 1.1, // it comes from, and goes to, 110 % of the window's width away
   fill: [7, 4, 10, 0.92], line: '#efe6d2', ink: '#07040a',
   gold: '#ffd04a', red: '#ff3a2a', purple: '#b46aff',
@@ -4081,14 +4081,19 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * A beat's sweeping banner at progress t (the demo's `banners`): a band across the window's full width, centred in it
-   * and 200 / 1080 of its height (larger where its two small lines would be under SWEEP.least CSS px: the band and the
-   * big word grow with them), dark fading to clear at its sides, with borders in its colour; the big word, then its two
-   * lines on the right, made smaller together if they would not fit (the lines never under SWEEP.least: the word gives). It sweeps in from the left over
-   * TL.banner.sweep (ease-out), holds, and sweeps out right (ease-in), in beat ms (at the beat's speed), with reduced
-   * motion too (only the boss beat's shake goes: beatFx). Clipped to the window.
+   * A beat's sweeping banner at progress t (the demo's `banners`): a band across the window's full width, along its
+   * bottom over the ground (the owner, 2026-12-18), so it covers no fighter, name or HP. It is 200 / 1080 of the window's
+   * height (more where its two small lines would be under SWEEP.least CSS px), but no taller than the ground under the
+   * platforms, down to the least its two lines fit in; only where even that is taller than the ground does it reach
+   * further up, over the platforms' stone, then the feet. Dark fading to clear at its sides, with borders in its
+   * colour; the big word, then its two lines on the right, made smaller together if they would not fit (the lines never
+   * under SWEEP.least: the word gives). It sweeps in from the left over TL.banner.sweep (ease-out), holds, and sweeps out
+   * right (ease-in), in beat ms (at the beat's speed), with reduced motion too (only the boss beat's shake goes:
+   * beatFx). Clipped to the window. `sweeping` says whether this frame draws one.
    */
+  let sweeping = false;
   function drawSweep(b, t) {
+    sweeping = false;
     const v = sweepOf(b);
     if (!v) return;
     const ms = Math.round(t * beatMs(b, spd) * 1000) / 1000; // to the µs: 600 / 1900 · 1900 is 600
@@ -4102,11 +4107,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     else if (ms >= z - sweep) dx = SWEEP.over * W * easeIn((ms - (z - sweep)) / sweep);
     dx = Math.round(dx);
     if (dx <= -W || dx >= W) return; // wholly outside the window
+    sweeping = true;
     // the demo's unit, at least what puts the smaller line at SWEEP.least CSS px, and never a band taller than the window
+    const unit = Math.max(1, Math.round(L.dpr));
     const least = Math.ceil(SWEEP.least * L.dpr);
     const u = Math.min(inside.h / SWEEP.h, Math.max(inside.h / 1080, least / SWEEP.top));
-    const h = Math.round(SWEEP.h * u);
-    const top = Math.round(inside.y + (inside.h - h) / 2);
+    const edge = Math.max(unit, Math.round(SWEEP.edge * u));
+    const rim = 2 * (edge + unit); // its borders, and a CSS px inside each
+    const bottom = inside.y + inside.h;
+    const ground = bottom - (L.py + PLATFORM_H * L.s); // under the platforms' stone
+    const h = Math.min(inside.h, Math.max(Math.ceil(2 * SWEEP.lh * least) + rim, Math.min(Math.round(SWEEP.h * u), ground)));
+    const top = bottom - h;
     const x = inside.x + dx;
     ctx.save();
     ctx.beginPath();
@@ -4124,20 +4135,19 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
     ctx.fillStyle = `rgba(${r}, ${g}, ${bl}, ${alpha})`;
     ctx.fillRect(x + side, top, W - 2 * side, h);
-    const edge = Math.max(Math.max(1, Math.round(L.dpr)), Math.round(SWEEP.edge * u));
     ctx.fillStyle = v.color;
     ctx.fillRect(x, top, W, edge);
     ctx.fillRect(x, top + h - edge, W, edge);
-    // the word and its two lines, made smaller together until they fit the window less its padding
+    // the word and its two lines, made smaller together until they fit the band, and the window less its padding
     const room = W - 2 * L.pad;
-    const sizes = k => ({ word: Math.max(1, Math.floor(SWEEP.word * u * k)), top: Math.max(least, Math.floor(SWEEP.top * u * k)),
+    const sizes = k => ({ word: clamp(Math.floor(SWEEP.word * u * k), 1, Math.max(1, h - 2 * edge)), top: Math.max(least, Math.floor(SWEEP.top * u * k)),
       low: Math.max(least, Math.floor(SWEEP.low * u * k)), gap: Math.round(SWEEP.gap * u * k) });
     const widths = f => {
       const word = textWidth(v.word, f.word, 400, PIXEL);
       const lines = Math.max(textWidth(v.top, f.top, 400, PIXEL), textWidth(v.low, f.low, 400, PIXEL));
       return { word, all: word + f.gap + lines };
     };
-    let k = Math.min(1, room / Math.max(1, widths(sizes(1)).all));
+    let k = Math.min(1, (h - rim) / (SWEEP.lh * (SWEEP.top + SWEEP.low) * u), room / Math.max(1, widths(sizes(1)).all));
     while (k > 0.05 && widths(sizes(k)).all > room) k *= 0.97;
     const f = sizes(k);
     const wd = widths(f);
@@ -4241,5 +4251,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     return true;
   }
 
-  return { render, resize, layout, setLever };
+  return { render, resize, layout, setLever,
+    /** Whether the last frame drew a sweeping banner along the window's bottom (drawSweep). */
+    get sweeping() { return sweeping; } };
 }

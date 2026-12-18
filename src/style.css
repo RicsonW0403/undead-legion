@@ -46,6 +46,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .line.big .line-text { color: var(--gold); text-shadow: 0 0 10px rgba(255, 208, 74, .6); }
 .line.refund .line-text, .line.info .line-text { color: var(--muted); }
 .line.inset { background: rgb(8, 6, 14); }
+.line.swept { opacity: 0; }
 .line.bad { border-color: rgba(255, 120, 120, .5); }
 .line.bad .line-text { color: #ff9b9b; }
 

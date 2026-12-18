@@ -60,7 +60,7 @@ import { loadArt, withTimeout } from './sprites.js';
 import { beatCues, cuesFrom, lateCues } from './cues.js';
 import { createOverlay } from './overlay.js';
 import { S } from './strings.js';
-import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, ROLE_GUARD_MS, showLine, toggleAutoMenu } from './ui.js';
+import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, ROLE_GUARD_MS, showLine, sweepLine, toggleAutoMenu } from './ui.js';
 
 /** After a round in which Manual Battle was used, Spin ignores clicks and Space/Enter this long (ms). */
 const SPIN_LOCK_MS = 600;
@@ -232,6 +232,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   const show = (state, beat = null, t = 0, speed = beatSpeed(beat, st.speed), live = player.playing || st.paused) => {
     frame = [state, beat, t, speed];
     scene.render(state, beat, t, speed);
+    sweepLine(scene.sweeping && scene.layout().landscape); // a stage or boss banner plays where the line lies
     drawOverlay(live);
   };
   const sounds = test ? [] : null; // the sounds played, for the test hook only

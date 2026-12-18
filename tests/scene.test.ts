@@ -3052,10 +3052,10 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
     expect(beatMs(bossEv)).toBe(1800)
   })
 
-  it('stays inside the battle window at 320×568, 390×844 and 844×390: under the Giant\'s bar and the stats bar, its height ∝ the window', () => {
+  it('sits at the bottom of the battle window at 320×568, 390×844 and 844×390, its height ∝ the window (shorter at 320×568, its lines as small as they go)', () => {
     const { st, k } = stageKill(7)
     const cases: [object, any, number, string[], string][] = [[st, k, 1000, STAGE7, '#ff3a2a'], [giantSt, bossEv, 800, BOSS_TEXTS, '#b46aff']]
-    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) for (const [s, b, ms, strs, color] of cases) {
+    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 2, 3]) for (const [s, b, ms, strs, color] of cases) {
       const tag = `${w}×${h}@${dpr} ${b.e}`
       const { calls, layout, L } = frame(s, b, ms, { w, h, dpr })
       const [top, bottom] = borders(calls, color, L)
@@ -3063,14 +3063,20 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
       expect(top[0], tag).toBe(L.laneX)
       const bandTop = top[1], bandBottom = bottom[1] + bottom[3]
       const inside = { y: L.laneTop + L.hudH, h: L.laneBottom - L.laneTop - L.hudH }
-      // under the stats bar (TOTAL and the kill popup's landing) and the Giant's bar (glow and gap included)
-      expect(bandTop, tag).toBeGreaterThan(inside.y)
+      // its foot on the window's inside bottom, under the Giant's bar (glow and gap included)
+      expect(bandBottom, tag).toBe(L.laneBottom)
       expect(bandTop, tag).toBeGreaterThanOrEqual((layout.meter.y + layout.meter.h) * dpr)
-      expect(bandBottom, tag).toBeLessThanOrEqual(L.laneBottom)
-      // the demo's 200 of 1080, grown where its small lines would draw under 9 CSS px (320×568 only)
-      const want = 200 * Math.max(inside.h / 1080, (9 * dpr) / 56)
-      expect(Math.abs(bandBottom - bandTop - want), tag).toBeLessThanOrEqual(2)
-      if (w !== 320) expect(Math.abs(bandBottom - bandTop - (200 * inside.h) / 1080), `${tag} unchanged`).toBeLessThanOrEqual(2)
+      // no part of a fighter is covered: all of the band is under the line their feet stand on
+      const feet = L.py + 2 * L.s
+      expect(bandTop, `${tag} under the feet`).toBeGreaterThanOrEqual(feet)
+      // the demo's 200 of 1080; at 320×568, where that would put its small lines under 9 CSS px, as short as they fit in
+      if (w !== 320) {
+        expect(Math.abs(bandBottom - bandTop - (200 * inside.h) / 1080), `${tag} unchanged`).toBeLessThanOrEqual(2)
+        expect(bandTop, `${tag} under the platforms' stone`).toBeGreaterThanOrEqual(L.py + 8 * L.s)
+      } else {
+        expect(bandBottom - bandTop, tag).toBeGreaterThanOrEqual(2 * 0.9 * 9 * dpr)
+        expect(bandBottom - bandTop, tag).toBeLessThanOrEqual(21.5 * dpr)
+      }
       for (const str of strs) {
         const [l, r] = lineExtent(calls, str)
         const { y } = textAt(calls, str)!
@@ -3081,6 +3087,37 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
         expect(y + size / 2, `${str} ${tag}`).toBeLessThanOrEqual(bandBottom)
       }
     }
+  })
+
+  it('covers no fighter\'s body, name or HP over its whole run, from 280×300 to a desktop window: where the ground is too short it may reach the feet, never the labels', () => {
+    const { st, k } = stageKill(7)
+    const queue = [2, 3].map((id) => ({ ...knight, id, hpMult: 400, atkMult: 200 }))
+    const SIZES = [[280, 300], [320, 340], [320, 397], [360, 560], [390, 673], [430, 760], [667, 300], [844, 293], [932, 360], [1280, 700]]
+    for (const [s, b, a, color, name] of [[{ ...st, world: 'feature', featureTier: 1, soldier: knight, queue }, k, 300, '#ff3a2a', 'kill'], [{ ...giantSt, queue }, bossEv, 0, '#b46aff', 'boss']] as const) {
+      for (const [w, h] of SIZES) for (const dpr of [1, 2, 3]) for (const ms of [a + 150, a + 800, a + 1450]) {
+        const tag = `${name} ${w}×${h}@${dpr} ${ms}`
+        const { calls, L } = frame(s, b, ms, { w, h, dpr, reduced: true })
+        const [top] = borders(calls, color, L)
+        if (!top) continue // swept out of the window
+        const art = artDraws(calls, 'soldier-knight-3')
+        expect(art.length, tag).toBe(3) // the front soldier and the two in the queue
+        const bar = barRects(calls, '#4CFF7A')[0]
+        expect(top[1], `${tag} under the HP bar`).toBeGreaterThan(bar[1] + bar[3])
+        for (const line of ['Knight', '900 /']) expect(top[1], `${tag} under "${line}"`).toBeGreaterThan(lineBottom(calls, (x) => x.startsWith(line)))
+        const room = L.laneBottom - (L.py + 2 * L.s)
+        if (room >= 21.5 * dpr) for (const p of art) expect(top[1], `${tag} under the feet`).toBeGreaterThanOrEqual(p.y + p.h)
+        else for (const p of art) expect(p.y + p.h - top[1], `${tag} the feet at most`).toBeLessThanOrEqual(5 * dpr)
+      }
+    }
+  })
+
+  it('says while it is on the ground, so the page can keep its line of text off it in landscape', () => {
+    const { st, k } = stageKill(7)
+    const sc = createScene(fakeCanvas(844, 293, [], { em: 0.6 }), { reducedMotion: false, lineRoom: 40 })
+    const on = (s: object, b: any, ms: number) => { sc.render(s, b, b ? ms / beatMs(b) : 0); return sc.sweeping }
+    expect([on(st, k, 200), on(st, k, 400), on(st, k, 1000), on(st, k, 1700)]).toEqual([false, true, true, true])
+    expect(on(giantSt, bossEv, 800)).toBe(true)
+    expect([on(giantSt, bossEv, 1700), on(st, null, 0)]).toEqual([false, false])
   })
 
   it('at 320×568 the two small lines never draw under 9 CSS px, and the band, sweep included, stays inside the battle window', () => {

@@ -2335,6 +2335,25 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
   }, size);
 }
 
+// ---------- The stage banner sweeps over the ground, where a landscape page shows its line: the line steps out of its way ----------
+const LINE_BEATS = playbackBeats(FX_ROUNDS.stage.events);
+const LINE_AT = LINE_BEATS.findIndex((b) => b.ahead?.stageInfo);
+for (const size of [LANDSCAPE, PORTRAIT]) {
+  const sz = `${size.width}x${size.height}`;
+  await group(`a replay's line and the stage banner ${sz}`, `force=${FX_ROUNDS.stage.force}&speed=1&beat=${LINE_AT}`, async ({ page }) => {
+    await pressSpin(page);
+    await page.waitForFunction((n) => window.__legion.paused === n, LINE_AT);
+    await page.reload({ waitUntil: 'networkidle' }); // unseen: it replays, held on the same beat, with its line
+    await page.waitForFunction((n) => window.__legion?.paused === n, LINE_AT);
+    const line = () => page.$eval('#line', (el) => { const r = el.getBoundingClientRect(); return { text: el.textContent, seen: !el.hidden && getComputedStyle(el).opacity === '1', top: r.top, bottom: r.bottom }; });
+    const during = await line();
+    await page.evaluate((n) => window.__legion.show(n, 0.05), LINE_AT);
+    const before = await line();
+    check(`a replay's line ${sz}: ${size === LANDSCAPE ? 'hidden while the banner crosses the ground it lies on, shown before it' : 'between the cabinet and the window, so the banner leaves it alone'}`,
+      during.text === S.replaying && before.seen && during.seen === (size !== LANDSCAPE), JSON.stringify({ during, before }));
+  }, size);
+}
+
 // ---------- Part 3's shots at a phone's pixel ratio (DPR 3): every demo screen, held on a beat and drawn with __legion.show ----------
 // shots/part3-<screen>-<phase>-<size>.png at 390×844, 844×390 and 320×568. Each moment comes from src/playback.js's own
 // timelines, a little after its pop, flash and shake, so the words can be read. The forced rounds: BIG_ROUND, then mega,
@@ -2374,7 +2393,7 @@ const recordDrawn = (page) => page.evaluate(async () => {
     return drawImage.call(this, src, ...a);
   };
 });
-/** Draws beat n at `ms` beat ms with __legion.show: { drawn (recordDrawn's), hash (both canvases' pixels), overlay (shown), win, lane, meter and speed (the scene layout's, device px; speed null when the button is in the top bar) }. */
+/** Draws beat n at `ms` beat ms with __legion.show: { drawn (recordDrawn's), hash (both canvases' pixels), overlay (shown), win, lane, meter and speed (the scene layout's, device px; speed null when the button is in the top bar), feet (the line the fighters stand on) }. */
 const p3Draw = (page, n, ms, ev) => page.evaluate(([n, t]) => {
   window.__drawn.length = 0;
   window.__legion.show(n, t);
@@ -2385,10 +2404,10 @@ const p3Draw = (page, n, ms, ev) => page.evaluate(([n, t]) => {
     const all = new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer);
     for (let i = 0; i < all.length; i++) hash = Math.imul(hash ^ all[i], 16777619);
   }
-  const { window: win, lane, meter, speed } = window.__legion.layout;
+  const { window: win, lane, meter, speed, lord } = window.__legion.layout;
   const dev = (b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v * devicePixelRatio]));
   const over = document.getElementById('overlay');
-  return { drawn: window.__drawn.slice(), hash, overlay: window.__legion.overlay, size: [over.width, over.height], win: dev(win), lane: dev(lane), meter: dev(meter), speed: speed && dev(speed) };
+  return { drawn: window.__drawn.slice(), hash, overlay: window.__legion.overlay, size: [over.width, over.height], win: dev(win), lane: dev(lane), meter: dev(meter), speed: speed && dev(speed), feet: (lord.y + lord.h) * devicePixelRatio };
 }, [n, ms / beatMs(ev)]);
 /** The pixels [r, g, b] of a w × h block of canvas `id` at (x, y) device px, in rows. */
 const p3Pixels = (page, id, x, y, w, h) => page.evaluate(([id, x, y, w, h]) => {
@@ -2460,7 +2479,11 @@ const bannerShot = (phase, color, at, lines) => ({ screen: 'banner', phase, roun
   const column = (await p3Pixels(page, 'scene', f.lane.x + f.lane.w / 2, f.win.y, 1, f.win.h)).map((r) => isRgb(r[0], color, 3));
   const word = boxOf(f, want[0]);
   const above = word ? column.findIndex((on, y) => on && f.win.y + y < word.y0) : -1, below = word ? column.findLastIndex((on, y) => on && f.win.y + y > word.y1) : -1;
-  return [`${want.map((x) => `"${x}"`).join(', ')} between two borders in ${color}`, missing.length === 0 && above >= 0 && below > above, `missing ${missing.join(', ')}; borders ${above}, ${below}`];
+  // along the window's bottom, under the fighters' feet (in CSS px: its top below them, its foot over the frame)
+  const css = (v) => (v / 3).toFixed(1);
+  const clear = f.win.y + above - f.feet, foot = f.lane.bottom - (f.win.y + below + 1);
+  return [`${want.map((x) => `"${x}"`).join(', ')} between two borders in ${color}, ${css(below + 1 - above)} px tall, ${css(clear)} px under the fighters' feet, on the window's bottom`,
+    missing.length === 0 && above >= 0 && below > above && clear >= 0 && Math.abs(foot) <= 1, `missing ${missing.join(', ')}; borders ${above}, ${below}; feet ${f.feet - f.win.y}; foot ${foot}`];
 } });
 const powerN = (b) => b.findIndex((x) => x.power?.full === true);
 const tokenWord = (kind, p) => (kind === 'atk' ? S.atkMult(p.atk) : kind === 'hp' ? S.hpMult(p.hp) : S.legionToken(p.legion));
