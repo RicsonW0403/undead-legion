@@ -1899,7 +1899,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /** The type lines' size and the gap between the label rows this frame (drawLane fits them to the fighters it draws). */
   let typeSize = null;
   let labelGap = null;
-  /** The front soldier's label block this frame (device px: from the lane's left to soldierRightEdge, from its labels' top to its head), or null. */
+  /** The front soldier's label block this frame (device px: the lane's left to soldierRightEdge, its labels' top to its head), or null. */
   let frontLabels = null;
   /** The area kept clear for the labels of the front soldier standing at `box` (frontLabels). */
   const labelsArea = box => ({ left: L.laneX, right: soldierRightEdge(), top: box.top - labelsOver() - L.font, bottom: box.top });
@@ -2533,7 +2533,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /**
    * A kill's popup `ms` into its beat (TL.kill.popup): it pops (0.2× → 1.18× at 60 % → 1×, fading in) from pop[0], holds
    * from pop[1], and flies over `fly` (eased in) to the stats bar's total `to` { x, y }, up first and then across
-   * (POPUP_LEAD), shrinking to 0.4× and fading to 0.2; gone once it lands. Until it flies it is drawn in the lane (behind a chest flying out, R11); in its flight,
+   * (POPUP_LEAD), shrinking to 0.4× and fading to 0.2; gone once it lands. Until it flies it is drawn in the lane (behind
+   * a chest flying out, R11); in its flight,
    * over the stats bar, inside the battle window, unshaken.
    */
   function drawPopup(p, ms, to) {
@@ -3331,8 +3332,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * The power-up (`plan`, powerPlan; beat `b`'s `power`) of soldier `sol` standing at `from`, `ms` into its beat: its
    * aura in the last token's colour (gold from READY) behind it, scaled 1.08 / 1.14 / 1.2 as the tokens arrive, its
    * labels rolling from its base ATK and HP to its own (powerShown), the HP bar stretching; each token's 40 sparks from
-   * its body as it arrives (a plain one's, below ×1, have none); over the march it walks to the middle, meetAt('soldier'). The tokens fly to where it is drawn now,
-   * so they follow it wherever its place is. Every effect's age is in the design's ms: the beat's × the plan's pace.
+   * its body as it arrives (a plain one's, below ×1, have none); over the march it walks to the middle,
+   * meetAt('soldier'). The tokens fly to where it is drawn now, so they follow it wherever its place is. Every effect's age is in the design's ms: the beat's × the plan's pace.
    */
   function powerUp(st, b, plan, ms, sol, from, { rise = 1, labels = 1 } = {}) {
     const shown = powerShown(plan, powerStats(b.power, sol), ms);

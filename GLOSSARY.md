@@ -101,7 +101,7 @@ _Avoid_: Rotting Corpse, Ghoul, Lich King, Skeleton Soldier (the old names)
 ## Soldiers and their changes
 
 **Legion Strength**:
-The factor applied to the opening soldiers' HP and attack in Feature Spin, larger when there are fewer of them. With one soldier it is called **Lone Soldier**.
+The factor applied to the opening soldiers' HP and attack in Feature Spin, larger when there are fewer of them; it can be below ×1. With one soldier it is called **Lone Soldier**.
 _Avoid_: power coefficient, legion multiplier
 
 **Boost**:
@@ -109,7 +109,7 @@ The HP or attack multiplier a Feature Spin soldier draws from its tier's table, 
 _Avoid_: enhancement, buff
 
 **Power-up**:
-The show as a Feature Spin soldier enters the fight: its Boosts, and any Legion Strength, multiply its HP and attack in front of the player. The first soldier gets the full one, later ones a short one, a revived one none.
+The show as a Feature Spin soldier enters the fight: its Boosts, and any Legion Strength, multiply its HP and attack in front of the player. The first soldier gets the full one, later ones a short one, a revived one none. A Legion Strength below ×1 makes the soldier weaker, so its part of the show is plain, with no celebration.
 _Avoid_: upgrade, level-up, Boost (that is the multiplier it shows)
 
 **Reinforcement**:

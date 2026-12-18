@@ -36,8 +36,8 @@ export const TL = {
   // Part 3 Task 8 (the demo's wheel and soldier): the enhancement wheel on the overlay, then the soldier's power-up in
   // the battle window (powerPlan), in the design's ms. The full one plays all of it, wheel and power-up, `full.rate` times
   // as fast (the owner, 2026-12-18: about 13 s real, not 26): its steps, easings, sounds and tap marks all take that one
-  // factor. A takeover's short one runs its wheel at `short.rate` and its power-up at the design's speed. `wheel`: the rings pop
-  // over `pop`; from `start` the outer (ATK) ring turns `turns[0]` times clockwise to `outer` and the inner (HP) ring
+  // factor. A takeover's short one runs its wheel at `short.rate` and its power-up at the design's speed. `wheel`: the rings
+  // pop over `pop`; from `start` the outer (ATK) ring turns `turns[0]` times clockwise to `outer` and the inner (HP) ring
   // `turns[1]` times the other way to `inner`, each stop a `flash`; the studs chase a step every `stud` while a ring
   // turns, then blink every `blink`; the result plate pops at `plate` over `platePop`; the wheel ends at `end`. The
   // power-up from the wheel's end: the first token at `lead`; a token drops in over `enter` and flies into the soldier
@@ -162,8 +162,8 @@ const plainToken = (power, kind) => (kind === 'legion' && power.legion < 1 ? { p
  * later fighter's takeover, short), in beat ms from the beat's start; null for any other beat. { full, rate (the
  * wheel's speed, × the design's: 2 for both), pace (the power-up's: 2, or 1 for the short one; a duration of TL.power or
  * of the scene's effects takes 1 / pace of its ms), wheel (TL.power.wheel's moments at `rate`), tokens [{ kind, at (it
- * appears), arrive, roll [from, to], plain (only on one below ×1: plainToken) }], ready (READY FOR BATTLE's start; null in the short one), march [from, to], end
- * (the beat's length) }. The full one: the wheel 0–3400, then the tokens one by one from 3800, READY (7325) and the march,
+ * appears), arrive, roll [from, to], plain (only on one below ×1: plainToken) }], ready (READY FOR BATTLE's start; null
+ * in the short one), march [from, to], end (the beat's length) }. The full one: the wheel 0–3400, then the tokens one by one from 3800, READY (7325) and the march,
  * to 8725; the short one: the same wheel, then every token at once, their rolls together and the march, to 5700. The
  * beat's length, its tap marks, the overlay, the scene and the sounds all read it.
  */

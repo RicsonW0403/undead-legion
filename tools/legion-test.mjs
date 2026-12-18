@@ -2418,20 +2418,35 @@ const p3Pixels = (page, id, x, y, w, h) => page.evaluate(([id, x, y, w, h]) => {
 const boxOf = (f, str) => f.drawn.findLast((d) => d.text === str);
 const centreOf = (b) => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
 const missingOf = (f, want) => want.filter((x) => !boxOf(f, x));
+/** The longest side of `color` on a coin, a gem or a spark (6 of its pixels, at most 10 design px each: overlay.js piece), and a little. */
+const PIECE = 64;
 /**
- * `want` drawn on the overlay, and `color` on both sides of `by` (one of them) on one of the canvas rows across its box:
- * the ring of the plaque or panel it stands in (a coin or a gem can cover a side on some of them).
+ * `want` drawn on the overlay, and the ring of the plaque or panel `by` (one of them) stands in: on at least two of its
+ * four sides a straight run of `color` longer than any coin or gem of the same colour can make (PIECE), within the
+ * text's own height of it. Coins can cover a side, but never stand in for one.
  */
 const ringed = async (page, f, want, by, color) => {
   const missing = missingOf(f, want);
   const at = boxOf(f, by);
-  const seen = [];
-  for (let k = 0; at && k <= 8; k++) {
-    const row = (await p3Pixels(page, 'overlay', 0, at.y0 + (k / 8) * (at.y1 - at.y0), f.size[0], 1))[0];
-    seen.push([row.findIndex((p) => isRgb(p, color)), row.findLastIndex((p) => isRgb(p, color))]);
-  }
-  return [f.overlay && missing.length === 0 && seen.some(([a, z]) => a >= 0 && a < at.x0 && z > at.x1),
-    `missing ${missing.join(', ')}; ${color} at ${JSON.stringify(seen)} on ${by}'s rows`];
+  if (!at) return [false, `missing ${missing.join(', ')}`];
+  const [w, h] = f.size;
+  const px = h > w ? Math.min(w / 1080, h / 1920) : Math.min(w / 1920, h / 1080); // device px per design px (overlay.js)
+  const runs = await page.evaluate(([at, rgb]) => {
+    const c = document.getElementById('overlay'), reach = at.y1 - at.y0;
+    const top = Math.max(0, Math.floor(at.y0 - reach)), rows = Math.min(c.height, Math.ceil(at.y1 + reach)) - top;
+    const d = c.getContext('2d').getImageData(0, top, c.width, rows).data;
+    const on = (x, y) => { const i = (y * c.width + x) * 4; return rgb.every((v, k) => Math.abs(v - d[i + k]) <= 6); };
+    const longest = (lines, length, hit) => {
+      let best = 0;
+      for (let a = lines[0]; a < lines[1]; a++) for (let b = 0, run = 0; b < length; b++) { run = hit(a, b) ? run + 1 : 0; if (run > best) best = run; }
+      return best;
+    };
+    const down = (x, y) => on(x, y), across = (y, x) => on(x, y);
+    return { left: longest([0, Math.floor(at.x0)], rows, down), right: longest([Math.ceil(at.x1), c.width], rows, down),
+      top: longest([0, Math.floor(at.y0) - top], c.width, across), bottom: longest([Math.ceil(at.y1) - top, rows], c.width, across) };
+  }, [at, rgbOf(color)]);
+  const sides = Object.values(runs).filter((n) => n > PIECE * px).length;
+  return [f.overlay && missing.length === 0 && sides >= 2, `missing ${missing.join(', ')}; runs of ${color} round ${by}: ${JSON.stringify(runs)}, over ${(PIECE * px).toFixed(0)} px on ${sides} sides`];
 };
 /** The round's big win beat: { n, big } (its end's or its Feature result's, which plays first in its beat). */
 const bigOf = (beats) => { const n = beats.findIndex((x) => x.big || x.result?.big); return { n, big: beats[n].big ?? beats[n].result.big }; };
