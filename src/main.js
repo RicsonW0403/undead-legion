@@ -139,6 +139,9 @@ hellfire.src = new URL('./art/hellfire.webp', import.meta.url).href;
 /** Draws the scene again when a background arrives after boot stopped waiting for it (the scene then paints it in). */
 const whenLate = (draw) => { for (const art of [kingdom, hellfire]) if (!art.naturalWidth) art.addEventListener('load', draw, { once: true }); };
 
+/** The games site, once /api/status has named it (server mode): the block screens tell it they are up, too. */
+let link = null;
+
 async function boot() {
   // The pictures and both backgrounds, each waited for at most 8 s (loadArt's own timeout, withTimeout's): a stalled
   // one never keeps the game from starting. The motion sheets load after (loadArt).
@@ -156,9 +159,11 @@ async function boot() {
 
   // Server mode: a ?launch= token from the games site becomes this page's game session.
   const hubUrl = status.hub;
-  const framed = createHubLink({ hubUrl }).framed;
+  link = createHubLink({ hubUrl });
+  link.loading();
+  const { framed } = link;
   // in the hub's iframe there is no link to the hub (the hub's own bar has the way back)
-  const noSession = () => blockPage(S.openFromHub, S.toHub, framed ? null : hubUrl);
+  const noSession = () => { blockPage(S.openFromHub, S.toHub, framed ? null : hubUrl); link.ready(); };
   if (launch) {
     q.delete('launch');
     history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : '') + location.hash);
@@ -173,6 +178,7 @@ async function boot() {
 boot().catch((e) => {
   console.error(e);
   blockPage(S.cantLoad, S.toHub, null);
+  link?.ready();
 });
 
 /** The static sample scene (local mode, ?scene=). */
@@ -269,6 +275,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   const controls = () => spinControls({ auto: st.auto, loadFailed: st.loadFailed, busy: st.busy, allowed: spinAllowed(), strike: battle.view.phase === 'strike' });
 
   function draw() {
+    // /api/me has answered (or failed): the machine stands, or a round left unseen starts to replay
+    if (st.rules || st.loadFailed) hub.ready();
     const all = game.steps();
     const bv = battle.view;
     battleDrawn = `${bv.phase} ${bv.mode} ${Math.ceil(bv.leftMs / 1000)}`;

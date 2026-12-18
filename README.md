@@ -34,7 +34,8 @@ npm run db         # a local Postgres for development (port 54333); prints the D
 - **Platform mode** (`DATABASE_URL`, `PLATFORM_URL` and `PLATFORM_GAME_KEY` set): game-hub opens Undead Legion in an
   iframe with a one-time `?launch=` token (the session is kept in `undead-legion-session-v1`). The server plays every
   round, stores it with its event script in Postgres and moves coins only through the platform's wallet API. There
-  are no free coins. Inside the iframe the page posts `hub:balance` (once per round, after it has finished playing
+  are no free coins. Inside the iframe the page posts `hub:loading` while it starts, `hub:ready` once the machine (or a
+  message instead of it) is drawn, `hub:balance` (once per round, after it has finished playing
   and been marked seen) and `hub:close` (the ⌂ button) to the hub's origin, and the server sends `frame-ancestors 'self' <hub origin>`. See
   `.env.example`. In production `DATABASE_URL` is the `undead_legion` database in game-hub's Neon project, under its
   own SQL-created role (`docs/deploy.md`); locally `npm run db`.
