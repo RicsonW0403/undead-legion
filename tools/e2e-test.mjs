@@ -191,7 +191,7 @@ try {
   // A round plays while the Spin button reads STOP (enabled: its press skips); it has ended once it no longer does.
   const playingNow = (frame) => frame.$eval('#spin-btn', (el) => el.classList.contains('stop') && !el.disabled);
   const waitPlaying = (frame) => frame.waitForFunction(() => { const s = document.querySelector('#spin-btn'); return s.classList.contains('stop') && !s.disabled; });
-  const waitEnded = (frame) => frame.waitForFunction(() => !document.querySelector('#spin-btn').classList.contains('stop'), null, { timeout: 40_000 * PACE });
+  const waitEnded = (frame, timeout = 40_000 * PACE) => frame.waitForFunction(() => !document.querySelector('#spin-btn').classList.contains('stop'), null, { timeout });
   /** WIN, once it has rolled up to the round's win. */
   const winText = async (frame) => { await frame.waitForSelector('#win:not(.rolling)', { state: 'attached' }); return text(frame, '#win b'); };
   const spinsRows = () => sql`select id, status, payout, refunded, seen_at from legion_spins_v2 order by id`;
@@ -336,7 +336,7 @@ try {
     await frame.click('#buy-btn');
     await frame.click('.buy-go[data-tier="1"]');
     await waitPlaying(frame);
-    await waitEnded(frame);
+    await waitEnded(frame, 100_000 * PACE); // the bought Feature Spin lasts about 91 s at 1× (its wheel, its battle, its result)
     await sleep(500);
     const moved = platform.moves.slice(movesBefore);
     const [row] = (await spinsRows()).slice(-1);
