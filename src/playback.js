@@ -13,7 +13,8 @@ import { S } from './strings.js';
  * after it (payIn); `heal` is ms into a chest's opening. `kill.stage` is a stage banner's run in its kill beat (it comes
  * in as the stats bar shows the new stage, and leaves as the beat ends); `banner` (Part 3 Task 6, the demo's `banners`):
  * a banner sweeps in from the left over `sweep` ms, holds and sweeps out right over `sweep` ms, the boss banner over
- * `boss` of its beat with an S2 shake at `shake`.
+ * `boss` of its beat with an S2 shake at `shake`. `walk` (Part 3 Task 9): how much longer a new fighter's beat is for
+ * its walk in from its side to the middle (walkOf: when each walks).
  */
 export const TL = {
   hit: { windup: 90, contact: 220, stop: 40, critStop: 80, bossCritStop: 60, back: [380, 560], toKill: 130 },
@@ -25,6 +26,7 @@ export const TL = {
   banner: { sweep: 300, boss: [0, 1600], shake: 600 },
   drop: { burst: 60, land: 360, end: 500 },
   heal: 315,
+  walk: { soldier: 500, monster: 500 },
   fall: { slow: 300, rate: 0.5, tip: 400, fade: [400, 850], gray: [700, 1100] },
   spin: { lever: [0, 150], back: [150, 350], spin: 150, stops: [750, 950, 1150], settle: 160, overshoot: 8, verdict: 120,
     dim: [1270, 1520], empty: 1550, nudge: [1300, 1450], nearMiss: { slow: 1200, stop3: 2350, end: 3270 }, frame: 120, bump: 350,
@@ -126,8 +128,8 @@ export const hasFrom = (ev) => Array.isArray(ev?.from) && ev.from.length > 0;
  * An opening summon's moments, real ms into its beat (null for any other beat), from TL.summon: `head` (its cells,
  * framed and bumped, turn to orbs), `merge` (they meet at the reels' centre), `flight` (the merged orb leaves; level 3
  * holds l3Hold first), `drop` (it reaches the stand and the soldier drops), `land` (the drop's end: the landing's
- * shake, flash, ring and sound), `end` (the beat's length). `level` is 1..3. The beat's length, its slow motion, the
- * scene and the sounds all read these.
+ * shake, flash, ring and sound), `walk` (the soldier sets off for the middle), `end` (it is there: the beat's length).
+ * `level` is 1..3. The beat's length, its slow motion, the scene and the sounds all read these.
  */
 export function summonMoments(ev) {
   if (ev?.e !== 'summon' || !hasFrom(ev)) return null;
@@ -139,7 +141,8 @@ export function summonMoments(ev) {
   // Level 3 flies l3Flight animation ms, the first l3Slow real ms of it at l3Rate: l3Slow + the rest at 1×.
   const drop = flight + (level === 3 ? T.l3Slow + (T.l3Flight - T.l3Slow * T.l3Rate) : T.flight);
   const land = drop + T.drop;
-  return { level, head, merge, flight, drop, land, end: land + (level === 3 ? T.l3Tail : T.tail) };
+  const walk = land + (level === 3 ? T.l3Tail : T.tail);
+  return { level, head, merge, flight, drop, land, walk, end: walk + TL.walk.soldier };
 }
 
 // ---------- the enhancement wheel and the power-up (Part 3 Task 8) ----------
@@ -322,7 +325,28 @@ export function beatMs(ev, speed = 1) {
   if (e === 'kill') return ev.ahead?.stage != null ? KILL_MS.stage : ev.ahead?.boss === true ? KILL_MS.boss : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
   // A chest its kill already dropped opens at once; any other (a further chest, or one not annotated) drops itself first.
   if (Object.hasOwn(CHESTS, e)) return BEAT_MS[e] + (ev.dropped === true ? 0 : TL.drop.end);
-  return typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS;
+  return (typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS) + walkMs(ev);
+}
+/** How much longer a beat with no other timeline of its own is for its fighter's walk in: a monster, a soldier at the front. */
+const walkMs = (ev) =>
+  ev?.e === 'monster' ? TL.walk.monster : ev?.e === 'takeover' || (ev?.e === 'summon' && ev.queued === false) ? TL.walk.soldier : 0;
+const STEP_MS = 125; // a walk's step, about (beat ms)
+/**
+ * The walk in of beat `ev`'s new fighter, from its side to the middle (Part 3 Task 9), beat ms into the beat: { from, to,
+ * steps (its footfalls: whole steps of about STEP_MS, each foot down half way through its step) }; null when nobody
+ * walks in. A monster walks once it has risen, an opening soldier once it has landed (or risen), a takeover's soldier
+ * over 0.8 of its beat (its labels come after); a power-up's march (powerPlan) is its walk. The scene and the sounds
+ * read it.
+ */
+export function walkOf(ev) {
+  const plan = powerPlan(ev);
+  const m = summonMoments(ev);
+  const long = walkMs(ev);
+  if (!plan && !m && !long) return null;
+  const end = beatMs(ev);
+  const [from, to] = plan ? plan.march : m ? [m.walk, m.end] : ev.e === 'takeover' ? [0, 0.8 * end] : [end - long, end];
+  const n = Math.round((to - from) / STEP_MS);
+  return { from, to, steps: Array.from({ length: n }, (_, i) => from + ((i + 0.5) * (to - from)) / n) };
 }
 /** A beat's time warps: the hit-stop at contact (rate 0) and the fall's slow start. */
 export function beatWarps(ev) {

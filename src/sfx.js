@@ -171,6 +171,8 @@ const nz = (dur, freq, to, o, opts) => noise(dur, { ...fx(o), freq, slide: to - 
 export function rise(o) { nz(0.4, 200, 600, o, { type: 'lowpass', vol: 0.12 }); t(70, 110, 0.4, o, { type: 'sawtooth', vol: 0.1 }); }
 /** L-20 a swing: a noise sweep 2500 to 5000 Hz and a short 800 Hz square. */
 export function swing(o) { nz(0.08, 2500, 5000, o, { vol: 0.12 }); t(800, 800, 0.05, o, { type: 'square', vol: 0.04 }); }
+/** A footstep of a fighter walking in (Part 3 Task 9): a soft, short low thud with a little grit. */
+export function footstep(o) { t(95, 60, 0.06, o, { vol: 0.07 }); nz(0.04, 420, 260, o, { type: 'lowpass', vol: 0.05 }); }
 /** L-21 an impact: low-pass noise and a square 160 to 90 Hz; Heavy Armour (`o.heavy`) is duller. */
 export function impact(o) {
   nz(0.1, o?.heavy ? 500 : 1200, o?.heavy ? 500 : 1200, o, { type: 'lowpass', vol: o?.heavy ? 0.12 : 0.2 });

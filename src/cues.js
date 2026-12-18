@@ -5,7 +5,7 @@
 // battle beat, else 1), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, beatSpeed, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, powerPlan, readBoard, realMs, RESULT, resultBigLen, resultKind, spinStops, summonMoments, tapMarks, TL, treasureSteps } from './playback.js';
+import { beatMs, beatSpeed, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, powerPlan, readBoard, realMs, RESULT, resultBigLen, resultKind, spinStops, summonMoments, tapMarks, TL, treasureSteps, walkOf } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
@@ -161,6 +161,7 @@ export function beatCues(ev, before, { i, speed }) {
       break;
     }
   }
+  for (const ms of walkOf(ev)?.steps ?? []) add('footstep', ms); // a new fighter walks in (Part 3 Task 9)
   return cues;
 }
 
@@ -178,10 +179,11 @@ export function lagCues(cues, ms) {
  * The cues of beat `ev` (the button at `speed`) whose frame came `ms` real ms late (a hidden tab, a slow frame): an
  * overlay beat's (one with tap marks: the big win's long count) drop the ones it missed (cuesFrom), else a burst of
  * every passed tick and fanfare would play at once; any other beat's move earlier, not before 0 (lagCues), so its
- * sound matches its picture.
+ * sound matches its picture, less the footsteps it missed (they would all sound at once).
  */
 export function lateCues(ev, cues, ms, speed = 1) {
-  return tapMarks(ev, beatSpeed(ev, speed)).length ? cuesFrom(cues, ms) : lagCues(cues, ms);
+  return tapMarks(ev, beatSpeed(ev, speed)).length ? cuesFrom(cues, ms)
+    : lagCues(cues.filter((c) => c.sfx !== 'footstep' || c.args[0].at * 1000 >= ms), ms);
 }
 
 /**

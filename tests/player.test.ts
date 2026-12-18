@@ -478,7 +478,7 @@ describe('jump: a tap on an overlay moves the beat to its next tap mark', () => 
   it('moves the current beat\'s clock to its next tap mark: render is called with t = mark / len', () => {
     const r = rig()
     r.player.play([summon, end], 1)
-    r.frame(realMs(BEAT_MS.summon) + 100) // 100 real ms into the big win
+    r.frame(realMs(beatMs(summon)) + 100) // 100 real ms into the big win
     expect(r.player.beat).toBe(1)
     expect(r.player.jump()).toBeCloseTo(realMs(count), 6) // real ms into the beat
     expect(r.renders.at(-1)!.t).toBeCloseTo(count / len, 9)
@@ -504,7 +504,7 @@ describe('jump: a tap on an overlay moves the beat to its next tap mark', () => 
     // a big win as the last beat: the second tap finishes the round, onDone once
     const q = rig()
     q.player.play([summon, end], 2)
-    q.frame(realMs(BEAT_MS.summon) + 10)
+    q.frame(realMs(beatMs(summon)) + 10)
     expect(q.player.jump()).toBeCloseTo(realMs(count), 6) // 2×: the summon and the big win play at 1×, the same marks
     q.player.jump()
     expect(q.done).toHaveLength(1)
@@ -521,7 +521,7 @@ describe('jump: a tap on an overlay moves the beat to its next tap mark', () => 
     expect(r.player.jump()).toBeNull()
     expect(r.renders.length).toBe(before)
     r.frame(0)
-    expect(r.renders.at(-1)!.t).toBeCloseTo(100 / realMs(BEAT_MS.summon), 9)
+    expect(r.renders.at(-1)!.t).toBeCloseTo(100 / realMs(beatMs(summon)), 9)
   })
   it('each beat is drawn at its beatSpeed; a speed change applies from the next beat', () => {
     const renders: any[] = []
@@ -588,7 +588,7 @@ describe('Skip or STOP in the middle of an overlay (Review Focus 3)', () => {
       const [count] = tapMarks(ev, 2)
       expect(count).toBeGreaterThan(0)
       // half-way through the count, the button at 2× (the summon and the end's screen play at 1×)
-      r.frame(realMs(BEAT_MS.summon) + realMs(count / 2))
+      r.frame(realMs(beatMs(summon)) + realMs(count / 2))
       expect(r.player.beat).toBe(1)
       const [state, beat, t, speed] = renders.at(-1)
       expect(beat.e).toBe('end')

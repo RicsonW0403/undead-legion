@@ -10,9 +10,9 @@ import { mult } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
-import { TRAIL, annotate, apply, beatMs, initialState, powerPlan, readBoard, stateAt } from '../src/playback.js'
+import { TL, TRAIL, annotate, apply, beatMs, initialState, powerPlan, readBoard, stateAt, walkOf } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
-import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit, orbPath, spinFx, summonTimes } from '../src/scene.js'
+import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit, orbPath, spinFx, strikeMotion, summonTimes } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
 import { drawSprite, loadArt } from '../src/sprites.js'
 // @ts-expect-error plain JS module without types
@@ -301,7 +301,7 @@ describe('beatFx', () => {
   // tail (300 ms, level 3 1100 ms) before its end.
   const summonOf = (type: number, level: number, n: number) =>
     ({ e: 'summon', world: 'normal', queued: false, soldier: { type, level, hp: 100, atk: 10 }, from: Array.from({ length: n }, (_, i) => i) })
-  const landOf = (b: any) => beatMs(b) - (b.soldier.level === 3 ? 1100 : 300)
+  const landOf = (b: any) => beatMs(b) - TL.walk.soldier - (b.soldier.level === 3 ? 1100 : 300)
   const summonAt = (b: any, ms: number, reduced = false) => beatFx(b, ms / beatMs(b), reduced)
 
   it('beatFx: a summon lands with S1/S2/S3 by level', () => {
@@ -375,7 +375,7 @@ describe('the opening summon (R6)', () => {
       const T = summonTimes(b)
       const head = (n - 1) * 120 + 700
       expect(T).toEqual({ level, head, merge: head + 300, flight: head + 300 + (level === 3 ? 320 : 0),
-        drop: T.land - 220, land: beatMs(b) - (level === 3 ? 1100 : 300), end: beatMs(b) })
+        drop: T.land - 220, land: T.walk - (level === 3 ? 1100 : 300), walk: beatMs(b) - TL.walk.soldier, end: beatMs(b) })
       // the flight: 450 ms, or 1000 real ms at level 3 (700 animation ms with its first 600 at half speed)
       expect(T.drop - T.flight).toBe(level === 3 ? 1000 : 450)
     }
@@ -1644,12 +1644,12 @@ describe('kill, rise and fall', () => {
     expect(writes(callsAt(plain, kill, 1380), 'fillStyle')).not.toContain('#E8E2CF')
   })
 
-  it('the kill walks the soldier back from the monster to its platform over 30–210', () => {
+  it('the kill walks the soldier back from its lunge to its place in the middle over 30–210', () => {
     const home = soldierX(callsAt({ ...base, monster: null }, null, 0))!
     const hit = { e: 'hit', dmg: 10, crit: true, monsterHp: 0 }
     const before = { ...base, monster: { tier: 1, config: 0, hp: 10, maxHp: 10, pay: 1_000 } }
     const reach = soldierX(callsAt(before, hit, beatMs(hit)))!
-    expect(reach).toBeGreaterThan(home + 20)
+    expect(reach).toBeGreaterThan(home + 8) // (the killing hit ends on its way back from the 8 art px gap)
     expect(soldierX(callsAt(base, kill, 0))).toBe(reach)
     expect(soldierX(callsAt(base, kill, 25))).toBe(reach)
     const mid = soldierX(callsAt(base, kill, 120))!
@@ -1998,8 +1998,8 @@ describe('the chest drop', () => {
   const heal = { e: 'heal', amount: 60, soldierHp: 160, dropped: true }
   /** A chest picture's drawn size (device px): 16 art px wide, its height in proportion. */
   const chestH = (kind: string) => { const m = readManifest()[`chest-${kind}`]; return Math.round(m.h * 16 * L.s / m.w) }
-  const landedX = L.platforms[2] + ((32 - 16) / 2) * L.s
-  /** Where a landed chest of `kind` is drawn: centred on platform 2, its feet on the platform's top. */
+  const landedX = L.platforms[2] + (16 + 4 + (24 - 16) / 2) * L.s
+  /** Where a landed chest of `kind` is drawn: centred where the monster stood (its 24 art px box, 4 from the lane's centre), clear of the soldier. */
   const landed = (kind: string) => ({ x: landedX, y: L.py + 2 * L.s - chestH(kind), w: 16 * L.s, h: chestH(kind) })
   const landedY = landed('heal').y
   /**
@@ -2051,7 +2051,7 @@ describe('the chest drop', () => {
     expect(chestDraws(st, gold, 300, { reducedMotion: true })).toHaveLength(1) // the chest itself still flies
   })
 
-  it('the first chest bursts out of the breaking monster in the kill beat, flies alone and lands mid-lane', () => {
+  it('the first chest bursts out of the breaking monster in the kill beat, flies alone and lands where it stood', () => {
     expect(chestDraws(st, kill, 100)).toHaveLength(0)
     const mid = chestDraws(st, kill, 300)
     expect(mid).toHaveLength(1)
@@ -2124,10 +2124,10 @@ describe('the chest drop', () => {
     expect(textsAt(healed, gold, 500 + 0.81 * 800)).toContain(mult(5_000))
   })
 
-  it('a landed chest is its picture, 16 art px wide, resting on platform 2', () => {
+  it('a landed chest is its picture, 16 art px wide, resting where the monster stood, clear of the soldier', () => {
     const m = readManifest()['chest-heal']
     const w = 16 * L.s, h = Math.round(m.h * w / m.w)
-    expect(chestDraws(after, heal, 0)).toEqual([{ x: L.platforms[2] + 8 * L.s, y: L.py + 2 * L.s - h, w, h }])
+    expect(chestDraws(after, heal, 0)).toEqual([{ x: landedX, y: L.py + 2 * L.s - h, w, h }])
     // each kind its own picture, in its own proportion, on the same spot
     const gold = { e: 'gold', mult: 300, extra: 2_000, total: 5_000, dropped: true }
     const feature = { e: 'featureChest', dropped: true }
@@ -2267,13 +2267,14 @@ describe('the owner\'s art: soldiers by level, monsters by tier and config', () 
     }
   })
 
-  it('a monster wider than the lane\'s right half is scaled to it and kept inside the lane', async () => {
+  it('a monster wider than the lane right of where it fights is scaled to that and kept inside the lane', async () => {
     const real = readManifest()
+    const room = L390.laneX + L390.laneW - (L390.platforms[2] + 16 * L390.s + 4 * L390.s)
     await loadArt({ image: stubImages(), manifest: { ...real, 'monster-5-8': { ...real['monster-5-8'], w: 400, cols: [0, 399] } } })
     try {
       const [d] = artDraws(callsAt(st5x24, null, 0), 'monster-5-8')
-      expect(d.w).toBe(Math.floor(L390.laneW / 2))
-      expect(d.h).toBe(Math.round((64 * Math.floor(L390.laneW / 2)) / 400))
+      expect(d.w).toBe(room)
+      expect(d.h).toBe(Math.round((64 * room) / 400))
       expect(d.y + d.h).toBe(L390.py + 2 * L390.s)
       expect(d.x + d.w).toBeLessThanOrEqual(L390.laneX + L390.laneW)
     } finally {
@@ -2320,7 +2321,7 @@ describe('the owner\'s art: soldiers by level, monsters by tier and config', () 
     }
   })
 
-  it('320×568: Knight L3 against Death Knight Lv8, inside the lane, apart at rest, labels over their art in their own halves', () => {
+  it('320×568: Knight L3 against Death Knight Lv8, inside the lane, apart at rest, labels over their art either side of where they meet', () => {
     for (const dpr of [1, 2, 3]) {
       const calls: Call[] = []
       const st = { ...initialState(), soldier: { id: 1, type: 2, level: 3, hp: 900, atk: 12_960, maxHp: 900 },
@@ -2343,7 +2344,7 @@ describe('the owner\'s art: soldiers by level, monsters by tier and config', () 
         const [bar] = barRects(calls, color)
         expect(bar[1] + bar[3], `${color} ${at}`).toBeLessThan(d.y)
       }
-      const middle = L.laneX + Math.floor(L.laneW / 2)
+      const middle = L.platforms[2] + 16 * L.s // the middle platform's centre
       const [s0, s1] = lineExtent(calls, solLine)
       const [m0, m1] = lineExtent(calls, monLine)
       expect(s0, at).toBeGreaterThanOrEqual(L.laneX)
@@ -2621,6 +2622,20 @@ describe('the speed button on small phones', () => {
       const monsterRows = [lineBox(calls, S.monsterLine(m.tier, m.config, m.pay)), lineBox(calls, S.lordHp(m.hp, m.maxHp)),
         ...rectsIn(calls, '#C07BFF').map(([x, y, w, h]) => [x, y, x + w, y + h])]
       for (const r of monsterRows) expect(meets(r, b), `${at}: ${r} under the button ${b}`).toBe(false)
+    }
+  })
+  it('at 390×673 and 844×293 the monster\'s type line clears both the button and the soldier\'s type line (Part 3 Task 9: they stand side by side)', () => {
+    for (const [w, h, inWindow] of [[390, 673, [56, 40]], [844, 293, [56, 30]]] as const) for (const dpr of [1, 3]) for (const [tier, config] of [[5, 4], [5, 3], [2, 4], [4, 3]]) {
+      const calls: Call[] = []
+      const { sc } = page(w, h, dpr, calls, inWindow as [number, number])
+      const st = { ...fight(1, 3, 24), monster: { tier, config, hp: 9_999, maxHp: 9_999, pay: 123_400 } }
+      ;(globalThis as any).devicePixelRatio = dpr
+      try { sc.render(st) } finally { delete (globalThis as any).devicePixelRatio }
+      const at = `${w}x${h}@${dpr} ${tier}-${config + 4}`
+      const line = lineBox(calls, S.monsterLine(tier, config, 123_400))
+      expect(lineBox(calls, calls.map(([k, a]) => (k === 'fillText' ? String(a[0]) : '')).find((x) => x.startsWith(S.soldierLine(1, 3)))!)[2], at).toBeLessThanOrEqual(line[0])
+      const b = sc.layout().speed
+      if (b) expect(meets(line, [b.x, b.y, b.x + b.w, b.y + b.h].map((v: number) => v * dpr)), at).toBe(false)
     }
   })
   it('the Armored Giant\'s bar clears the button in the window\'s corner (390×673), and spans the window once it is in the top bar (320×397)', () => {
@@ -3254,6 +3269,250 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
           }
         }
       }
+    }
+  })
+})
+
+describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
+  const SIZES = [[320, 397], [390, 673], [844, 293]] as const
+  const TYPES = ['infantry', 'heavyArmour', 'knight']
+  const sol = (extra: object = {}) => ({ id: 1, type: 0, level: 1, hp: 300, atk: 60, maxHp: 300, initialHp: 300, hpMult: 100, atkMult: 100, ...extra })
+  const mon = (extra: object = {}) => ({ tier: 1, config: 0, hp: 130, maxHp: 130, pay: 10_000, ...extra })
+  const normal = (extra: object = {}) => ({ ...initialState(), soldier: sol(), ...extra })
+  const feature = (extra: object = {}) => ({ ...initialState(), world: 'feature', featureTier: 3, legion: { count: 2, strength: 100 }, coffins: 0, soldier: sol(), ...extra })
+  /** One render `ms` into beat `b` from state `st`: its calls, and the layout with the lane's centre (the middle platform's). */
+  function frame(st: object, b: any, ms: number, [w, h]: readonly [number, number] = [390, 673], dpr = 1, reducedMotion = false) {
+    const calls: Call[] = []
+    ;(globalThis as any).devicePixelRatio = dpr
+    try { createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion, lineRoom: 40, now: () => 0 }).render(st, b, b ? ms / beatMs(b) : 0) } finally { delete (globalThis as any).devicePixelRatio }
+    const L = computeLayout(w * dpr, h * dpr, dpr, 40)
+    return { calls, L, centre: L.platforms[2] + 16 * L.s }
+  }
+  /** The last drawn box of a picture whose name starts with `kind`- (every picture is cropped to its art). */
+  const art = (calls: Call[], kind: string) => {
+    const names = Object.keys(readManifest()).filter((n) => n.startsWith(`${kind}-`))
+    return names.flatMap((n) => artDraws(calls, n)).at(-1)
+  }
+  const each = (run: (size: readonly [number, number], dpr: number, tag: string) => void) => {
+    for (const size of SIZES) for (const dpr of [1, 2, 3]) run(size, dpr, `${size.join('x')}@${dpr}`)
+  }
+
+  it('in a fight every soldier and monster stands 4 art px from the lane\'s centre, 8 apart, inside the lane, at every size', () => {
+    const hit = { e: 'hit', dmg: 1, crit: false, monsterHp: 129 }
+    each((size, dpr, tag) => {
+      for (const type of [0, 1, 2]) for (const level of [1, 2, 3]) {
+        const { calls, L, centre } = frame(normal({ soldier: sol({ type, level }), monster: mon() }), hit, 0, size, dpr)
+        const s = artDraws(calls, `soldier-${TYPES[type]}-${level}`)[0], m = art(calls, 'monster')!
+        expect(Math.abs(centre - 4 * L.s - (s.x + s.w)), `${tag} soldier ${type}-${level}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(m.x - (s.x + s.w) - 8 * L.s), `${tag} the gap`).toBeLessThanOrEqual(1)
+      }
+      for (const tier of [1, 2, 3, 4, 5]) for (const config of [0, 1, 2, 3, 4]) {
+        const { calls, L, centre } = frame(normal({ monster: mon({ tier, config }) }), hit, 0, size, dpr)
+        const m = artDraws(calls, `monster-${tier}-${config + 4}`)[0]
+        expect(Math.abs(m.x - centre - 4 * L.s), `${tag} monster ${tier}-${config + 4}`).toBeLessThanOrEqual(1)
+        expect(m.x + m.w, `${tag} monster ${tier}-${config + 4}`).toBeLessThanOrEqual(L.laneX + L.laneW)
+      }
+    })
+  })
+
+  it('the Armored Giant\'s front edge keeps the same gap, so it fills the right half', () => {
+    each((size, dpr, tag) => {
+      for (const tier of [1, 2, 3]) {
+        const { calls, L, centre } = frame(feature({ featureTier: tier, boss: { hp: 900, maxHp: 900, counter: 5 } }), null, 0, size, dpr)
+        const g = art(calls, 'boss')!, s = art(calls, 'soldier')!
+        expect(Math.abs(g.x - centre - 4 * L.s), `${tag} tier ${tier}`).toBeLessThanOrEqual(1)
+        expect(Math.abs(g.x - (s.x + s.w) - 8 * L.s), `${tag} tier ${tier}`).toBeLessThanOrEqual(1)
+        expect(g.x + g.w, `${tag} tier ${tier}`).toBeLessThanOrEqual(L.laneX + L.laneW)
+        // (this 320 px scene is short: there its bar caps it; tools/legion-test.mjs checks the page's own sizes)
+        if (size[0] > 320) expect(g.h / (24 * L.s), `${tag} tier ${tier}`).toBeGreaterThanOrEqual(1.8)
+      }
+    })
+  })
+
+  it('a monster rises on the rightmost platform, then walks to the middle with its labels', () => {
+    const b = { e: 'monster', world: 'normal', stage: 1, tier: 1, config: 0, hp: 130, pay: 10_000, protected: false }
+    const w = walkOf(b)!
+    const line = S.monsterLine(1, 0, 10_000)
+    for (const reduced of [false, true]) each((size, dpr, tag) => {
+      const at = (ms: number) => frame(normal(), b, ms, size, dpr, reduced)
+      const x = (ms: number) => { const m = art(at(ms).calls, 'monster')!; return m.x + m.w / 2 }
+      const { L } = at(0)
+      const rest = art(frame(apply(normal(), b), null, 0, size, dpr).calls, 'monster')!
+      const start = Math.min(L.platforms[4] + 16 * L.s, L.laneX + L.laneW - rest.w / 2) // (kept inside the lane)
+      for (const ms of [330, w.from]) expect(Math.abs(x(ms) - start), `${tag} ${ms}`).toBeLessThanOrEqual(1)
+      expect(x(w.to), tag).toBe(rest.x + rest.w / 2)
+      // on its way, steadily
+      const way = [0.25, 0.5, 0.75].map((k) => x(w.from + k * (w.to - w.from)))
+      expect(way[0], tag).toBeLessThan(start)
+      expect(way[1], tag).toBeLessThan(way[0])
+      expect(way[2], tag).toBeLessThan(way[1])
+      expect(way[2], tag).toBeGreaterThan(rest.x + rest.w / 2)
+      // the HP bar over its head all the way
+      for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+        const { calls } = at(w.from + k * (w.to - w.from))
+        const m = art(calls, 'monster')!, [bx, , bw] = barRects(calls, '#C07BFF')[0]
+        expect(texts(calls), tag).toContain(line)
+        expect(Math.abs(bx + bw / 2 - (m.x + m.w / 2)), `${tag} ${k}`).toBeLessThanOrEqual(8 * L.s)
+      }
+    })
+  })
+  const texts = (calls: Call[]) => calls.filter(([k]) => k === 'fillText').map(([, a]) => String(a[0]))
+
+  it('the opening soldier lands on the leftmost platform, then walks to the middle with its labels', () => {
+    const b = { e: 'summon', world: 'normal', queued: false, soldier: sol({ level: 1 }), from: [0, 1, 2] }
+    const T = summonTimes(b)!, w = walkOf(b)!
+    each((size, dpr, tag) => {
+      const x = (ms: number) => { const s = art(frame(initialState(), b, ms, size, dpr, true).calls, 'soldier')!; return s.x + s.w / 2 }
+      const { L, centre } = frame(initialState(), b, 0, size, dpr)
+      const start = L.platforms[0] + 16 * L.s
+      for (const ms of [T.land, w.from]) expect(Math.abs(x(ms) - start), `${tag} ${ms}`).toBeLessThanOrEqual(1)
+      expect(x((w.from + w.to) / 2), tag).toBeGreaterThan(start + 8 * L.s)
+      const end = art(frame(initialState(), b, w.to, size, dpr, true).calls, 'soldier')!
+      expect(Math.abs(end.x + end.w - centre + 4 * L.s), tag).toBeLessThanOrEqual(1)
+      const { calls } = frame(initialState(), b, (w.from + w.to) / 2, size, dpr, true)
+      const s = art(calls, 'soldier')!, [bx, , bw] = barRects(calls, '#4CFF7A')[0]
+      expect(Math.abs(bx + bw / 2 - (s.x + s.w / 2)), tag).toBeLessThanOrEqual(L.s)
+    })
+  })
+
+  it('no jump from any beat that brings a fighter to the front to the next: its last frame is where it then stands', () => {
+    const queue = [sol({ id: 2, type: 2, level: 3, revived: true }), sol({ id: 3 })]
+    const events = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 120 },
+      { e: 'summon', world: 'feature', soldier: sol({ strength: 120, hpMult: 600, atkMult: 800, revived: false }), queued: false },
+      { e: 'summon', world: 'feature', soldier: sol({ id: 2, strength: 120, hpMult: 600, atkMult: 800, revived: false }), queued: true },
+      { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    const cases: [string, object, any, string][] = [
+      ['the opening summon', initialState(), { e: 'summon', world: 'normal', queued: false, soldier: sol({ type: 1, level: 3 }), from: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, 'soldier'],
+      ['a V6.1 feature summon', { ...initialState(), world: 'feature', featureTier: 1 }, { e: 'summon', world: 'feature', queued: false, soldier: sol({ type: 2 }) }, 'soldier'],
+      ['an un-annotated legion summon', feature({ soldier: null, coffins: 2 }), { e: 'summon', world: 'feature', queued: false, soldier: sol({ type: 2 }) }, 'soldier'],
+      ['the full power-up', stateAt(events, 1), events[2], 'soldier'],
+      ['the short power-up', stateAt(events, 4), events[5], 'soldier'],
+      ['a plain takeover', feature({ soldier: null, queue, monster: mon() }), { e: 'takeover', soldier: 2 }, 'soldier'],
+      ['the monster', normal(), { e: 'monster', world: 'normal', stage: 1, tier: 4, config: 3, hp: 5, pay: 100, protected: false }, 'monster'],
+      ['the Giant', feature(), { e: 'boss', tier: 3, hp: 900, counter: 5 }, 'boss'],
+      ['a hit', normal({ monster: mon() }), { e: 'hit', dmg: 1, crit: false, monsterHp: 129 }, 'soldier'],
+      ['a counter', normal({ monster: mon() }), { e: 'counter', dmg: 1, soldierHp: 299 }, 'monster'],
+      ['a kill', normal({ monster: mon({ hp: 0, struck: { dmg: 9, crit: false, from: 9 } }) }), { e: 'kill', pay: 1, total: 1, streak: 1, mult: 100 }, 'soldier'],
+    ]
+    for (const [name, st, b, kind] of cases) for (const size of SIZES) {
+      const last = art(frame(st, b, beatMs(b), size, 1, true).calls, kind)!
+      const next = frame(apply(st, b), null, 0, size)
+      // (a takeover's queue has closed up behind it: the front soldier is drawn after the queue)
+      expect([last.x, last.y, last.w], `${name} ${size}`).toEqual([art(next.calls, kind)!.x, art(next.calls, kind)!.y, art(next.calls, kind)!.w])
+    }
+  })
+
+  it('a takeover walks from the queue to the middle; a Revival rises in the middle; the queue stays on the left', () => {
+    const st = feature({ soldier: null, queue: [sol({ id: 2, revived: true })], monster: mon() })
+    const b = { e: 'takeover', soldier: 2 }
+    const x = (ms: number) => { const s = art(frame(st, b, ms).calls, 'soldier')!; return s.x + s.w }
+    const { L, centre } = frame(st, b, 0)
+    expect(x(0)).toBeLessThan(L.platforms[0] + 24 * L.s)
+    expect(x(400)).toBeGreaterThan(x(0))
+    expect(x(walkOf(b)!.to)).toBe(centre - 4 * L.s)
+    const revive = { e: 'revive', soldier: sol({ id: 1, revived: true }) }
+    const up = art(frame(feature({ soldier: null }), revive, 0.5 * beatMs(revive)).calls, 'soldier')!
+    expect(up.x + up.w).toBe(centre - 4 * L.s)
+    const waiting = frame(feature({ queue: [sol({ id: 2, type: 2 })] }), null, 0)
+    expect(artDraws(waiting.calls, 'soldier-knight-1')[0].x).toBeLessThan(L.platforms[0])
+  })
+
+  it('a strike and a counter lunge only over the gap between the two: 8 art px at contact', () => {
+    for (const type of [0, 1, 2]) for (const reach of [16, 72]) expect(strikeMotion(220, type, reach, 1)).toEqual({ dx: reach, rot: 0 })
+    each((size, dpr, tag) => {
+      const st = normal({ monster: mon() }), boss = feature({ boss: { hp: 900, maxHp: 900, counter: 5 } })
+      const lunge = (s0: object, b: any, ms: number, kind: string) => {
+        const { calls, L } = frame(s0, b, ms, size, dpr, true)
+        return (art(calls, kind)!.x - art(frame(s0, null, 0, size, dpr, true).calls, kind)!.x) / L.s
+      }
+      expect(lunge(st, { e: 'hit', dmg: 1, crit: false, monsterHp: 129 }, 220, 'soldier'), tag).toBeCloseTo(8, 0)
+      expect(lunge(st, { e: 'counter', dmg: 1, soldierHp: 299 }, 270, 'monster'), tag).toBeCloseTo(-8, 0)
+      expect(lunge(boss, { e: 'bossHit', dmg: 1, crit: false, bossHp: 899 }, 220, 'soldier'), tag).toBeCloseTo(8, 0)
+      expect(lunge(boss, { e: 'bossCounter', dmg: 1, soldierHp: 299 }, 270, 'boss'), tag).toBeCloseTo(-8, 0)
+    })
+  })
+
+  it('the walk bobs with its footfalls, the same on a replay, under reduced motion too', () => {
+    const b = { e: 'monster', world: 'normal', stage: 1, tier: 1, config: 0, hp: 130, pay: 10_000, protected: false }
+    const w = walkOf(b)!
+    for (const reduced of [false, true]) {
+      const y = (ms: number) => art(frame(normal(), b, ms, [390, 673], 1, reduced).calls, 'monster')!.y
+      const ground = y(w.to)
+      for (const ms of w.steps) {
+        expect(y(ms + 20), `${ms}`).toBe(ground) // the foot is down
+        expect(y(ms - 30), `${ms}`).toBeLessThan(ground)
+        expect(ground - y(ms - 30), `${ms}`).toBeLessThanOrEqual(2 * L390.s)
+        expect(y(ms - 30), `${ms}`).toBe(y(ms - 30))
+      }
+    }
+  })
+
+  it('the fighters\' labels never overlap each other, enter the stats bar or leave the window, at rest, in a lunge and on every walk', () => {
+    const big = sol({ type: 1, level: 3, atk: 12_960, hp: 12_345, maxHp: 12_345, initialHp: 12_345 })
+    const beast = { tier: 5, config: 3, hp: 99_999, maxHp: 99_999, pay: 123_400 }
+    const st = normal({ soldier: big, monster: beast })
+    const rise = { e: 'monster', world: 'normal', stage: 1, ...beast, protected: false }
+    const take = { e: 'takeover', soldier: 1 }
+    const cases: [string, object, any, number[]][] = [
+      ['rest', st, null, [0]],
+      ['hit', st, { e: 'hit', dmg: 1, crit: false, monsterHp: 99_998 }, [90, 220, 400]],
+      ['counter', st, { e: 'counter', dmg: 1, soldierHp: 12_344 }, [150, 270, 450]],
+      ['monster', normal({ soldier: big }), rise, [450, 550, 675, 800, 925, 1050]],
+      ['takeover', feature({ soldier: null, monster: beast, queue: [{ ...big, revived: true }] }), take, [850, 1000]],
+    ]
+    each((size, dpr, tag) => {
+      for (const [name, state, b, times] of cases) for (const ms of times) {
+        const at = `${tag} ${name} ${ms}`
+        const { calls, L } = frame(state, b, ms, size, dpr, true)
+        // each side's rows: the type line, the number and the bar's track
+        const side = (line: string, number: (x: string) => boolean, color: string) => {
+          const [bx, by, , bh] = barRects(calls, color)[0]
+          const [tx, , tw] = rectsIn(calls, '#2a1830').find(([x, y]) => x === bx && y === by)!
+          return { rows: [lineExtent(calls, (x) => x.startsWith(line)), lineExtent(calls, number), [tx, tx + tw]], bottom: by + bh,
+            top: Math.min(...calls.filter(([k, a]) => k === 'fillText' && String(a[0]).startsWith(line)).map(([, a]) => Number(a[2]))) }
+        }
+        const s = side('Heavy Armour', (x) => /^12,?34\d ?\//.test(x), '#4CFF7A')
+        const m = side('Death Knight', (x) => /^99,?99\d ?\//.test(x), '#C07BFF')
+        expect(Math.max(...s.rows.map((r) => r[1])), at).toBeLessThanOrEqual(Math.min(...m.rows.map((r) => r[0])))
+        for (const [l, r] of [...s.rows, ...m.rows]) {
+          expect(l, at).toBeGreaterThanOrEqual(L.laneX)
+          expect(r, at).toBeLessThanOrEqual(L.laneX + L.laneW)
+        }
+        for (const one of [s, m]) expect(one.top, at).toBeGreaterThan(L.laneTop + L.hudH)
+      }
+    })
+  })
+
+  it('a chest beat keeps off the soldier: the chest, and its popups clear of the soldier\'s labels', () => {
+    const beats: [any, string[]][] = [
+      [{ e: 'heal', amount: 12_000, soldierHp: 300, dropped: true }, ['+12000']],
+      [{ e: 'gold', mult: 1_000, extra: 1_234_000, total: 2_000_000, dropped: true }, [mult(100_000), S.reward(mult(1_234_000))]],
+      [{ e: 'featureChest', world: 'normal', dropped: true }, [S.featureChest]],
+    ]
+    each((size, dpr, tag) => {
+      for (const [b, strs] of beats) for (const t of [0.55, 0.75]) {
+        const { calls, L, centre } = frame(normal(), b, t * beatMs(b), size, dpr, true)
+        const s = art(calls, 'soldier')!
+        expect(art(calls, 'chest')!.x, `${tag} ${b.e}`).toBeGreaterThanOrEqual(s.x + s.w)
+        for (const str of strs) {
+          const [l, right] = lineExtent(calls, str)
+          if (right - l < L.laneX + L.laneW - centre - 2 * L.pad) expect(l, `${tag} ${str}`).toBeGreaterThanOrEqual(centre)
+          expect(right, `${tag} ${str}`).toBeLessThanOrEqual(L.laneX + L.laneW)
+        }
+      }
+    })
+  })
+
+  it('a kill\'s popup stands over the monster in the middle, and the next monster rises on the right', () => {
+    const st = normal({ monster: mon({ hp: 0, struck: { dmg: 9, crit: false, from: 9 } }) })
+    const kill = { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100, ahead: { chests: [], stage: null } }
+    for (const size of SIZES) {
+      const { calls, L, centre } = frame(st, kill, 700, size)
+      const v = textAt(calls, S.reward(mult(1_000)))!
+      const m = art(frame(st, kill, 0, size, 1, true).calls, 'monster')!
+      expect(Math.abs(v.x - (m.x + m.w / 2)), `${size}`).toBeLessThanOrEqual(8 * L.s) // (as it was struck: knocked back)
+      expect(v.x, `${size}`).toBeGreaterThan(centre)
+      expect(v.x, `${size}`).toBeLessThan(L.platforms[4])
     }
   })
 })

@@ -7,7 +7,7 @@ import { beatCues, cuesFrom, lagCues, lateCues } from '../src/cues.js'
 // @ts-expect-error plain JS module without types
 import * as sfxModule from '../src/sfx.js'
 // @ts-expect-error plain JS module without types
-import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, MAXWIN, maxWinBolts, PACE, realMs, RESULT, stateAt, summonMoments, TL, tapMarks, treasureSteps } from '../src/playback.js'
+import { annotate, apply, BIG_BOOST, bigWinPlan, bigWinUps, initialState, MAXWIN, maxWinBolts, PACE, realMs, RESULT, stateAt, summonMoments, TL, tapMarks, treasureSteps, walkOf } from '../src/playback.js'
 
 const st = initialState()
 const hitEv = { e: 'hit', dmg: 9, crit: true, monsterHp: 5 }
@@ -93,7 +93,7 @@ describe('beat cues', () => {
     expect(a[0].args[0].pitch).not.toBe(a[1].args[0].pitch)
   })
   it('the monster rises at 0; Heavy Armour deadens the impact', () => {
-    expect(names(beatCues({ e: 'monster' }, st, { i: 1, speed: 1 }))).toEqual(['rise'])
+    expect(names(beatCues({ e: 'monster' }, st, { i: 1, speed: 1 }))).toEqual(['rise', 'footstep', 'footstep', 'footstep', 'footstep'])
     const heavy = { ...st, soldier: { type: 1 } }
     expect(beatCues({ e: 'hit', dmg: 1, monsterHp: 5 }, heavy, { i: 1, speed: 1 }).find((c: any) => c.sfx === 'impact').args[0].heavy).toBe(true)
     expect(beatCues({ e: 'hit', dmg: 1, monsterHp: 5 }, st, { i: 1, speed: 1 }).find((c: any) => c.sfx === 'impact').args[0].heavy).toBeFalsy()
@@ -116,6 +116,21 @@ describe('beat cues', () => {
     expect(names(heal)).toEqual(['chestDrop', 'chestLand', 'chest'])
     expect([at(heal, 'chestDrop'), at(heal, 'chestLand'), heal[2].args[1].at]).toEqual([0, sec(360, 2), sec(500, 2)])
     expect(heal[2].args[0]).toBe('heal')
+  })
+  it('a soft footstep on each footfall of a walk in, in real time at the beat\'s speed (Part 3 Task 9)', () => {
+    const monster = { e: 'monster', tier: 1, config: 0, hp: 5 }
+    const steps = (ev: any, speed = 1) => beatCues(ev, st, { i: 4, speed }).filter((c: any) => c.sfx === 'footstep').map((c: any) => c.args[0].at)
+    for (const speed of [1, 2, 4]) expect(steps(monster, speed)).toEqual(walkOf(monster)!.steps.map((ms: number) => sec(ms, speed)))
+    // the opening summon plays, and walks, at 1×
+    const summon = { e: 'summon', from: [0, 1, 2], soldier: { level: 1, hpMult: 1 }, queued: false }
+    expect(steps(summon, 4)).toEqual(walkOf(summon)!.steps.map((ms: number) => sec(ms)))
+    expect(steps({ e: 'takeover', soldier: 2 })).toHaveLength(walkOf({ e: 'takeover' })!.steps.length)
+    expect(steps({ e: 'hit', dmg: 1, monsterHp: 5 })).toEqual([])
+    expect(typeof (sfxModule as any).footstep).toBe('function')
+    // a late frame drops the footsteps it passed (never several at once); the rest of the beat's sounds move earlier
+    const late = lateCues(monster, beatCues(monster, st, { i: 4, speed: 1 }), realMs(800), 1)
+    expect(names(late)).toEqual(['rise', 'footstep', 'footstep'])
+    expect(late.filter((c: any) => c.sfx === 'footstep').every((c: any) => c.args[0].at > 0)).toBe(true)
   })
   it("the counter and the fall have their L-xx cues at the cue table's times", () => {
     const c = beatCues({ e: 'counter', dmg: 3, soldierHp: 5 }, st, { i: 2, speed: 1 })
@@ -199,7 +214,7 @@ describe('beat cues', () => {
     const ms = beatAt
     const sum = (level: number, from: number[], speed = 1) => beatCues({ e: 'summon', from, soldier: { level, hpMult: 1 } }, st, { i: 2, speed })
     const a = sum(1, [0, 1, 2])
-    expect(names(a)).toEqual(['countTick', 'countTick', 'countTick', 'orbWhoosh', 'orbFly', 'summonLand'])
+    expect(names(a)).toEqual(['countTick', 'countTick', 'countTick', 'orbWhoosh', 'orbFly', 'summonLand', 'footstep', 'footstep', 'footstep', 'footstep'])
     expect(a.filter((c: any) => c.sfx === 'countTick').map((c: any) => c.args[0].k)).toEqual([0, 1, 2])
     expect(ms(a, 'countTick')).toEqual([0, 120, 240])
     expect(a.filter((c: any) => c.sfx === 'countTick').every((c: any) => c.args[0].pitch === 1)).toBe(true)
@@ -221,7 +236,8 @@ describe('beat cues', () => {
   })
   it('a Feature Spin summon keeps its old sounds', () => {
     const feat = { ...st, legion: true, world: 'feature', coffins: 0 }
-    expect(beatCues({ e: 'summon', soldier: { hpMult: 1 }, queued: false }, feat, { i: 0, speed: 1 })).toEqual([{ sfx: 'summon', args: [] }])
+    expect(beatCues({ e: 'summon', soldier: { hpMult: 1 }, queued: false }, feat, { i: 0, speed: 1 }).filter((c: any) => c.sfx !== 'footstep')).toEqual([{ sfx: 'summon', args: [] }])
+    expect(names(beatCues({ e: 'summon', soldier: { hpMult: 1 }, queued: true }, feat, { i: 0, speed: 1 }))).toEqual(['summon'])
   })
   it('speed divides every at of a battle beat; a spin\'s and a summon\'s are their 1× times at every speed (Task 4b)', () => {
     const reels = { e: 'reels', cells: [3, 0, 3, 1, 3, 4, 2, 4, 1] }
@@ -456,7 +472,7 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     const late = lateCues(full, c, realMs(6000), 1)
     expect(late.filter((x: any) => x.sfx === 'wheelTick')).toEqual([])
     expect(late.filter((x: any) => x.sfx === 'powerUp')).toHaveLength(3)
-    expect(cuesFrom(c, realMs(14650)).map((x: any) => x.sfx)).toEqual(['readyFanfare'])
+    expect(cuesFrom(c, realMs(14650)).map((x: any) => x.sfx)).toEqual(['readyFanfare', ...Array(10).fill('footstep')])
   })
 
   it('every sound is an export of src/sfx.js', () => {

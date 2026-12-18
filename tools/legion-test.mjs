@@ -54,7 +54,7 @@
 //   and Lv8 (level 3, config (T − 1)·5 + 4) with their pictures and the monster's line; the three Armored Giants
 //   (feature world, featureTier T, a Knight L3, the giant at half its HP) with S.giantBar(T) and its "hp / max", their
 //   heights printed in fighter heights (at most 2.6, under the stats bar, 2.0 unless pressed up under the boss meter,
-//   never under 1.8); each chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
+//   never under 1.8, and 389–411 device px at 844×390); each chest's beat after its kill (dropped) at t = 0.42 (mid-way through its opening). Shots:
 //   shots/art-<name>-<size>.png (tier<T>-lv4, tier<T>-lv8, giant<T>, chest-heal, chest-gold, chest-feature).
 // - Part 2's shots at deviceScaleFactor 3, 390×844 and 844×390: shots/part2-<name>-<size>.png (nudge-before/-after,
 //   nearmiss-framed/-grey, r7-banner, l1/l2/l3-framed/-flight/-landing, spin-btn-idle/-stop).
@@ -1854,6 +1854,9 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
         const room = giant ? giant.top - bar : NaN;
         check(`${label}: the giant stands ${f.toFixed(3)} fighter heights tall: at most 2.6, under the stats bar, 2.0 or pressed up under the Giant's bar, never under 1.8`,
           f <= 2.6 + 1e-9 && room >= -0.5 && f >= 1.8 && (f >= 2 - 1e-9 || room <= meter), `${f}; ${room} px over its head (the meter's band at most ${meter})`);
+        // The same in plain numbers where the window is shortest for it (no layout(), which the scene itself computes): at
+        // 844×390 and DPR 3 a fighter is 216 px tall; the giant is 400 px today, so 389 (1.8 fighters) to 411 (1.9).
+        if (sz === '844x390') check(`${label}: the giant is 389–411 device px tall`, pictureH(giant) >= 389 && pictureH(giant) <= 411, `${giant && pictureH(giant)} px`);
       }
       await page.screenshot({ path: `shots/art-${shot.name}-${sz}.png` });
     }
@@ -2079,6 +2082,8 @@ await group('power-up: the overlay lets go after the wheel; speed works, a tap o
   await page.evaluate(() => window.__texts.clear());
   await page.mouse.click(c.x, c.y);
   const j = await powerMs(page);
+  // READY pops from nothing at 14650 itself, so its words are first drawn a frame later.
+  await page.waitForFunction((str) => window.__texts.has(str), S.readyForBattle, { timeout: 1000 }).catch(() => {});
   check('power-up: a tap on the battle window jumps to READY (14650 beat ms) and READY FOR BATTLE is drawn', j.index === POWER_AT && j.ms >= 14_650 - 1e-6 && j.ms < 14_650 + 1_000
     && (await drawnTexts(page)).includes(S.readyForBattle) && !(await overlayShown(page)), JSON.stringify(j));
   // STOP takes a real click: the round folds to its end, seen once.

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw, stageMult } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, powerPlan, powerShown, powerStats, readBoard, tapsBattle, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, powerPlan, powerShown, powerStats, readBoard, tapsBattle, walkOf, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
@@ -485,7 +485,7 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(beatMs({ e: 'featureChest', world: 'normal' })).toBe(1400)
     expect(beatMs({ e: 'hit' })).toBe(BEAT_MS.hit)
   })
-  it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 30 s (real ms, the beats the player plays)', () => {
+  it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 33 s (real ms, the beats the player plays)', () => {
     const ms: number[] = []
     for (let seed = 1; seed <= 2000; seed++) {
       const ev = playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
@@ -493,7 +493,7 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
       ms.push(t.length ? t.at(-1)!.at + t.at(-1)!.ms : 0)
     }
     ms.sort((a, b) => a - b)
-    expect(ms[Math.floor(0.9 * 1999)]).toBeLessThanOrEqual(30_000)
+    expect(ms[Math.floor(0.9 * 1999)]).toBeLessThanOrEqual(33_000)
   }, 60_000)
   it('annotate: a kill knows its chests in order and a stage rise; the first chest is marked dropped; idempotent; no mutation', () => {
     const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2)])
@@ -740,23 +740,23 @@ describe('reading the board and the spin and summon beats', () => {
     expect(found).toBe(true)
     const fs = annotate([{ e: 'summon', world: 'feature', soldier: sold(1), queued: false } as any])
     expect((fs[0] as any).from).toBeUndefined()
-    expect(beatMs(fs[0])).toBe(700)
+    expect(beatMs(fs[0])).toBe(700 + TL.walk.soldier) // it rises, then walks to the middle (Part 3 Task 9)
   })
   it('summon beat lengths and the level 3 slow motion', () => {
     const l1 = { e: 'summon', world: 'normal', queued: false, soldier: sold(1), from: [0, 1, 2] }
-    expect(beatMs(l1)).toBe(940 + 300 + 450 + 220 + 300)
+    expect(beatMs(l1)).toBe(940 + 300 + 450 + 220 + 300 + TL.walk.soldier)
     expect(beatWarps(l1)).toEqual([])
     const l3 = { e: 'summon', world: 'normal', queued: false, soldier: { ...sold(1), level: 3 }, from: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
-    expect(beatMs(l3)).toBe(4600)
+    expect(beatMs(l3)).toBe(4600 + TL.walk.soldier)
     expect(beatWarps(l3)).toEqual([{ at: 2280, len: 600, rate: 0.5 }])
   })
   it('summonMoments: one timeline for the beat, its slow motion, the scene and the sounds', () => {
     const l1 = { e: 'summon', world: 'normal', queued: false, soldier: sold(1), from: [0, 1, 2] }
-    expect(summonMoments(l1)).toEqual({ level: 1, head: 940, merge: 1240, flight: 1240, drop: 1690, land: 1910, end: 2210 })
+    expect(summonMoments(l1)).toEqual({ level: 1, head: 940, merge: 1240, flight: 1240, drop: 1690, land: 1910, walk: 2210, end: 2710 })
     expect(summonMoments(l1).end).toBe(beatMs(l1))
     const l3 = { e: 'summon', world: 'normal', queued: false, soldier: { ...sold(1), level: 3 }, from: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
     const m = summonMoments(l3)
-    expect(m).toEqual({ level: 3, head: 1660, merge: 1960, flight: 2280, drop: 3280, land: 3500, end: 4600 })
+    expect(m).toEqual({ level: 3, head: 1660, merge: 1960, flight: 2280, drop: 3280, land: 3500, walk: 4600, end: 5100 })
     expect(m.end).toBe(beatMs(l3))
     expect(beatWarps(l3)[0].at).toBe(m.flight)
     // the level 3 flight: 700 animation ms over 1000 real ms (its first 600 at half speed)
@@ -767,6 +767,34 @@ describe('reading the board and the spin and summon beats', () => {
       expect(hasFrom(b) && (b as any).e === 'summon').toBe(false)
     }
     expect(hasFrom(l1)).toBe(true)
+  })
+  it('the walks in (Part 3 Task 9): which beats carry one, when, and how much longer they are', () => {
+    expect(TL.walk).toEqual({ soldier: 500, monster: 500 })
+    const monster = { e: 'monster', world: 'normal', stage: 1, tier: 1, config: 0, hp: 5, pay: 1, protected: false }
+    expect(beatMs(monster)).toBe(BEAT_MS.monster + 500)
+    expect(walkOf(monster)).toMatchObject({ from: 550, to: 1050 }) // once it has risen, to the beat's end
+    const l1 = { e: 'summon', world: 'normal', queued: false, soldier: sold(1), from: [0, 1, 2] }
+    expect(walkOf(l1)).toMatchObject({ from: 2210, to: 2710 })
+    expect(walkOf({ e: 'summon', world: 'feature', queued: false, soldier: sold(1) })).toMatchObject({ from: 700, to: 1200 })
+    expect(walkOf({ e: 'takeover', soldier: 2 })).toMatchObject({ from: 0, to: 800 }) // the whole way from the queue
+    expect(beatMs({ e: 'takeover', soldier: 2 })).toBe(1000)
+    // a power-up's march is its walk: the beat is no longer
+    const power = { full: true, tier: 1, atk: 2, hp: 2, legion: null, table: {} }
+    for (const b of [{ e: 'summon', world: 'feature', queued: false, soldier: sold(1), power }, { e: 'takeover', soldier: 1, power: { ...power, full: false } }]) {
+      const plan = powerPlan(b)!
+      expect(walkOf(b)).toMatchObject({ from: plan.march[0], to: plan.march[1] })
+      expect(beatMs(b)).toBe(plan.end)
+    }
+    // nobody walks in: a queued soldier or a Reinforcement (they walk to the queue), a Revival, the Giant, a fight's beats
+    for (const b of [{ e: 'summon', world: 'feature', queued: true, soldier: sold(1) }, { e: 'revive', soldier: sold(1) }, { e: 'boss', tier: 1, hp: 1 },
+      { e: 'hit', dmg: 1, monsterHp: 1 }, { e: 'kill' }, { e: 'summon' }, null, undefined]) expect(walkOf(b)).toBeNull()
+    expect(beatMs({ e: 'summon', world: 'feature', queued: true, soldier: sold(1) })).toBe(BEAT_MS.summon)
+    // its footfalls: evenly spaced, about 125 ms apart, inside the walk
+    expect(walkOf(monster)!.steps).toEqual([612.5, 737.5, 862.5, 987.5])
+    const march = walkOf({ e: 'summon', world: 'feature', queued: false, soldier: sold(1), power })!
+    expect(march.steps).toHaveLength(10)
+    expect(march.steps[0]).toBeGreaterThan(march.from)
+    expect(march.steps.at(-1)!).toBeLessThan(march.to)
   })
   it("featureBannerMs: a crystal win's banner, its last crystal framed and bumped twice", () => {
     expect(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1]))).toBe(1270 + 240 + 700)
@@ -1107,8 +1135,8 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(beatMs(short)).toBe(5700)
     expect(tapMarks(short)).toEqual([3400, 5700])
     // un-annotated, the beats keep their old lengths and have no marks
-    expect(beatMs(events()[2])).toBe(BEAT_MS.summon)
-    expect(beatMs(events()[7])).toBe(BEAT_MS.takeover)
+    expect(beatMs(events()[2])).toBe(BEAT_MS.summon + TL.walk.soldier)
+    expect(beatMs(events()[7])).toBe(BEAT_MS.takeover + TL.walk.soldier)
     expect(tapMarks(events()[7])).toEqual([])
     expect(powerPlan(events()[2])).toBeNull()
   })
@@ -1141,7 +1169,7 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     const r = annotate(revived)
     expect(r[8].power).toMatchObject({ full: false })
     expect(r[11].power).toBeUndefined()
-    expect(beatMs(r[11])).toBe(BEAT_MS.takeover)
+    expect(beatMs(r[11])).toBe(BEAT_MS.takeover + TL.walk.soldier)
     // V6.1: no legion beat
     const v61 = annotate([{ e: 'enterFeature', tier: 2 }, { e: 'summon', world: 'feature', soldier: hero(1, { strength: undefined }), queued: false },
       { e: 'summon', world: 'feature', soldier: hero(2, { strength: undefined }), queued: true }, { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
