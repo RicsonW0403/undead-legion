@@ -70,6 +70,10 @@ _Avoid_: jackpot, base prize, boss prize
 The multiplier drawn when the Armored Giant falls, applied to the Clear Prize.
 _Avoid_: boss multiplier, treasure bonus
 
+**Big win**:
+A round, or a Feature Spin, that wins 10× the bet or more. Its tier is BIG WIN, MEGA WIN (50×), EPIC WIN (200×) or LEGENDARY (1,000×). A bought round that wins less than its price is never one, and a round that reaches the 5,000× cap gets MAX WIN instead. Auto's "Stopped: big win" is a different mark: 100× or more.
+_Avoid_: jackpot, huge win, super win
+
 ## Soldiers
 
 **Infantry**:
@@ -103,6 +107,10 @@ _Avoid_: power coefficient, legion multiplier
 **Boost**:
 The HP or attack multiplier a Feature Spin soldier draws from its tier's table, revealed when the soldier enters the fight.
 _Avoid_: enhancement, buff
+
+**Power-up**:
+The show as a Feature Spin soldier enters the fight: its Boosts, and any Legion Strength, multiply its HP and attack in front of the player. The first soldier gets the full one, later ones a short one, a revived one none.
+_Avoid_: upgrade, level-up, Boost (that is the multiplier it shows)
 
 **Reinforcement**:
 A soldier added to the back of the queue during Feature Spin, by a purple chest in Conquest or by the War Horn in the Boss fight. It gets a Boost but no Legion Strength.

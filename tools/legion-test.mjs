@@ -71,14 +71,20 @@
 // - Task 4b, the speed button speeds up only the battle: the big-win round at 4×, each beat's real length read from
 //   the frames (its progress t against performance.now()): the spin and the big win take their 1× real time (± a
 //   frame), each hit a quarter of its 1× time.
+// - Part 3's shots at deviceScaleFactor 3 (390×844, 844×390 and 320×568), each a forced round held with ?beat= and
+//   drawn with __legion.show(n, t) at a moment of src/playback.js's timelines, the clock stopped: every one checks its
+//   words (each inside the screen, or the battle window) and a colour, a place or a size read off that frame. Shots:
+//   shots/part3-<screen>-<phase>-<size>.png: bigwin-{big,mega,epic,legendary,final}, maxwin-{slam,end} (the synthetic
+//   capped round), result-{cleared,failed}, kill-{popped,flight,total}, giant-{hit,crit}, banner-{new-tier,stronger,boss},
+//   wheel-{spinning,result}, power-{atk,hp,legion,ready}, walk-{monster,meet}, and the page's own buy-{cards,selected}.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { BATTLE_BEATS, beatMs, beatSpeed, featureBannerMs, PACE, playbackBeats, readBoard, realMs, stateAt, summonMoments, tapMarks, TL } from '../src/playback.js';
+import { BATTLE_BEATS, beatMs, beatSpeed, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, PACE, playbackBeats, powerPlan, readBoard, realMs, stateAt, summonMoments, tapMarks, TL, walkOf } from '../src/playback.js';
 import { S } from '../src/strings.js';
-import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
+import { findRound, normalCrit, popupKill, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
 import { PAY_UNIT, PPM, RULES } from '../server/legion-rules.ts';
 import { ASSETS } from '../src/assets.js';
@@ -2209,6 +2215,299 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
     check(`MAX WIN ${sz}: at 2 s it is still counting`, mid.some((x) => /^\d[\d,]*×$/.test(x) && x !== '5,000×'), mid.join(' | '));
     await page.screenshot({ path: `shots/maxwin-${sz}-count.png` });
   }, size);
+}
+
+// ---------- Part 3's shots at a phone's pixel ratio (DPR 3): every demo screen, held on a beat and drawn with __legion.show ----------
+// shots/part3-<screen>-<phase>-<size>.png at 390×844, 844×390 and 320×568. Each moment comes from src/playback.js's own
+// timelines, a little after its pop, flash and shake, so the words can be read. The forced rounds: BIG_ROUND, then mega,
+// epic, legendary (a tier 3 Feature Spin that fells the Giant) and bossFail3 of tools/force-round.mjs.
+const P3_ROUNDS = { big: BIG_ROUND, mega: findRound('mega'), epic: findRound('epic'), legendary: findRound('legendary'), failed: findRound('bossFail3') };
+const P3_BEATS = Object.fromEntries(Object.entries(P3_ROUNDS).map(([k, r]) => [k, playbackBeats(r.events)]));
+P3_BEATS.max = MAX_BEATS; // BIG_ROUND's, capped (capNextSpin)
+const P3_SIZES = [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }];
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const isRgb = (p, hex, by = 6) => rgbOf(hex).every((v, i) => Math.abs(v - p[i]) <= by);
+/**
+ * Readies a held page for the shots: the pixel face loaded, the clock stopped (the idle frames and the embers follow
+ * it, so a shot is the same every run), and each string and owner's picture drawn on the scene or the overlay
+ * recorded in window.__drawn with its box in device px (a turned or scaled one's outer box).
+ */
+const recordDrawn = (page) => page.evaluate(async () => {
+  await document.fonts.load('16px Jersey');
+  performance.now = () => 10_000;
+  window.__drawn = [];
+  const add = (ctx, what, x0, y0, x1, y1) => {
+    if (ctx.canvas.id !== 'scene' && ctx.canvas.id !== 'overlay') return;
+    const m = ctx.getTransform();
+    const at = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+    const [xs, ys] = [at.map((p) => p[0]), at.map((p) => p[1])];
+    window.__drawn.push({ on: ctx.canvas.id, ...what, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+  };
+  const { fillText, drawImage } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.fillText = function (str, x, y, ...rest) {
+    const m = this.measureText(str);
+    add(this, { text: String(str), px: parseFloat(/([\d.]+)px/.exec(this.font)[1]) }, x - m.actualBoundingBoxLeft, y - m.actualBoundingBoxAscent, x + m.actualBoundingBoxRight, y + m.actualBoundingBoxDescent);
+    return fillText.call(this, str, x, y, ...rest);
+  };
+  CanvasRenderingContext2D.prototype.drawImage = function (src, ...a) {
+    const [, sheet, name] = /\/art\/(motion\/)?([\w-]+)\.png/.exec(src?.src ?? '') ?? [];
+    const [x, y, w, h] = a.length === 8 ? a.slice(4) : a;
+    if (name) add(this, { picture: name, sheet: !!sheet, dh: h ?? src.height, fh: a.length === 8 ? a[3] : null }, x, y, x + (w ?? src.width), y + (h ?? src.height));
+    return drawImage.call(this, src, ...a);
+  };
+});
+/** Draws beat n at `ms` beat ms with __legion.show: { drawn (recordDrawn's), hash (both canvases' pixels), overlay (shown), win, lane and meter (the scene layout's, device px) }. */
+const p3Draw = (page, n, ms, ev) => page.evaluate(([n, t]) => {
+  window.__drawn.length = 0;
+  window.__legion.show(n, t);
+  let hash = 2166136261;
+  for (const id of ['scene', 'overlay']) {
+    const c = document.getElementById(id);
+    if (id === 'overlay' && c.hidden) continue;
+    const all = new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer);
+    for (let i = 0; i < all.length; i++) hash = Math.imul(hash ^ all[i], 16777619);
+  }
+  const { window: win, lane, meter } = window.__legion.layout;
+  const dev = (b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v * devicePixelRatio]));
+  const over = document.getElementById('overlay');
+  return { drawn: window.__drawn.slice(), hash, overlay: window.__legion.overlay, size: [over.width, over.height], win: dev(win), lane: dev(lane), meter: dev(meter) };
+}, [n, ms / beatMs(ev)]);
+/** The pixels [r, g, b] of a w × h block of canvas `id` at (x, y) device px, in rows. */
+const p3Pixels = (page, id, x, y, w, h) => page.evaluate(([id, x, y, w, h]) => {
+  const d = document.getElementById(id).getContext('2d').getImageData(Math.round(x), Math.round(y), w, h).data;
+  return Array.from({ length: h }, (_, r) => Array.from({ length: w }, (_, c) => [...d.subarray((r * w + c) * 4, (r * w + c) * 4 + 3)]));
+}, [id, x, y, Math.max(1, Math.round(w)), Math.max(1, Math.round(h))]);
+/** The last box a string was drawn in (its own fill, after its outline's copies), or undefined. */
+const boxOf = (f, str) => f.drawn.findLast((d) => d.text === str);
+const centreOf = (b) => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
+const missingOf = (f, want) => want.filter((x) => !boxOf(f, x));
+/**
+ * `want` drawn on the overlay, and `color` on both sides of `by` (one of them) on one of the canvas rows across its box:
+ * the ring of the plaque or panel it stands in (a coin or a gem can cover a side on some of them).
+ */
+const ringed = async (page, f, want, by, color) => {
+  const missing = missingOf(f, want);
+  const at = boxOf(f, by);
+  const seen = [];
+  for (let k = 0; at && k <= 8; k++) {
+    const row = (await p3Pixels(page, 'overlay', 0, at.y0 + (k / 8) * (at.y1 - at.y0), f.size[0], 1))[0];
+    seen.push([row.findIndex((p) => isRgb(p, color)), row.findLastIndex((p) => isRgb(p, color))]);
+  }
+  return [f.overlay && missing.length === 0 && seen.some(([a, z]) => a >= 0 && a < at.x0 && z > at.x1),
+    `missing ${missing.join(', ')}; ${color} at ${JSON.stringify(seen)} on ${by}'s rows`];
+};
+/** The round's big win beat: { n, big } (its end's or its Feature result's, which plays first in its beat). */
+const bigOf = (beats) => { const n = beats.findIndex((x) => x.big || x.result?.big); return { n, big: beats[n].big ?? beats[n].result.big }; };
+const exitAt = (beats) => beats.findIndex((x) => x.e === 'exitFeature' && x.result);
+/** The end of a result's screen, less 500 beat ms: every row in, the count over and its burst fallen. */
+const resultAt = (beats) => { const n = exitAt(beats); return { n, ms: beatMs(beats[n]) - 500 }; };
+const resultShot = (cleared, texts, color) => async ({ page, f, ev }) => {
+  const r = ev.result;
+  const total = mult(Math.round(r.win * PAY_UNIT));
+  return [`the title, every row, TOTAL WIN ${total} and COLLECT, in the panel's gold ring`,
+    ...(r.cleared === cleared ? await ringed(page, f, [...texts(r), S.resultTotal, total, S.resultCollect], total, color) : [false, 'the other result'])];
+};
+const units = (x) => Math.round(x * PAY_UNIT);
+const BIG_COLORS = ['#ffd04a', '#b46aff', '#ff8a2a', '#ff3a2a']; // each tier's ring round its plaque
+/** A tier's shot: 900 beat ms after the count reaches it (its flash over, its burst of coins clear of the number), still counting. */
+const tierShot = (key, tier) => ({ screen: 'bigwin', phase: key, round: key,
+  at: (b) => { const { n, big } = bigOf(b); return { n, ms: bigWinUps(big, bigWinPlan(big.from, big.to)).at(-1).ms + 900 }; },
+  see: async ({ page, f, beats }) => {
+    const { big } = bigOf(beats);
+    const title = S.bigWinTiers[tier];
+    const amount = f.drawn.findLast((d) => d.on === 'overlay' && /^[\d,]+\.\d\d×$/.test(d.text ?? ''))?.text;
+    const [ok, why] = amount ? await ringed(page, f, [title], amount, BIG_COLORS[tier]) : [false, 'no count'];
+    const others = S.bigWinTiers.filter((x) => x !== title && boxOf(f, x));
+    return [`${title} over a running count, its plaque ringed in ${BIG_COLORS[tier]}`, ok && others.length === 0 && amount !== mult(units(big.to)), `${amount}; ${why}; also ${others}`];
+  } });
+const killAt = (b) => b.findIndex(popupKill);
+const chipOf = (ev) => S.streakChip(ev.streak, ev.mult / 100);
+const popupOf = (f, ev) => { const v = boxOf(f, S.reward(mult(ev.pay))), c = boxOf(f, chipOf(ev)); return v && c ? { v, c, ...centreOf(v) } : null; };
+const POPUP = TL.kill.popup;
+const bossHitAt3 = (b, crit) => b.findIndex((x) => x.e === 'bossHit' && x.crit === crit && x.bossHp > 0);
+/** The Giant's bar read off its track's middle row: the share that is red (its stripes too), and red or pale ghost. */
+const giantBarRead = async (page, f) => {
+  const rows = await p3Pixels(page, 'scene', f.meter.x, f.meter.y, f.meter.w, f.meter.h);
+  const red = (p) => isRgb(p, '#ff3a2a', 2) || isRgb(p, '#c8201a', 2), ghost = (p) => isRgb(p, '#fff3b0', 2), track = (p) => isRgb(p, '#2a0608', 2);
+  // the rows through its middle band: the fill, the ghost and the track and nothing else of the bar's
+  const reads = rows.map((r) => ({ red: r.filter(red).length, ghost: r.filter(ghost).length, track: r.filter(track).length }));
+  const best = reads.reduce((a, r) => (r.red + r.ghost + r.track > a.red + a.ghost + a.track ? r : a));
+  const w = best.red + best.ghost + best.track;
+  return { red: best.red / w, ghost: best.ghost / w, w };
+};
+/** A sweeping banner at its hold: its three lines, and its two borders in `color`, down a column at the window's left. */
+const bannerShot = (phase, color, at, lines) => ({ screen: 'banner', phase, round: 'legendary', at, see: async ({ page, f, ev }) => {
+  const want = lines(ev);
+  const missing = missingOf(f, want);
+  const column = (await p3Pixels(page, 'scene', f.lane.x + f.lane.w / 2, f.win.y, 1, f.win.h)).map((r) => isRgb(r[0], color, 3));
+  const word = boxOf(f, want[0]);
+  const above = word ? column.findIndex((on, y) => on && f.win.y + y < word.y0) : -1, below = word ? column.findLastIndex((on, y) => on && f.win.y + y > word.y1) : -1;
+  return [`${want.map((x) => `"${x}"`).join(', ')} between two borders in ${color}`, missing.length === 0 && above >= 0 && below > above, `missing ${missing.join(', ')}; borders ${above}, ${below}`];
+} });
+const powerN = (b) => b.findIndex((x) => x.power?.full === true);
+const tokenWord = (kind, p) => (kind === 'atk' ? S.atkMult(p.atk) : kind === 'hp' ? S.hpMult(p.hp) : S.legionToken(p.legion));
+/** A power-up token at rest, dropped in and about to fly: its word on its chip's colour, right of the soldier's middle. */
+const tokenShot = (kind, color) => ({ screen: 'power', phase: kind, round: 'legendary',
+  at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).tokens.find((tk) => tk.kind === kind).at + TL.power.enter }; },
+  see: async ({ page, f, ev }) => {
+    const str = tokenWord(kind, ev.power), b = boxOf(f, str);
+    const fill = b ? (await p3Pixels(page, 'scene', b.x0 - 0.15 * b.px, centreOf(b).y, 1, 1))[0][0] : [0, 0, 0];
+    const sol = f.drawn.findLast((d) => d.picture?.startsWith('soldier-'));
+    return [`"${str}" on ${color}, over the soldier`, !!b && !f.overlay && isRgb(fill, color) && !!sol && centreOf(b).x > centreOf(sol).x, `${JSON.stringify(b)} ${fill}`];
+  } });
+const firstMonster = (b) => b.findIndex((x) => x.e === 'monster');
+/** The soldier's or the monster's picture as drawn, `left` and `right` its own art's edges (a sheet's frame has wide margins round it). */
+const creature = (f, kind) => {
+  const d = f.drawn.findLast((x) => x.picture?.startsWith(`${kind}-`));
+  const { h, cols } = ART_MANIFEST[d.picture];
+  const half = (pictureH({ ...d, name: d.picture }) * (cols[1] - cols[0] + 1)) / h / 2;
+  return { ...d, left: centreOf(d).x - half, right: centreOf(d).x + half };
+};
+const P3_SHOTS = [
+  tierShot('big', 0), tierShot('mega', 1), tierShot('epic', 2), tierShot('legendary', 3),
+  { screen: 'bigwin', phase: 'final', round: 'legendary', at: (b) => { const { n, big } = bigOf(b); return { n, ms: bigWinPlan(big.from, big.to).count + 500 }; },
+    see: async ({ page, f, beats }) => {
+      const amount = mult(units(bigOf(beats).big.to));
+      return [`LEGENDARY at its final number, ${amount}`, ...await ringed(page, f, [S.bigWinTiers[3], amount], amount, BIG_COLORS[3])];
+    } },
+  { screen: 'maxwin', phase: 'slam', round: 'max', at: (b) => ({ n: b.length - 1, ms: MAXWIN.slam + 290 }), see: async ({ page, f, n, ev }) => {
+    const before = await p3Draw(page, n, MAXWIN.slam - 10, ev);
+    const early = !boxOf(before, S.maxWinTitle);
+    await p3Draw(page, n, MAXWIN.slam + 290, ev);
+    return ['MAX WIN lands 290 ms after its slam starts (not there before it), the ribbon not in yet', f.overlay && !!boxOf(f, S.maxWinTitle) && !boxOf(f, S.maxWinRibbon) && early && before.hash !== f.hash, `early ${early}`];
+  } },
+  { screen: 'maxwin', phase: 'end', round: 'max', at: (b) => ({ n: b.length - 1, ms: MAXWIN.count[1] + 500 }), see: async ({ page, f, n, ev }) => {
+    const cap = S.maxWinCount(ev.max.to);
+    const ring = await ringed(page, f, [S.maxWinTitle, S.maxWinRibbon, cap, S.maxWinReached], cap, '#a00a0a');
+    const running = !boxOf(await p3Draw(page, n, MAXWIN.count[1] - 400, ev), cap);
+    await p3Draw(page, n, MAXWIN.count[1] + 500, ev);
+    return [`the count ends on ${cap} (still running 400 ms before), the plaque ringed in red`, ring[0] && running, ring[1]];
+  } },
+  { screen: 'result', phase: 'cleared', round: 'legendary', at: resultAt, see: resultShot(true, (r) => [S.resultCleared, S.resultSlain(r.slain.n), S.resultReward, S.resultWhole(units(r.reward)),
+    S.resultTreasure, S.resultTreasureX(r.treasure * 100), S.resultBossTotal, S.resultWhole(units(r.boss))], '#ffd04a') },
+  { screen: 'result', phase: 'failed', round: 'failed', at: resultAt, see: resultShot(false, (r) => [S.resultFailed, S.resultSlain(r.slain.n), S.resultBossLeft(r.left.hp, r.left.max)], '#ffd04a') },
+  { screen: 'kill', phase: 'popped', round: 'legendary', at: (b) => ({ n: killAt(b), ms: POPUP.pop[1] + 200 }), see: ({ f, ev }) => {
+    const p = popupOf(f, ev);
+    return [`"${S.reward(mult(ev.pay))}" under its chip "${chipOf(ev)}", TOTAL not yet paid`, !!p && p.c.y1 <= p.v.y0 + 1 && !boxOf(f, mult(ev.total)) && !!boxOf(f, mult(ev.total - ev.pay)), JSON.stringify(p)];
+  } },
+  { screen: 'kill', phase: 'flight', round: 'legendary', at: (b) => ({ n: killAt(b), ms: POPUP.fly[0] + 0.7 * (POPUP.fly[1] - POPUP.fly[0]) }), see: async ({ page, f, n, ev, ms }) => {
+    const held = popupOf(await p3Draw(page, n, POPUP.pop[1] + 200, ev), ev);
+    await p3Draw(page, n, ms, ev);
+    const p = popupOf(f, ev), to = boxOf(f, mult(ev.total - ev.pay));
+    const way = p && held && to ? (held.y - p.y) / (held.y - centreOf(to).y) : NaN;
+    return [`the popup is on its way to TOTAL (${(way * 100).toFixed(0)} % up), smaller`, way > 0.1 && way < 0.95 && p.v.px < held.v.px, JSON.stringify({ way, p, held, to })];
+  } },
+  // a plain kill ends as the popup lands: TOTAL's bump plays into the beat after it, at its 1.12× peak here
+  { screen: 'kill', phase: 'total', round: 'legendary', at: (b) => ({ n: killAt(b) + 1, ms: 0.35 * (POPUP.bump[1] - POPUP.bump[0]) }), see: async ({ page, f, n, ev, beats, ms }) => {
+    const total = mult(beats[n - 1].total);
+    const rest = boxOf(await p3Draw(page, n, POPUP.bump[1] - POPUP.bump[0] + 50, ev), total);
+    await p3Draw(page, n, ms, ev);
+    const b = boxOf(f, total), grown = b && rest ? b.px / rest.px : NaN;
+    return [`TOTAL is the new ${total}, bumped to ${grown.toFixed(2)}×`, grown > 1.07 && grown < 1.16 && Math.abs(b.x1 - rest.x1) <= 3, JSON.stringify({ b, rest })];
+  } },
+  { screen: 'giant', phase: 'hit', round: 'legendary', at: (b) => ({ n: bossHitAt3(b, false), ms: TL.hit.contact + 180 }), see: async ({ page, f, ev, before }) => {
+    const missing = missingOf(f, [S.giantBar(before.featureTier), S.lordHp(ev.bossHp, before.boss.maxHp), S.lordDamage(ev.dmg)]);
+    const bar = await giantBarRead(page, f);
+    const want = { red: ev.bossHp / before.boss.maxHp, ghost: (before.boss.hp - ev.bossHp) / before.boss.maxHp };
+    return [`its bar is red to ${(want.red * 100).toFixed(1)} % with a pale ghost of the ${(want.ghost * 100).toFixed(1)} % just lost, "${S.lordDamage(ev.dmg)}", no CRIT!`,
+      missing.length === 0 && !boxOf(f, S.critShout) && Math.abs(bar.red - want.red) < 0.01 && Math.abs(bar.ghost - want.ghost) < 0.01, JSON.stringify({ missing, bar, want })];
+  } },
+  { screen: 'giant', phase: 'crit', round: 'legendary', at: (b) => ({ n: bossHitAt3(b, true), ms: TL.hit.contact + TL.hit.bossCritStop + 140 }), see: async ({ page, f, ev, before }) => {
+    const missing = missingOf(f, [S.lordHp(ev.bossHp, before.boss.maxHp), S.critShout, S.lordDamage(ev.dmg)]);
+    const shout = boxOf(f, S.critShout), dmg = boxOf(f, S.lordDamage(ev.dmg));
+    const inside = shout ? (await p3Pixels(page, 'scene', shout.x0, shout.y0, shout.x1 - shout.x0, shout.y1 - shout.y0)).flat().filter((p) => isRgb(p, '#ff2a1a', 2)).length : 0;
+    return [`"${S.critShout}" in red over "${S.lordDamage(ev.dmg)}"`, missing.length === 0 && inside > 50 && centreOf(shout).y < centreOf(dmg).y, JSON.stringify({ missing, inside })];
+  } },
+  bannerShot('new-tier', '#ffd04a', (b) => ({ n: b.findIndex((x) => x.ahead?.stageInfo?.tier != null), ms: 1100 }), (ev) => stageTexts(ev.ahead.stageInfo)),
+  bannerShot('stronger', '#ff3a2a', (b) => ({ n: b.findLastIndex((x) => x.ahead?.stageInfo?.mult != null), ms: 1100 }), (ev) => stageTexts(ev.ahead.stageInfo)),
+  bannerShot('boss', '#b46aff', (b) => ({ n: b.findIndex((x) => x.e === 'boss'), ms: 1000 }), (ev) => [S.bossWord, S.giantAwakens, S.bossOdds(ev.banner.reward, ev.banner.treasureMax)]),
+  { screen: 'wheel', phase: 'spinning', round: 'legendary', at: (b) => ({ n: powerN(b), ms: TL.power.wheel.start + 800 }), see: async ({ page, f, n, ev, ms }) => {
+    const later = await p3Draw(page, n, ms + 60, ev);
+    const again = await p3Draw(page, n, ms, ev);
+    const [title, plate] = [S.wheelTitle, S.atkMult(ev.power.atk)];
+    return ['its title and tier, no result yet; the rings turn (the canvas changes in 60 ms, and back to the same frame)',
+      f.overlay && missingOf(f, [title, S.wheelTier(ev.power.tier), S.wheelTag.atk, S.wheelTag.hp]).length === 0 && !boxOf(f, plate) && later.hash !== f.hash && again.hash === f.hash, `${f.hash} ${later.hash} ${again.hash}`];
+  } },
+  { screen: 'wheel', phase: 'result', round: 'legendary', at: (b) => ({ n: powerN(b), ms: TL.power.wheel.plate + TL.power.wheel.platePop + 100 }), see: async ({ page, f, ev }) => {
+    const [atk, hp] = [S.atkMult(ev.power.atk), S.hpMult(ev.power.hp)];
+    const ring = await ringed(page, f, [atk, hp], atk, '#ffd04a');
+    return [`the plate "${atk}" and "${hp}" in its gold border, the title gone`, ring[0] && !boxOf(f, S.wheelTitle), ring[1]];
+  } },
+  tokenShot('atk', '#ff8a2a'), tokenShot('hp', '#5fd16a'), tokenShot('legion', '#b46aff'),
+  { screen: 'power', phase: 'ready', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).ready + 600 }; }, see: async ({ page, f, ev }) => {
+    const b = boxOf(f, S.readyForBattle);
+    const edge = b ? (await p3Pixels(page, 'scene', b.x0 - b.px, centreOf(b).y, b.px, 1))[0] : [];
+    return [`"${S.readyForBattle}" in its gold border, the soldier at its own ATK and HP`, !!b && edge.some((p) => isRgb(p, '#ffd04a'))
+      && missingOf(f, [S.soldierLine(ev.soldier.type, ev.soldier.level, String(ev.soldier.atk)), S.lordHp(ev.soldier.hp, ev.soldier.hp)]).length === 0, JSON.stringify(b)];
+  } },
+  { screen: 'walk', phase: 'monster', round: 'big', at: (b) => { const n = firstMonster(b), w = walkOf(b[n]); return { n, ms: (w.from + w.to) / 2 }; }, see: async ({ page, f, n, ev, ms }) => {
+    const w = walkOf(ev);
+    const [from, to] = [await p3Draw(page, n, w.from, ev), await p3Draw(page, n, w.to, ev)].map((x) => centreOf(creature(x, 'monster')).x);
+    await p3Draw(page, n, ms, ev);
+    const x = centreOf(creature(f, 'monster')).x;
+    return [`the monster is half way from its side to the middle (${((from - x) / (from - to) * 100).toFixed(0)} %)`, from - to > 20 && Math.abs((from - x) / (from - to) - 0.5) < 0.15, JSON.stringify({ from, x, to })];
+  } },
+  { screen: 'walk', phase: 'meet', round: 'big', at: (b) => ({ n: firstMonster(b) + 1, ms: 0 }), see: ({ f, ev }) => {
+    const sol = creature(f, 'soldier'), mon = creature(f, 'monster');
+    const middle = (sol.right + mon.left) / 2, gap = mon.left - sol.right;
+    return ['the soldier and the monster stand face to face in the middle of the window', ev.e === 'hit' && centreOf(sol).x < centreOf(mon).x && Math.abs(gap) < 0.1 * f.lane.w
+      && Math.abs(middle - f.lane.x - f.lane.w / 2) < 0.1 * f.lane.w, JSON.stringify({ sol, mon, gap, middle, lane: f.lane })];
+  } },
+];
+for (const size of P3_SIZES) {
+  const sz = `${size.width}x${size.height}`;
+  for (const round of [...new Set(P3_SHOTS.map((s) => s.round))]) {
+    const beats = P3_BEATS[round];
+    const shots = P3_SHOTS.filter((s) => s.round === round).map((s) => ({ ...s, ...s.at(beats) }));
+    await group(`part 3 shots ${sz} ${round}`, `force=${(P3_ROUNDS[round] ?? BIG_ROUND).force}&speed=1&beat=${shots[0].n}`, async ({ page }) => {
+      if (round === 'max') await capNextSpin(page);
+      await pressSpin(page);
+      await page.waitForFunction((n) => window.__legion.paused === n, shots[0].n);
+      await recordDrawn(page);
+      for (const { screen, phase, n, ms, see } of shots) {
+        const label = `part 3 ${sz} ${screen}-${phase}`;
+        const ev = beats[n];
+        const inBeat = n >= 0 && ms >= 0 && ms < beatMs(ev);
+        check(`${label}: ${Math.round(ms)} ms falls inside beat ${n} (${ev?.e})`, inBeat, `${beatMs(ev)}`);
+        if (!inBeat) continue;
+        const f = await p3Draw(page, n, ms, ev);
+        const [what, ok, detail] = await see({ page, f, n, ms, ev, beats, before: stateAt(beats, n - 1) });
+        check(`${label}: ${what}`, ok, detail);
+        // Review Focus 5: no word leaves the screen (the overlay's) or the battle window (the scene's).
+        const out = f.drawn.filter((d) => d.text?.trim() && (d.on === 'overlay' ? d.x0 < 0 || d.y0 < 0 || d.x1 > f.size[0] || d.y1 > f.size[1]
+          : d.x0 < f.win.x || d.y0 < f.win.y || d.x1 > f.win.x + f.win.w || d.y1 > f.win.y + f.win.h));
+        check(`${label}: every word is inside ${f.overlay ? 'the screen' : 'the battle window'}`, f.drawn.some((d) => d.text) && out.length === 0, JSON.stringify(out.slice(0, 3)));
+        await page.screenshot({ path: `shots/part3-${screen}-${phase}-${sz}.png` });
+      }
+    }, size, { scale: 3 });
+  }
+  // The Buy Feature cards are the page's own (no canvas): their entrance run to its end, then the middle one selected.
+  await group(`part 3 shots ${sz} buy`, '', async ({ page }) => {
+    await page.evaluate(() => document.fonts.load('16px Jersey'));
+    await page.click('#buy-btn');
+    await page.waitForSelector('#modal:not([hidden]) .buy-card');
+    const look = () => page.evaluate(async () => {
+      const ends = (a) => a.effect.getComputedTiming().endTime !== Infinity;
+      for (const a of document.getAnimations()) if (ends(a)) a.finish(); else { a.pause(); a.currentTime = 0; }
+      const rect = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      const card = document.querySelector('#modal .modal-card'), body = document.querySelector('#modal .modal-body');
+      return { modal: rect(card), scrolls: [card, body].some((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1),
+        cards: [...document.querySelectorAll('.buy-card')].map((c) => ({ ...rect(c), art: rect(c.querySelector('.buy-art')), parts: [...c.querySelectorAll('.buy-tier, .buy-line, .buy-go')].map(rect) })),
+        view: { x: 0, y: 0, w: innerWidth, h: innerHeight } };
+    });
+    const within = (a, b) => a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.w <= b.x + b.w + 0.5 && a.y + a.h <= b.y + b.h + 0.5;
+    const rest = await look();
+    check(`part 3 ${sz} buy-cards: three cards apart, each with its Giant and all its lines inside it, on the screen without scrolling`,
+      rest.cards.length === 3 && !rest.scrolls && within(rest.modal, rest.view) && rest.cards.every((c, i) => within(c, rest.modal) && c.art.w > 20 && c.art.h > 20
+        && [c.art, ...c.parts].every((p) => within(p, c)) && rest.cards.slice(i + 1).every((d) => !boxesHit(c, d))), JSON.stringify(rest));
+    await page.screenshot({ path: `shots/part3-buy-cards-${sz}.png` });
+    await page.focus('.buy-go[data-tier="2"]');
+    const sel = await look();
+    const grown = sel.cards.map((c, i) => c.w / rest.cards[i].w);
+    check(`part 3 ${sz} buy-selected: the selected card grows to 1.05×, the others sit back, all on the screen`,
+      Math.abs(grown[1] - 1.05) < 0.01 && grown[0] < 1 && grown[2] < 1 && sel.cards.every((c) => within(c, sel.view)), JSON.stringify({ grown, cards: sel.cards }));
+    await page.screenshot({ path: `shots/part3-buy-selected-${sz}.png` });
+  }, size, { scale: 3 });
 }
 
 await browser.close();

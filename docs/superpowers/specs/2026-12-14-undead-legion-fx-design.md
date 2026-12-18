@@ -100,6 +100,8 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
       = beat ms × 1.5 / speed, `src/playback.js`), its animation and sounds with it. Beat ms stay the design's units.
       The limit is now 30 s: the 90th percentile of seeds 1–2000 at 1×, in real ms, must be at most 30 s. The Boss
       fight's 10 s choice and 8 s Strike, Auto's waits and the idle SPIN button keep their real time.
+    - 2026-12-18: the owner raised the limit from 30 s to 33 s (the same 90th percentile, real ms), so each fighter keeps
+      a clear half-second walk-in to the middle of the window (Part 3). It measures 32,865 ms.
 17. **Part 2 also takes the demo's "转轴" (reels) and "SPIN 按钮" (SPIN button).**
     - The reels: losing cells dim to 35 %; winning cells get a gold frame and bounce twice, 120 ms apart; then the
       banner "INFANTRY LV1 SUMMONED!". This replaces R5's count label. A crystal near miss gives column 3 a pulsing
