@@ -153,11 +153,16 @@ const isPower = (p) => p != null && typeof p === 'object' && typeof p.full === '
 /** The tokens of a power-up, in order: ATK, HP, and LEGION when the soldier has a Legion Strength other than ×1. */
 const powerKinds = (power) => (power.legion != null ? ['atk', 'hp', 'legion'] : ['atk', 'hp']);
 /**
+ * A token below ×1 (a Legion Strength of ×0.87: the soldier gets weaker) is `plain` (the owner, 2026-12-18): grey, it flies
+ * in and its numbers roll down, with nothing that celebrates: no flash, sparks, aura, growth, wider HP bar or chime.
+ */
+const plainToken = (power, kind) => (kind === 'legion' && power.legion < 1 ? { plain: true } : {});
+/**
  * The wheel and the power-up of a beat with `power` (annotate's: the first Feature Spin soldier's summon, full, or a
  * later fighter's takeover, short), in beat ms from the beat's start; null for any other beat. { full, rate (the
  * wheel's speed, × the design's: 2 for both), pace (the power-up's: 2, or 1 for the short one; a duration of TL.power or
  * of the scene's effects takes 1 / pace of its ms), wheel (TL.power.wheel's moments at `rate`), tokens [{ kind, at (it
- * appears), arrive, roll [from, to] }], ready (READY FOR BATTLE's start; null in the short one), march [from, to], end
+ * appears), arrive, roll [from, to], plain (only on one below ×1: plainToken) }], ready (READY FOR BATTLE's start; null in the short one), march [from, to], end
  * (the beat's length) }. The full one: the wheel 0–3400, then the tokens one by one from 3800, READY (7325) and the march,
  * to 8725; the short one: the same wheel, then every token at once, their rolls together and the march, to 5700. The
  * beat's length, its tap marks, the overlay, the scene and the sounds all read it.
@@ -174,7 +179,7 @@ export function powerPlan(ev) {
     const at = wheel.end;
     const roll = [at + token, at + token + P.short.roll];
     const march = [roll[1], roll[1] + P.short.march];
-    return { full, rate, pace, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll] })), ready: null, march, end: march[1] };
+    return { full, rate, pace, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll], ...plainToken(ev.power, kind) })), ready: null, march, end: march[1] };
   }
   let t = wheel.end + P.lead / pace;
   const tokens = powerKinds(ev.power).map((kind) => {
@@ -182,7 +187,7 @@ export function powerPlan(ev) {
     const arrive = at + token / pace;
     const roll = [arrive, arrive + P.roll[kind] / pace];
     t = roll[1] + P.wait / pace;
-    return { kind, at, arrive, roll };
+    return { kind, at, arrive, roll, ...plainToken(ev.power, kind) };
   });
   const march = [t + P.ready.hold / pace, t + (P.ready.hold + P.march) / pace];
   return { full, rate, pace, wheel, tokens, ready: t, march, end: march[1] };
@@ -220,7 +225,8 @@ export function powerStats(power, sol) {
  * What the power-up `plan` (powerPlan) shows `ms` beat ms into its beat, the numbers from `stats` (powerStats): { atk,
  * hp (the label's numbers, rolling 1 − (1 − k)³), bar (the HP bar's width, × a fighter's), scale (the soldier's), aura
  * (the last token in: 'atk' | 'hp' | 'legion', 'ready' from READY, null before the first and from the march), arrived
- * (how many tokens are in) }. Rolls that share their time (the short one's) run as one.
+ * (how many tokens are in) }. A plain token (below ×1) moves only the numbers: the bar, the scale and the aura stay as
+ * the tokens before it left them. Rolls that share their time (the short one's) run as one.
  */
 export function powerShown(plan, stats, ms) {
   const P = TL.power;
@@ -249,14 +255,15 @@ export function powerShown(plan, stats, ms) {
   const hp = Math.round(run(stats.hp[0], stages({ hp: stats.hp[1], legion: stats.hp[2] })));
   const marching = ms >= plan.march[0];
   const back = k01((ms - plan.march[0]) / (plan.march[1] - plan.march[0]));
-  const wide = run(1, stages({ hp: P.bar.hp, legion: P.bar.legion }));
+  const wide = run(1, stages({ hp: P.bar.hp, legion: plan.tokens.some((tk) => tk.plain) ? P.bar.hp : P.bar.legion }));
   const bar = marching ? wide + (1 - wide) * back : wide;
   const inSoFar = plan.tokens.filter((tk) => ms >= tk.arrive);
   const arrived = inSoFar.length;
+  const raised = inSoFar.filter((tk) => !tk.plain);
   let scale = 1;
-  inSoFar.forEach((tk, n) => { scale += (P.scale[Math.min(n + 1, P.scale.length - 1)] - scale) * k01(((ms - tk.arrive) * plan.pace) / P.grow); });
+  raised.forEach((tk, n) => { scale += (P.scale[Math.min(n + 1, P.scale.length - 1)] - scale) * k01(((ms - tk.arrive) * plan.pace) / P.grow); });
   if (marching) scale += (1 - scale) * k01(((ms - plan.march[0]) * plan.pace) / P.shrink);
-  const aura = marching || !arrived ? null : plan.ready != null && ms >= plan.ready ? 'ready' : inSoFar.at(-1).kind;
+  const aura = marching || !raised.length ? null : plan.ready != null && ms >= plan.ready ? 'ready' : raised.at(-1).kind;
   return { atk, hp, bar, scale, aura, arrived };
 }
 

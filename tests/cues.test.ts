@@ -495,6 +495,18 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     cuesOf(5, 4).forEach((x: any, k: number) => expect(x.args[0].at).toBeCloseTo(cuesOf(5, 1)[k].args[0].at / 4, 9))
   })
 
+  it('a LEGION token below ×1 whooshes in but has no chime, full and short', () => {
+    const b = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 87 },
+      { e: 'summon', world: 'feature', soldier: hero(1, { strength: 87 }), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2, { strength: 87 }), queued: true },
+      { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    const of = (i: number) => beatCues(b[i], stateAt(b, i - 1), { i, speed: 1 })
+    expect(beatMsOf(of(2), 'tokenIn')).toEqual([3800, 4975, 6200])
+    expect(beatMsOf(of(2), 'powerUp')).toEqual([4350, 5525])
+    expect(beatMsOf(of(2), 'readyFanfare')).toEqual([7325])
+    expect(beatMsOf(of(5), 'tokenIn')).toEqual([3400, 3400, 3400])
+    expect(beatMsOf(of(5), 'powerUp')).toEqual([4500, 4500])
+  })
+
   it('a late start or a tap drops the sounds it passed (the beat has tap marks), never a burst of ticks', () => {
     expect(tapMarks(full)).toEqual([2925, 3400, 7325, 8725])
     const c = cuesOf(2)

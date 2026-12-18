@@ -3323,6 +3323,39 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     expect(texts(frame(FULL_ST, full, P.ready + 50, { reduced: true }).calls)).toContain(S.readyForBattle)
   })
 
+  it('a LEGION token below ×1 is plain grey: it flies in and the numbers roll down, with no flash, sparks or aura of its own, full and short', () => {
+    const GREY = '#a89fb8', PURPLE = '#b46aff'
+    const weak = { strength: 87, hp: 1_670, atk: 766 }
+    const list = (extra: object) => annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 87 },
+      { e: 'summon', world: 'feature', soldier: hero(1, extra), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2, extra), queued: true },
+      { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    const w = list(weak), strong = list({})
+    const flashes = (calls: Call[]) => calls.filter(([k, x]) => k === '=fillStyle' && /^rgba\((255, 138, 42|95, 209, 106|180, 106, 255|255, 208, 74)/.test(String(x[0]))).map(([, x]) => String(x[0]).slice(5, 18))
+    for (const i of [2, 5]) {
+      const legion = powerPlan(w[i]).tokens[2]
+      const pace = powerPlan(w[i]).pace
+      const at = (beats: any[], ms: number) => frame(stateAt(beats, i - 1), beats[i], ms).calls
+      // at rest in the sky: its word on a grey chip, dark ink, where the purple one stands
+      const rest = at(w, legion.at + 520 / pace)
+      expect(texts(rest), `${i}`).toContain('LEGION ×0.87')
+      expect(rectsIn(rest, GREY).length, `${i}`).toBe(1)
+      expect(rectsIn(rest, PURPLE), `${i}`).toEqual([])
+      expect(rectsIn(at(strong, legion.at + 520 / pace), PURPLE).length, `${i}`).toBe(1)
+      const chip = rectsIn(rest, GREY)[0]
+      const word = textAt(rest, 'LEGION ×0.87')!
+      expect(word.x > chip[0] && word.x < chip[0] + chip[2] && word.y > chip[1] && word.y < chip[1] + chip[3]).toBe(true)
+      // as it lands: no flash in its colour, no sparks in its colour, no purple aura
+      const land = at(w, legion.arrive + 100 / pace)
+      expect(rectsIn(land, GREY), `${i}`).toEqual([])
+      expect(rectsIn(land, PURPLE), `${i}`).toEqual([])
+      expect(flashes(land), `${i}`).toEqual(i === 2 ? [] : flashes(land).filter((x) => x.startsWith('95, 209'))) // (the short one's HP lands with it)
+      expect(rectsIn(at(strong, legion.arrive + 100 / pace), PURPLE).length, `${i}`).toBeGreaterThan(40)
+      expect(flashes(at(strong, legion.arrive + 100 / pace)), `${i}`).toEqual(['180, 106, 255'])
+      // its numbers end lower
+      expect(texts(at(w, legion.roll[1] + 5)), `${i}`).toEqual(expect.arrayContaining([S.soldierLine(1, 1, '766'), S.lordHp(1_670, 1_670)]))
+    }
+  })
+
   it('a resting token stands clear of the soldier\'s labels (right of them) at 320×568, 390×844 and 844×390', () => {
     for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) for (const i of [0, 1, 2]) {
       const tag = `${w}×${h}@${dpr} ${TOKENS[i]}`

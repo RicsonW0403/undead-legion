@@ -1,7 +1,7 @@
 // Finds a seeded round of a given shape and prints a ?force= string that replays it exactly in local mode, with the
 // beat indexes worth a screenshot. Every draw of the round (and of its reel layout) is recorded as label:value, so
 // src/local-backend.js forcedDraw serves them back in order; the string is checked by replaying it here first.
-// Usage: node tools/force-round.mjs [long|takeover|chest|feature|boss|bossFail|revive|horn|crit|counter|stage|woundedHeal|bigWin|mega|epic|legendary|bossFail3] [maxSeed=20000; legendary 200000]
+// Usage: node tools/force-round.mjs [long|takeover|chest|feature|boss|bossFail|revive|horn|crit|counter|stage|woundedHeal|bigWin|mega|epic|legendary|bossFail3|legionUp] [maxSeed=20000; legendary 200000]
 //   long:     the longest round that enters Feature Spin from a chest and comes back (for tools/perf-check.mjs)
 //   takeover: a short round with a Feature Spin takeover
 //   chest:    a short round with a heal and a gold chest
@@ -21,6 +21,7 @@
 //             the Giant and wins 1,000× or more, uncapped, with a crit and a plain hit that leave it standing, a stage
 //             banner of both kinds (a new tier, and from stage 6) and a kill popup with nothing after it (popupKill)
 //   bossFail3: the shortest tier 3 Feature Spin that ends with the Giant standing
+//   legionUp: the shortest round whose first Feature Spin soldier has a Legion Strength above ×1 (legendary's is below)
 // No shape caps: no seed in 1-200000 reaches 5,000× (legion-test draws MAX WIN from a synthetic capped round).
 import { pathToFileURL } from 'node:url';
 import { playRound } from '../server/engine.ts';
@@ -87,6 +88,7 @@ const SHAPES = {
   epic: { ok: ev => ev.at(-1).total >= 200 * PAY_UNIT && onlyBig(ev) === 2, score: ev => -ev.length },
   legendary: { ok: isLegendary, score: ev => -ev.length, seeds: 200_000 }, // rare: 8 of seeds 1-200000 fell a tier 3 Giant
   bossFail3: { ok: ev => tier3Exit(ev)?.cleared === false && has(ev, 'boss'), score: ev => -ev.length },
+  legionUp: { ok: ev => annotate(ev).find(x => x.power?.full)?.power.legion > 1, score: ev => -ev.length },
 };
 
 /** A draw that records every (label, value) it serves. */

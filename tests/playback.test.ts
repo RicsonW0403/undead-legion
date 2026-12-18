@@ -1264,6 +1264,37 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(powerShown(q, s2, 5100 + 295).scale).toBeGreaterThan(1)
   })
 
+  it('a LEGION token below ×1 is plain: the numbers roll down, and it brings no aura, growth or wider bar, full and short', () => {
+    // ×0.87: 880 → 766 ATK, 1,920 → 1,670 HP
+    const weak = { hp: 1_670, atk: 766, strength: 87 }
+    const a = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 87 },
+      { e: 'summon', world: 'feature', soldier: hero(1, weak), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2, weak), queued: true },
+      { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    for (const b of [a[2], a[5]]) {
+      const p = powerPlan(b)
+      expect(p.tokens.map((k: any) => [k.kind, k.plain === true]), b.e).toEqual([['atk', false], ['hp', false], ['legion', true]])
+      expect(p.end, 'no longer and no shorter').toBe(b.e === 'summon' ? 8725 : 5700)
+      const stats = powerStats(b.power, hero(1, weak))
+      expect(stats).toEqual({ atk: [110, 880, 766], hp: [320, 1_920, 1_670] })
+      const legion = p.tokens[2]
+      expect(powerShown(p, stats, legion.roll[1]), b.e).toMatchObject({ atk: 766, hp: 1_670, arrived: 3 })
+      const done = powerShown(p, stats, legion.roll[1] - 1) // (the short one marches off as its rolls end)
+      expect(done, b.e).toMatchObject({ arrived: 3, aura: 'hp' })
+      expect(done.scale, b.e).toBeCloseTo(1.14, 6) // two tokens' growth
+      expect(done.bar, b.e).toBeCloseTo(TL.power.bar.hp, 3)
+      if (b.e === 'summon') {
+        const before = powerShown(p, stats, legion.arrive - 1), mid = powerShown(p, stats, legion.arrive + 100)
+        expect(before).toMatchObject({ atk: 880, hp: 1_920, aura: 'hp' })
+        expect(mid.atk).toBeLessThan(880)
+        expect(mid.atk).toBeGreaterThan(766)
+        expect(mid).toMatchObject({ aura: 'hp', scale: before.scale, bar: before.bar })
+        expect(powerShown(p, stats, p.ready)).toMatchObject({ aura: 'ready' })
+      }
+    }
+    // above ×1 nothing is plain
+    for (const b of annotate(events()).filter((x: any) => x.power)) expect(powerPlan(b).tokens.some((k: any) => k.plain)).toBe(false)
+  })
+
   it('the rolls start from the rules\' own base stats for every soldier, multiplier and Legion Strength the default rules can draw', () => {
     // Infantry I, HP ×2, Legion Strength ×0.71 (tier 1, three soldiers): 180 → 360 → 256, never 181 → 361 → 256
     expect(powerStats({ atk: 2, hp: 2, legion: 0.71 }, { atk: 85, hp: 256 })).toEqual({ atk: [60, 120, 85], hp: [180, 360, 256] })

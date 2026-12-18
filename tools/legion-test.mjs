@@ -77,7 +77,7 @@
 //   words (each inside the screen, or the battle window) and a colour, a place or a size read off that frame. Shots:
 //   shots/part3-<screen>-<phase>-<size>.png: bigwin-{big,mega,epic,legendary,final}, maxwin-{slam,end} (the synthetic
 //   capped round), result-{cleared,failed}, kill-{popped,flight,total}, giant-{hit,crit}, banner-{new-tier,stronger,boss},
-//   wheel-{spinning,result}, power-{atk,hp,legion,ready}, walk-{monster,meet}, and the page's own buy-{cards,selected}.
+//   wheel-{spinning,result}, power-{atk,hp,legion,legion-up,ready}, walk-{monster,meet}, and the page's own buy-{cards,selected}.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -2357,8 +2357,8 @@ for (const size of [LANDSCAPE, PORTRAIT]) {
 // ---------- Part 3's shots at a phone's pixel ratio (DPR 3): every demo screen, held on a beat and drawn with __legion.show ----------
 // shots/part3-<screen>-<phase>-<size>.png at 390×844, 844×390 and 320×568. Each moment comes from src/playback.js's own
 // timelines, a little after its pop, flash and shake, so the words can be read. The forced rounds: BIG_ROUND, then mega,
-// epic, legendary (a tier 3 Feature Spin that fells the Giant) and bossFail3 of tools/force-round.mjs.
-const P3_ROUNDS = { big: BIG_ROUND, mega: findRound('mega'), epic: findRound('epic'), legendary: findRound('legendary'), failed: findRound('bossFail3') };
+// epic, legendary (a tier 3 Feature Spin that fells the Giant), bossFail3 and legionUp of tools/force-round.mjs.
+const P3_ROUNDS = { big: BIG_ROUND, mega: findRound('mega'), epic: findRound('epic'), legendary: findRound('legendary'), failed: findRound('bossFail3'), legionUp: findRound('legionUp') };
 const P3_BEATS = Object.fromEntries(Object.entries(P3_ROUNDS).map(([k, r]) => [k, playbackBeats(r.events)]));
 P3_BEATS.max = MAX_BEATS; // BIG_ROUND's, capped (capNextSpin)
 const P3_SIZES = [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }];
@@ -2488,13 +2488,13 @@ const bannerShot = (phase, color, at, lines) => ({ screen: 'banner', phase, roun
 const powerN = (b) => b.findIndex((x) => x.power?.full === true);
 const tokenWord = (kind, p) => (kind === 'atk' ? S.atkMult(p.atk) : kind === 'hp' ? S.hpMult(p.hp) : S.legionToken(p.legion));
 /** A power-up token at rest, dropped in and about to fly: its word on its chip's colour, right of the soldier's middle. */
-const tokenShot = (kind, color) => ({ screen: 'power', phase: kind, round: 'legendary',
+const tokenShot = (kind, color, { phase = kind, round = 'legendary', is = () => true } = {}) => ({ screen: 'power', phase, round,
   at: (b) => { const n = powerN(b), p = powerPlan(b[n]); return { n, ms: p.tokens.find((tk) => tk.kind === kind).at + TL.power.enter / p.pace }; },
   see: async ({ page, f, ev }) => {
     const str = tokenWord(kind, ev.power), b = boxOf(f, str);
     const fill = b ? (await p3Pixels(page, 'scene', b.x0 - 0.15 * b.px, centreOf(b).y, 1, 1))[0][0] : [0, 0, 0];
     const sol = f.drawn.findLast((d) => d.picture?.startsWith('soldier-'));
-    return [`"${str}" on ${color}, over the soldier`, !!b && !f.overlay && isRgb(fill, color) && !!sol && centreOf(b).x > centreOf(sol).x, `${JSON.stringify(b)} ${fill}`];
+    return [`"${str}" on ${color}, over the soldier`, is(ev.power) && !!b && !f.overlay && isRgb(fill, color) && !!sol && centreOf(b).x > centreOf(sol).x, `${JSON.stringify(b)} ${fill}`];
   } });
 const firstMonster = (b) => b.findIndex((x) => x.e === 'monster');
 /** The soldier's or the monster's picture as drawn, `left` and `right` its own art's edges (a sheet's frame has wide margins round it). */
@@ -2575,7 +2575,9 @@ const P3_SHOTS = [
     const ring = await ringed(page, f, [atk, hp], atk, '#ffd04a');
     return [`the plate "${atk}" and "${hp}" in its gold border, the title gone`, ring[0] && !boxOf(f, S.wheelTitle), ring[1]];
   } },
-  tokenShot('atk', '#ff8a2a'), tokenShot('hp', '#5fd16a'), tokenShot('legion', '#b46aff'),
+  tokenShot('atk', '#ff8a2a'), tokenShot('hp', '#5fd16a'),
+  // the LEGION token: plain grey below ×1 (the soldier gets weaker), purple above it
+  tokenShot('legion', '#a89fb8', { is: (p) => p.legion < 1 }), tokenShot('legion', '#b46aff', { phase: 'legion-up', round: 'legionUp', is: (p) => p.legion > 1 }),
   { screen: 'power', phase: 'ready', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).ready + 300 }; }, see: async ({ page, f, ev }) => {
     const b = boxOf(f, S.readyForBattle);
     const edge = b ? (await p3Pixels(page, 'scene', b.x0 - b.px, centreOf(b).y, b.px, 1))[0] : [];

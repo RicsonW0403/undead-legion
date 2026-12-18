@@ -700,6 +700,7 @@ const POWER = {
   atk: { fill: '#ff8a2a', ink: '#07040a', aura: ['#a8400a', '#ff8a2a', '#fff3b0'], flash: [255, 138, 42] },
   hp: { fill: '#5fd16a', ink: '#07040a', aura: ['#1a6a2a', '#5fd16a', '#d8ffe0'], flash: [95, 209, 106] },
   legion: { fill: '#b46aff', ink: '#ffffff', aura: ['#5a2a9a', '#b46aff', '#fff3b0'], flash: [180, 106, 255] },
+  plain: { fill: '#a89fb8', ink: '#07040a' }, // a token below ×1 (playback's plainToken): nothing celebrates it
   ready: { aura: ['#a87a10', '#ffd04a', '#fff6c8'], flash: [255, 208, 74] },
   flash: { ms: 350, token: 0.36, ready: 0.4 }, sparks: 40, sparkMs: 600, rise: 700, aura: { w: 1.9, h: 1.33 }, pop: 300, peak: 1.15, least: 9,
 };
@@ -951,7 +952,7 @@ export function beatFx(beat, t, reduced, speed = 1) {
  * colour or READY's gold, fading over POWER.flash.ms (at the plan's pace): { rgb, alpha }, or null.
  */
 function powerFlash(plan, ms) {
-  const starts = plan.tokens.map(tk => ({ at: tk.arrive, rgb: POWER[tk.kind].flash, peak: POWER.flash.token }));
+  const starts = plan.tokens.filter(tk => !tk.plain).map(tk => ({ at: tk.arrive, rgb: POWER[tk.kind].flash, peak: POWER.flash.token }));
   if (plan.ready != null) starts.push({ at: plan.ready, rgb: POWER.ready.flash, peak: POWER.flash.ready });
   const age = f => (ms - f.at) * plan.pace;
   const on = starts.filter(f => age(f) >= 0 && age(f) < POWER.flash.ms).at(-1);
@@ -3330,7 +3331,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * The power-up (`plan`, powerPlan; beat `b`'s `power`) of soldier `sol` standing at `from`, `ms` into its beat: its
    * aura in the last token's colour (gold from READY) behind it, scaled 1.08 / 1.14 / 1.2 as the tokens arrive, its
    * labels rolling from its base ATK and HP to its own (powerShown), the HP bar stretching; each token's 40 sparks from
-   * its body as it arrives; over the march it walks to the middle, meetAt('soldier'). The tokens fly to where it is drawn now,
+   * its body as it arrives (a plain one's, below ×1, have none); over the march it walks to the middle, meetAt('soldier'). The tokens fly to where it is drawn now,
    * so they follow it wherever its place is. Every effect's age is in the design's ms: the beat's × the plan's pace.
    */
   function powerUp(st, b, plan, ms, sol, from, { rise = 1, labels = 1 } = {}) {
@@ -3346,7 +3347,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const B = labelBlock(L);
     const room = soldierRoom();
     drawSoldier(view, to, { walk: w.dx, dy: w.dy, sx: shown.scale, sy: shown.scale, rise, labels, barW: Math.min(room, Math.round(B.barW * shown.bar)) });
-    plan.tokens.forEach((tk, i) => powerSparks(seed + 17 * (i + 1), mid(box), bodyY(box), (ms - tk.arrive) * plan.pace, POWER[tk.kind].fill));
+    plan.tokens.forEach((tk, i) => { if (!tk.plain) powerSparks(seed + 17 * (i + 1), mid(box), bodyY(box), (ms - tk.arrive) * plan.pace, POWER[tk.kind].fill); });
     const top = st.boss ? bossMeter().bottom : L.laneTop + L.hudH; // the tokens keep under the Giant's bar
     // Where the soldier's labels end on the right (drawLabels centres its widest row on the art, kept in the lane).
     const widest = Math.max(textWidth(S.soldierLine(view.type, levelOf(view), shownHp(view.atk)), typeSize ?? B.typeSize),
@@ -3425,7 +3426,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       const z = v => Math.max(1, Math.round(v * sc));
       const w = z(p.w), h = z(m.h), bd = z(m.bd);
-      const look = POWER[tk.kind];
+      const look = tk.plain ? POWER.plain : POWER[tk.kind];
       faded(alpha, () => {
         const bx = Math.round(x - w / 2), by = Math.round(y - h / 2);
         ctx.fillStyle = '#07040a';
