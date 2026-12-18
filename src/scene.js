@@ -1893,6 +1893,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   let labelGap = null;
   /** The front soldier's label block this frame (device px: the lane's left half, from its labels' top to its head), or null. */
   let frontLabels = null;
+  /** The area kept clear for the labels of the front soldier standing at `box` (frontLabels). */
+  const labelsArea = box => ({ left: L.laneX, right: soldierRightEdge(), top: box.top - labelsOver() - L.font, bottom: box.top });
   /** The queue's "?" marks held back this frame until the front soldier is drawn (drawQueue), or null to draw at once. */
   let queueMarks = null;
   /** How far a label block reaches over its fighter's head (device px): its rows, the gaps between them and under it. */
@@ -2673,7 +2675,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const solBox = soldierArt(sol, first) ?? boxAt(first);
     const monBox = monsterArt(mon, last) ?? boxAt(last);
     // Its labels stay over where it stands (whatever its pose): the queue's "?" keeps clear of them (hiddenMark).
-    frontLabels = soldierName(sol) ? { left: L.laneX, right: soldierRightEdge(), top: solBox.top - labelsOver() - L.font, bottom: solBox.top } : null;
+    frontLabels = soldierName(sol) ? labelsArea(solBox) : null;
     const reachTo = target => Math.max(0, target.left - solBox.right);
     // The fourth attack cell lands at contact and holds through hit-stop.
     function attackFrame(contact) {
@@ -3331,6 +3333,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const w = walkIn(walkOf(b), ms, from.x - to.x, num(sol.id)); // the demo's march is linear
     const rest = moved(soldierArt(view, to) ?? boxAt(to), w.dx, 0);
     const box = moved(rest, 0, w.dy);
+    frontLabels = labelsArea(rest); // it is the front soldier now: the queue's "?" keeps clear of its labels
     const seed = (num(sol.id) * 131 + num(sol.atk) * 7 + num(sol.hp)) | 0;
     if (shown.aura) aura(box, shown.aura === 'ready' ? POWER.ready.aura : POWER[shown.aura].aura, ms, seed);
     const B = labelBlock(L);

@@ -3323,8 +3323,8 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
         expect(Math.abs(g.x - centre - 4 * L.s), `${tag} tier ${tier}`).toBeLessThanOrEqual(1)
         expect(Math.abs(g.x - (s.x + s.w) - 8 * L.s), `${tag} tier ${tier}`).toBeLessThanOrEqual(1)
         expect(g.x + g.w, `${tag} tier ${tier}`).toBeLessThanOrEqual(L.laneX + L.laneW)
-        // (this 320 px scene is short: there its bar caps it; tools/legion-test.mjs checks the page's own sizes)
-        if (size[0] > 320) expect(g.h / (24 * L.s), `${tag} tier ${tier}`).toBeGreaterThanOrEqual(1.8)
+        // At 320×568 the room under its bar caps it at 1.42–1.44 (as before it moved), short of the 1.8 it keeps elsewhere.
+        expect(g.h / (24 * L.s), `${tag} tier ${tier}`).toBeGreaterThanOrEqual(size[0] === 320 ? 1.41 : 1.8)
       }
     })
   })
@@ -3498,6 +3498,30 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
           const [l, right] = lineExtent(calls, str)
           if (right - l < L.laneX + L.laneW - centre - 2 * L.pad) expect(l, `${tag} ${str}`).toBeGreaterThanOrEqual(centre)
           expect(right, `${tag} ${str}`).toBeLessThanOrEqual(L.laneX + L.laneW)
+        }
+      }
+    })
+  })
+
+  it('a takeover\'s power-up: the "?" of the soldier next in the queue stays off its HP number and bar', () => {
+    const hero = (id: number) => sol({ id, type: 2, level: 2, hp: 2_304, atk: 1_056, hpMult: 600, atkMult: 800, strength: 120, revived: false })
+    const a = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 3, strength: 120 },
+      ...[1, 2, 3].map((id) => ({ e: 'summon', world: 'feature', soldier: hero(id), queued: id > 1 })), { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    const plan = powerPlan(a[6])
+    each((size, dpr, tag) => {
+      for (const ms of [plan.tokens[0].at + 300, plan.march[0] - 10, plan.march[0] + 200]) {
+        const { calls } = frame(stateAt(a, 5), a[6], ms, size, dpr, true)
+        let font: unknown
+        const boxes = (hit: (x: string) => boolean) => calls.flatMap(([k, x]) => {
+          if (k === '=font') font = x[0]
+          if (k !== 'fillText' || !hit(String(x[0]))) return []
+          const px = fontPx(font), hw = String(x[0]).length * 0.3 * px
+          return [[Number(x[1]) - hw, Number(x[2]) - px / 2, Number(x[1]) + hw, Number(x[2]) + px / 2]]
+        })
+        const marks = boxes((x) => x === S.boostHidden)
+        expect(marks.length, tag).toBeGreaterThan(0)
+        for (const m of marks) for (const b of [...boxes((x) => /^[\d,]+ ?\//.test(x)), ...barRects(calls, '#4CFF7A').map(([x, y, w, h]) => [x, y, x + w, y + h])]) {
+          expect(m[0] < b[2] && b[0] < m[2] && m[1] < b[3] && b[1] < m[3], `${tag} ${ms}: ${m} on ${b}`).toBe(false)
         }
       }
     })
