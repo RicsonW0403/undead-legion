@@ -539,7 +539,8 @@ describe('game feel beats', () => {
     calls.length = 0
     calls.length = 0
     sc.render({ ...base, mult: 0 }, { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100 }, at250)
-    expect(texts(calls).some((t) => t.includes(' kills ×'))).toBe(false)
+    expect(texts(calls)).toContain(S.reward(mult(1_000))) // its popup is up, with no streak chip over it at ×1
+    expect(texts(calls).some((t) => /^streak/i.test(t))).toBe(false)
     calls.length = 0
     const boosted = sol(2, { hpMult: 1200, atkMult: 1000 })
     sc.render({ ...initialState() }, { e: 'summon', world: 'normal', soldier: boosted, queued: false }, 0.9)
@@ -675,6 +676,7 @@ describe('V7.2 beats', () => {
     expect(everywhere(feature, cases[0][2], 1, 'Legion Strength ×0.87')).toBe(true)
     expect(everywhere(feature, cases[1][2], 1, 'Lone Soldier ×1.63')).toBe(true)
     expect(nowhere(feature, cases[0][2], 0, 'Legion Strength ×0.87')).toBe(true)
+    for (const t of [0.3, 0.9]) expect(everywhere(feature, cases[0][2], t, 'Legion Strength ×0.87'), `it stays up at ${t}`).toBe(true)
     // the first opening summon enters the fight: its boosts and Legion Strength are revealed
     expect(everywhere(legion, cases[2][2], 0.9, 'HP ×4')).toBe(true)
     expect(everywhere(legion, cases[2][2], 0.9, 'Legion Strength ×0.87')).toBe(true)
@@ -2638,6 +2640,28 @@ describe('the speed button on small phones', () => {
       if (b) expect(meets(line, [b.x, b.y, b.x + b.w, b.y + b.h].map((v: number) => v * dpr)), at).toBe(false)
     }
   })
+  it('a kill\'s popup never passes under the button on its way to TOTAL (390×673, 844×293): it rises into the stats bar first, then goes across', () => {
+    for (const [w, h, inWindow] of [[390, 673, [56, 40]], [844, 293, [56, 30]]] as const) for (const dpr of [1, 3]) for (const config of [0, 20, 24]) {
+      const st = { ...fight(2, 2, config), streak: 29, total: 2_000_000 }
+      const b = { e: 'kill', pay: 44_800, total: 2_044_800, streak: 30, mult: 200, ahead: { chests: [], stage: null } }
+      const value = S.reward(mult(44_800)), chip = S.streakChip(30, 2)
+      let last = Infinity
+      for (let ms = 920; ms < 1380; ms += 10) {
+        const calls: Call[] = []
+        const { sc } = page(w, h, dpr, calls, inWindow as [number, number])
+        ;(globalThis as any).devicePixelRatio = dpr
+        try { sc.render(st, b, ms / beatMs(b)) } finally { delete (globalThis as any).devicePixelRatio }
+        const at = `${w}x${h}@${dpr} config ${config} ${ms} ms`
+        const sp = sc.layout().speed
+        expect(sp, at).not.toBeNull()
+        const button = [sp.x, sp.y, sp.x + sp.w, sp.y + sp.h].map((v: number) => v * dpr)
+        const v = lineBox(calls, value)
+        for (const r of [v, lineBox(calls, chip)]) expect(meets(r, button), `${at}: ${r} under the button ${button}`).toBe(false)
+        expect(v[1], at).toBeLessThanOrEqual(last + 1) // always rising
+        last = v[1]
+      }
+    }
+  })
   it('the Armored Giant\'s bar clears the button in the window\'s corner (390×673), and spans the window once it is in the top bar (320×397)', () => {
     const max = RULES.boss.hp[2]
     const giant = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 },
@@ -3456,13 +3480,24 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
     const st = normal({ soldier: big, monster: beast })
     const rise = { e: 'monster', world: 'normal', stage: 1, ...beast, protected: false }
     const take = { e: 'takeover', soldier: 1 }
-    const cases: [string, object, any, number[]][] = [
+    const cases: [string, any, any, number[]][] = [
       ['rest', st, null, [0]],
       ['hit', st, { e: 'hit', dmg: 1, crit: false, monsterHp: 99_998 }, [90, 220, 400]],
       ['counter', st, { e: 'counter', dmg: 1, soldierHp: 12_344 }, [150, 270, 450]],
       ['monster', normal({ soldier: big }), rise, [450, 550, 675, 800, 925, 1050]],
       ['takeover', feature({ soldier: null, monster: beast, queue: [{ ...big, revived: true }] }), take, [850, 1000]],
     ]
+    // the walks with a timeline of their own: the opening summon's, and a power-up's march, full and short
+    const open = { e: 'summon', world: 'normal', soldier: big, queued: false, from: [0, 1, 2] }
+    const boosted = (id: number) => ({ ...big, id, hpMult: 600, atkMult: 800, strength: 120, revived: false })
+    const run = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 120 },
+      { e: 'summon', world: 'feature', soldier: boosted(1), queued: false }, { e: 'summon', world: 'feature', soldier: boosted(2), queued: true },
+      { ...rise, world: 'feature' }, { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    for (const [name, state, b] of [['opening summon', normal({ soldier: null }), open], ['full march', stateAt(run, 1), run[2]], ['short march', stateAt(run, 5), run[6]]] as const) {
+      const w = walkOf(b)!
+      cases.push([name, state, b, [w.from + 1, (w.from + w.to) / 2, w.to - 1]])
+    }
+    expect(powerPlan(run[2])!.full && !powerPlan(run[6])!.full).toBe(true)
     each((size, dpr, tag) => {
       for (const [name, state, b, times] of cases) for (const ms of times) {
         const at = `${tag} ${name} ${ms}`
@@ -3475,15 +3510,15 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
             top: Math.min(...calls.filter(([k, a]) => k === 'fillText' && String(a[0]).startsWith(line)).map(([, a]) => Number(a[2]))) }
         }
         const s = side('Heavy Armour', (x) => /^12,?34\d ?\//.test(x), '#4CFF7A')
-        const m = side('Death Knight', (x) => /^99,?99\d ?\//.test(x), '#C07BFF')
-        expect(Math.max(...s.rows.map((r) => r[1])), at).toBeLessThanOrEqual(Math.min(...m.rows.map((r) => r[0])))
-        for (const [l, r] of [...s.rows, ...m.rows]) {
+        const m = state.monster || b?.e === 'monster' ? side('Death Knight', (x) => /^99,?99\d ?\//.test(x), '#C07BFF') : null // (none at an opening)
+        if (m) expect(Math.max(...s.rows.map((r) => r[1])), at).toBeLessThanOrEqual(Math.min(...m.rows.map((r) => r[0])))
+        for (const [l, r] of [...s.rows, ...(m?.rows ?? [])]) {
           expect(l, at).toBeGreaterThanOrEqual(L.laneX)
           expect(r, at).toBeLessThanOrEqual(L.laneX + L.laneW)
         }
-        for (const one of [s, m]) expect(one.top, at).toBeGreaterThan(L.laneTop + L.hudH)
+        for (const one of m ? [s, m] : [s]) expect(one.top, at).toBeGreaterThan(L.laneTop + L.hudH)
         // and the type lines never draw under 9 CSS px
-        for (const line of ['Heavy Armour', 'Death Knight']) expect(typePx(calls, line) / dpr, `${at} ${line}`).toBeGreaterThanOrEqual(9)
+        for (const line of ['Heavy Armour', ...(m ? ['Death Knight'] : [])]) expect(typePx(calls, line) / dpr, `${at} ${line}`).toBeGreaterThanOrEqual(9)
       }
       const giant = frame(feature({ soldier: big, boss: { hp: 900, maxHp: 900, counter: 5 } }), null, 0, size, dpr, true)
       expect(typePx(giant.calls, 'Heavy Armour') / dpr, `${tag} beside the Giant`).toBeGreaterThanOrEqual(9)

@@ -620,4 +620,49 @@ describe('Skip or STOP in the middle of an overlay (Review Focus 3)', () => {
       expect(overlayAt(...(renders.at(-1) as [any, any, number, number]))).toBeNull()
     })
   }
+
+  const hero = { id: 1, type: 1, level: 1, hp: 2_304, atk: 1_056, hpMult: 600, atkMult: 800, strength: 120, revived: false }
+  const feature = [{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 1, strength: 120 }, { e: 'summon', world: 'feature', soldier: hero, queued: false }]
+  const won = [...feature, { e: 'kill', pay: 734_000, total: 734_000, streak: 1, mult: 100 },
+    { e: 'bossFall', prize: 11_010_000, treasure: 200, pay: 22_020_000, total: 22_754_000 },
+    { e: 'exitFeature', cleared: true, kills: 35, quota: 35, bossHp: 0, bossMaxHp: 26_090 },
+    { e: 'end', total: 22_754_000, normal: 0, feature: 22_754_000, capped: false, spent: PAY_UNIT }]
+  /** [what, the beat's event, the screen, ms into the beat (from its tap marks)]. */
+  const screens: [string, string, string, (marks: number[]) => number][] = [
+    ['the full wheel', 'summon', 'wheel', ([plate]) => plate / 2],
+    ["the wheel's result plate", 'summon', 'wheel', ([plate, wheelEnd]) => (plate + wheelEnd) / 2],
+    ["the Feature result's big win", 'exitFeature', 'bigWin', ([count]) => count / 2],
+    ["the Feature result's TOTAL WIN", 'exitFeature', 'result', ([, , total]) => total - 200],
+  ]
+  for (const [name, e, screen, at] of screens) for (const speed of [1, 4]) {
+    it(`${name} at ${speed}×: skip lands on the end state with the final number, onDone once, the overlay gone`, () => {
+      const renders: any[] = []
+      const r = rig({ scene: { render: (...a: any[]) => { renders.push(a) } } })
+      const beats = playbackBeats(won)
+      const n = beats.findIndex((b: any) => b.e === e)
+      r.player.play(won, speed)
+      // a frame every 400 ms up to the beat, then one at the moment in it
+      const before = beats.slice(0, n).reduce((ms: number, b: any) => ms + realMs(beatMs(b), beatSpeed(b, speed)), 0)
+      const target = before + realMs(at(tapMarks(beats[n])))
+      for (let t = 0; t + 400 < target; t += 400) r.frame(400)
+      r.frame(target % 400 || 400)
+      const [state, beat, t, s] = renders.at(-1)
+      expect([r.player.beat, beat.e, s]).toEqual([n, e, 1])
+      expect(overlayAt(state, beat, t, s)?.screen).toBe(screen)
+      r.player.skip()
+      expect(r.done).toHaveLength(1)
+      expect(r.done[0].total).toBe(22_754_000)
+      expect(r.player.playing).toBe(false)
+      const last = renders.at(-1)
+      expect([last[1].e, last[2]]).toEqual(['end', 1])
+      expect(overlayAt(...(last as [any, any, number, number]))).toBeNull()
+      // a late tap or skip, and the frames still asked for, do nothing more
+      const drawn = renders.length
+      r.player.skip()
+      expect(r.player.jump()).toBeNull()
+      r.frame(20_000)
+      expect(r.done).toHaveLength(1)
+      expect(renders).toHaveLength(drawn)
+    })
+  }
 })

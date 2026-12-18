@@ -137,13 +137,23 @@ kingdom.src = new URL('./art/kingdom.webp', import.meta.url).href;
 const hellfire = new Image();
 hellfire.src = new URL('./art/hellfire.webp', import.meta.url).href;
 
-/** Draws the scene again when a background arrives after boot stopped waiting for it (the scene then paints it in). */
-const whenLate = (draw) => { for (const art of [kingdom, hellfire]) if (!art.naturalWidth) art.addEventListener('load', draw, { once: true }); };
+/** The pixel face (style.css's @font-face Jersey), asked for by name: nothing in the page's first words may use it yet. */
+const FACE = '16px Jersey';
+const loadFace = () => document.fonts.load(FACE).catch(() => null);
+
+/**
+ * Draws the scene again when a background, or the pixel face, arrives after boot stopped waiting for it (the scene then
+ * paints it in; an idle canvas is not drawn again by itself, so its words would stay in the fallback face).
+ */
+const whenLate = (draw) => {
+  for (const art of [kingdom, hellfire]) if (!art.naturalWidth) art.addEventListener('load', draw, { once: true });
+  if (!document.fonts.check(FACE)) void loadFace().then(draw);
+};
 
 async function boot() {
-  // The pictures and both backgrounds, each waited for at most 8 s (loadArt's own timeout, withTimeout's): a stalled
-  // one never keeps the game from starting. The motion sheets load after (loadArt).
-  await Promise.all([loadArt(), withTimeout(kingdom.decode().catch(() => null)), withTimeout(hellfire.decode().catch(() => null))]);
+  // The pictures, both backgrounds and the pixel face, each waited for at most 8 s (loadArt's own timeout,
+  // withTimeout's): a stalled one never keeps the game from starting. The motion sheets load after (loadArt).
+  await Promise.all([loadArt(), withTimeout(kingdom.decode().catch(() => null)), withTimeout(hellfire.decode().catch(() => null)), withTimeout(loadFace())]);
   const launch = q.get('launch');
   const forceLocal = q.get('mode') === 'local';
   // meant for server mode: in an iframe (the hub's) or opened with a launch token
@@ -334,9 +344,9 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     });
   }
 
-  /** Sounds for the beat on screen; none for the beats a late frame passed over (only the last one started sounds). */
   /**
-   * The sound of beat i: src/cues.js says which sounds play at which ms from player.state, the state before it.
+   * The sounds of beat i as it comes on screen: src/cues.js says which play at which ms, from player.state, the state
+   * before it. None for the beats a late frame passed over (only the last one started sounds).
    */
   function beatSound(i, ev, late, over = 0) {
     if (late || !ev) return;

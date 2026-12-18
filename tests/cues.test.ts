@@ -252,7 +252,16 @@ describe('beat cues', () => {
     const h4 = beatCues(hit, st, { i: 7, speed: 4 })
     expect(h4.map((c: any) => c.sfx)).toEqual(h1.map((c: any) => c.sfx))
     h1.forEach((c: any, k: number) => expect(h4[k].args[0].at).toBeCloseTo(c.args[0].at / 4, 9))
-    // a Reinforcement's summon is the battle's; the rumble of a Feature entry (an untimed length) is not
+    // a Reinforcement's summon is the battle's: the same sounds at every speed, its timed ones (it has a walk's
+    // footsteps once it is the front soldier) at a quarter of the 1× times; an opening summon's keep their 1× times
+    const front = { e: 'summon', world: 'feature', queued: false, soldier: { id: 4, type: 0, level: 1, hp: 100, atk: 10, hpMult: 200, atkMult: 200 } }
+    const steps = (ev: any, speed: number) => beatCues(ev, st, { i: 5, speed }).filter((c: any) => c.sfx === 'footstep').map((c: any) => c.args[0].at)
+    expect(steps(front, 1).length).toBeGreaterThan(0)
+    expect(steps(front, 4)).toEqual(steps(front, 1))
+    steps({ ...front, reinforcement: true }, 4).forEach((at: number, k: number) => expect(at).toBeCloseTo(steps(front, 1)[k] / 4, 9))
+    expect(steps({ ...front, reinforcement: true }, 4)).toHaveLength(steps(front, 1).length)
+    expect(names(beatCues({ ...front, queued: true, reinforcement: true }, st, { i: 5, speed: 4 }))).toEqual(['summon'])
+    // the rumble of a Feature entry (an untimed length) is not the battle's
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100, ahead: { chests: ['gold'], stage: null } }
     const k1 = beatCues(kill, st, { i: 3, speed: 1 })
     beatCues(kill, st, { i: 3, speed: 2 }).forEach((c: any, k: number) => expect(c.args[0].at).toBeCloseTo(k1[k].args[0].at / 2, 9))
@@ -322,6 +331,25 @@ describe('the big win\'s sounds', () => {
     const kc = beatCues(kill, st, { i: 3, speed: 1 })
     expect(lateCues(kill, kc, 200, 1)).toEqual(lagCues(kc, 200))
     expect(lateCues(end, cues, 0, 1)).toEqual(cues)
+  })
+  it("lateCues: an overlay beat that starts a few ms into a frame (they always do) keeps the sounds it opens with", () => {
+    const hero = { id: 1, type: 1, level: 1, hp: 2_304, atk: 1_056, hpMult: 600, atkMult: 800, strength: 120, revived: false }
+    const wheel = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 1, strength: 120 }, { e: 'summon', world: 'feature', soldier: hero, queued: false }])[2]
+    const wc = beatCues(wheel, st, { i: 2, speed: 1 })
+    expect(names(wc)[0]).toBe('summon') // the wheel's opening chime has no time of its own
+    const cues = beatCues(end, st, { i: 9, speed: 1 })
+    expect(cues[0]).toMatchObject({ sfx: 'bigWinTick', args: [{ at: 0 }] })
+    for (const ms of [3, 14, 60]) {
+      const late = lateCues(wheel, wc, ms, 1)
+      expect(late[0], `${ms} ms`).toEqual({ sfx: 'summon', args: [] })
+      expect(late.slice(1), `${ms} ms`).toEqual(cuesFrom(wc.slice(1), ms))
+      const big = lateCues(end, cues, ms, 1)
+      expect(big[0], `${ms} ms`).toEqual(cues[0])
+      expect(big.slice(1), `${ms} ms`).toEqual(cuesFrom(cues.slice(1), ms)) // the rest on its time: no two ticks at once
+    }
+    // a frame really late (a hidden tab) has missed them
+    expect(lateCues(wheel, wc, 100, 1)).toEqual(cuesFrom(wc, 100))
+    expect(names(lateCues(wheel, wc, 100, 1))).not.toContain('summon')
   })
   it('cuesFrom: after a tap jumps `ms` real ms into the beat, only the cues from there on play, moved that much earlier', () => {
     const cues = beatCues(end, st, { i: 9, speed: 1 })

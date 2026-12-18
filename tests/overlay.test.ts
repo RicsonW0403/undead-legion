@@ -354,6 +354,45 @@ describe('MAX WIN (a capped round)', () => {
       }
     }
   })
+  it('the gold glows lie behind the crown, the ribbon and the title, each as large as its gradient (no cut edge)', () => {
+    for (const [w, h] of [[1170, 2532], [2532, 1170], [960, 1704]]) {
+      const { calls } = callsAt(max, 5000, { w, h })
+      // each gold glow: its gradient's circle, and the rect filled with it
+      const glows: { x: number; y: number; r: number; rect: number[]; at: number }[] = []
+      let g: any = null
+      calls.forEach(([k, a], i) => {
+        if (k === 'createRadialGradient') g = { x: Number(a[0]), y: Number(a[1]), r: Number(a[5]) }
+        else if (k === 'fillRect' && g) {
+          let j = i
+          while (calls[j][0] !== '=fillStyle') j--
+          const stops = (calls[j][1][0] as any)?.stops
+          if (stops && String(stops[0][1]).startsWith('rgba(255, 208, 74')) glows.push({ ...g, rect: a.map(Number), at: i })
+          g = null
+        }
+      })
+      const tag = `${w}x${h}`
+      expect(glows, tag).toHaveLength(3) // the title's, the plaque's, the crown's
+      for (const { x, y, r, rect: [rx, ry, rw, rh] } of glows) {
+        expect(rx, tag).toBeLessThanOrEqual(Math.max(0, Math.ceil(x - r)))
+        expect(ry, tag).toBeLessThanOrEqual(Math.max(0, Math.ceil(y - r)))
+        expect(rx + rw, tag).toBeGreaterThanOrEqual(Math.min(w, Math.floor(x + r)))
+        expect(ry + rh, tag).toBeGreaterThanOrEqual(Math.min(h, Math.floor(y + r)))
+      }
+      const crown = calls.findIndex(([k, a]) => k === '=fillStyle' && a[0] === '#2a1400')
+      const ribbon = calls.findIndex(([k, a]) => k === 'fillText' && a[0] === S.maxWinRibbon)
+      const title = calls.findIndex(([k, a]) => k === 'fillText' && a[0] === S.maxWinTitle)
+      for (const at of [crown, ribbon, title]) expect(Math.max(...glows.map((x) => x.at)), tag).toBeLessThan(at)
+    }
+  })
+  it("the fire's columns meet: no gap and no overlap between two, at a phone's pixel ratio", () => {
+    for (const [w, h] of [[1170, 2532], [2532, 1170], [960, 1704], [390, 844]]) {
+      const cols = rectsOf(callsAt(max, 5000, { w, h }).calls, '#ff6a1a').sort((a, b) => a[0] - b[0])
+      expect(cols.length, `${w}x${h}`).toBeGreaterThan(50)
+      expect(cols[0][0]).toBe(0)
+      expect(cols.at(-1)![0] + cols.at(-1)![2]).toBe(w)
+      cols.slice(1).forEach((c, i) => expect(c[0], `${w}x${h} column ${i + 1}`).toBe(cols[i][0] + cols[i][2]))
+    }
+  })
   it('active while it shows; gone when the beat ends', () => {
     const o = createOverlay(fakeCanvas(390, 844, []), { reducedMotion: false })
     o.render(st, max, 0.5, 2)
@@ -675,7 +714,7 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     expect(after).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
     expect(after).not.toContain(S.wheelTitle)
     expect(S.wheelTitle).toBe('SOLDIER ENHANCEMENT')
-    expect(S.wheelTier(3)).toBe('TIER III')
+    expect([1, 2, 3].map((n) => S.wheelTier(n))).toEqual(['TIER 1', 'TIER 2', 'TIER 3']) // tiers are in Arabic numerals everywhere
     expect(texts(callsAt(short, 2925 + 10).calls)).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
   })
 

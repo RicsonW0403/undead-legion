@@ -141,6 +141,12 @@ describe('the Buy Feature cards', () => {
     expect(cards(buyCards({ ...buy, balance: null })).every((c) => /<button[^>]* disabled/.test(c))).toBe(true)
   })
 
+  it("its button's label says what it costs, in bets and in coins, as the button does", () => {
+    const labels = cards(buyCards(buy)).map((c) => /<button[^>]* aria-label="([^"]*)"/.exec(c)?.[1])
+    expect(labels).toEqual(buy.prices.map((p, k) => `${S.buy} TIER ${k + 1}, ${S.buyPrice(p)}, ${S.buyCost(coins(buy.bet * p))}`))
+    expect(labels[1]).toContain('248')
+  })
+
   it('has one buy button per card, with its tier, and no RTP text', () => {
     const html = buyCards(buy)
     expect([...html.matchAll(/<button[^>]*class="buy-go"[^>]*data-tier="(\d)"/g)].map((m) => m[1])).toEqual(['1', '2', '3'])

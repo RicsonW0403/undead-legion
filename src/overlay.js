@@ -567,6 +567,16 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
   function rings(x, y, w, h, layers, k, ox, oy) {
     for (const [d, color] of layers) box(x - d, y - d, w + 2 * d, h + 2 * d, color, k, ox, oy);
   }
+  /** A round gold glow of `r` design px about (x, y), `peak` at its middle to clear at its rim, drawn whole, at `alpha`. */
+  function goldGlow(x, y, r, peak, alpha) {
+    const g = ctx.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), r * L.s);
+    g.addColorStop(0, `rgba(255, 208, 74, ${peak})`);
+    g.addColorStop(1, 'rgba(255, 208, 74, 0)');
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    fill(X(x - r), Y(y - r), 2 * r * L.s, 2 * r * L.s, g);
+    ctx.restore();
+  }
   /** One coin of the piles: the demo's 8 × 8 coin as five rects, `u` device px a pixel, its top-left at (x, y) device px. */
   function pileCoin(x, y, u) {
     fill(x + u, y, 6 * u, 8 * u, '#3a1c00');
@@ -619,9 +629,11 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
       for (let c = 0; c < fxW; c++) {
         const h = Math.floor(12 + Math.abs(Math.sin(c * 0.21 + ft * 5) * 14) + Math.abs(Math.sin(c * 0.07 + 1 + ft * 2.3) * 12) + rand(seed + 31 * step + 3, c) * 5);
         let y = 0;
+        // both its edges rounded from the columns' places, so it meets the next one with no gap and no overlap
+        const x0 = Math.round(c * u), x1 = Math.round((c + 1) * u);
         FIRE.forEach((color, b) => {
           const y1 = Math.ceil(h * (b + 1) / 4);
-          if (y1 > y) fill(c * u, L.H - y1 * u, u, (y1 - y) * u, color);
+          if (y1 > y) fill(x0, L.H - y1 * u, x1 - x0, (y1 - y) * u, color);
           y = y1;
         });
       }
@@ -659,15 +671,18 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
       }
     }
 
+    // The gold glows of the title and the plaque, behind everything in the column (over it they would wash out the
+    // crown and the ribbon), each coming in with its own.
+    const pw = Math.min(1104, (L.DW - 2 * M) / 1.18 - 2 * 58);
+    if (ms >= T.slam) goldGlow(cx, titleY, 600, 0.5, slam(ms - T.slam, T.slamLen).a);
+    if (ms >= T.count[0]) goldGlow(cx, plqTop + plqH / 2, pw / 2 + 90, 0.5, pop(ms - T.count[0], 400).a);
+
     // The crown (pops at the ribbon, 500 ms), on a glow.
     if (ms >= T.ribbon) {
       const p = pop(ms - T.ribbon, 500);
-      const g = ctx.createRadialGradient(X(cx), Y(crownBottom - 90), 0, X(cx), Y(crownBottom - 90), 200 * L.s);
-      g.addColorStop(0, 'rgba(255, 208, 74, .55)');
-      g.addColorStop(1, 'rgba(255, 208, 74, 0)');
+      goldGlow(cx, crownBottom - 90, 200, 0.55, p.a);
       ctx.save();
       ctx.globalAlpha = p.a;
-      fill(X(cx - 200), Y(crownBottom - 290), 400 * L.s, 400 * L.s, g);
       sprite(CROWN, CROWN_P, X(cx), Y(crownBottom - 90 + 90 * p.k), 20 * L.s * p.k);
       ctx.restore();
     }
@@ -686,7 +701,7 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
       ctx.restore();
     }
     // "MAX WIN": slams down at 500 (3.2× → 1, the canvas clips its first frames), in its gradient over a #07040a
-    // outline, a dark red and a #07040a drop, on a gold glow.
+    // outline, a dark red and a #07040a drop.
     if (ms >= T.slam) {
       const sl = slam(ms - T.slam, T.slamLen);
       const base = fitSize(S.maxWinTitle, 330 * L.s, ((L.DW - 2 * M) * L.s) / 1.05);
@@ -694,10 +709,6 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
       const x = X(cx), y = Y(titleY);
       ctx.save();
       ctx.globalAlpha = sl.a;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, 600 * L.s);
-      g.addColorStop(0, 'rgba(255, 208, 74, .5)');
-      g.addColorStop(1, 'rgba(255, 208, 74, 0)');
-      fill(X(cx - 600), Y(titleY - 400), 1200 * L.s, 800 * L.s, g);
       const grad = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
       grad.addColorStop(0, '#ffffff');
       grad.addColorStop(0.22, '#fff6c8');
@@ -716,15 +727,10 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     // bands), a red gem each side; the count in it, bumped at its end.
     if (ms >= T.count[0]) {
       const p = pop(ms - T.count[0], 400);
-      const pw = Math.min(1104, (L.DW - 2 * M) / 1.18 - 2 * 58);
       const pad = L.portrait ? 50 : 90;
       const x = cx - pw / 2, oy = plqTop + plqH / 2;
       ctx.save();
       ctx.globalAlpha = p.a;
-      const g = ctx.createRadialGradient(X(cx), Y(oy), 0, X(cx), Y(oy), (pw / 2 + 90) * L.s);
-      g.addColorStop(0, 'rgba(255, 208, 74, .5)');
-      g.addColorStop(1, 'rgba(255, 208, 74, 0)');
-      fill(X(cx - pw / 2 - 90), Y(oy - plqH / 2 - 90), (pw + 180) * L.s, (plqH + 180) * L.s, g);
       rings(x, plqTop, pw, plqH, [[32, INK], [26, RED], [18, INK], [10, GOLD], [0, INK]], p.k, cx, oy);
       const inH = plqH - 24;
       ['#3a0606', '#320505', '#260303', '#1a0202'].forEach((c, b) => box(x + 12, plqTop + 12 + (b * inH) / 4, pw - 24, inH / 4, c, p.k, cx, oy));

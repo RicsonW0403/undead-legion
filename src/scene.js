@@ -1,5 +1,5 @@
-// The canvas renderer: draws a SceneState, and the beat being played over it (render(state, beat, t, speed): the
-// beat's clock is beatClock at the speed it plays at, so a beat whose length depends on it, the big win's end, reads right).
+// The canvas renderer: draws a SceneState, and the beat being played over it (render(state, beat, t, speed): `speed` is
+// the one the beat plays at, beatSpeed: the button's for the battle's beats, 1 for every other; no beat's beat ms depend on it).
 //
 // SceneState = { world: 'normal'|'feature', reels: number[9] | null, featureReels: number[9] | null,
 //   soldier: SoldierView | null, queue: SoldierView[], monster: { tier, hp, maxHp, pay, protected } | null,
@@ -638,6 +638,9 @@ function cubicBezier(x1, y1, x2, y2) {
 // Part 3's kill popup (demo `popups`): its flight to TOTAL eases in (the demo's cubic-bezier(.5, 0, .8, .4)); a burst
 // coin's edge, face and shine; TOTAL's label, its number, and its flash.
 const POPUP_FLY = cubicBezier(0.5, 0, 0.8, 0.4);
+// The popup's way: it rises into the stats bar (there at `up` of the eased flight) before it has gone far across (from
+// `across` on), since the page's speed button sits right under TOTAL in the window's corner and would hide it.
+const POPUP_LEAD = { up: 0.7, across: 0.35 };
 const COIN_LOOK = { edge: '#8a5a00', face: '#f5b82e', shine: '#ffe58a' };
 const HUD_TOTAL = { label: '#a89fb8', number: '#ffd04a', flash: '#fff3b0', bump: 1.12, flashMs: 250 };
 
@@ -1893,7 +1896,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /** The type lines' size and the gap between the label rows this frame (drawLane fits them to the fighters it draws). */
   let typeSize = null;
   let labelGap = null;
-  /** The front soldier's label block this frame (device px: the lane's left half, from its labels' top to its head), or null. */
+  /** The front soldier's label block this frame (device px: from the lane's left to soldierRightEdge, from its labels' top to its head), or null. */
   let frontLabels = null;
   /** The area kept clear for the labels of the front soldier standing at `box` (frontLabels). */
   const labelsArea = box => ({ left: L.laneX, right: soldierRightEdge(), top: box.top - labelsOver() - L.font, bottom: box.top });
@@ -2515,18 +2518,19 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     let cx = clamp(mid(box), left + hw, Math.max(left + hw, right - hw));
     let cy = clamp(box.top - 4 * L.s - m.h / 2, top + hh, Math.max(top + hh, bottom - hh));
     // The speed button in the window's top right corner: the popup steps aside to its left (as the monster's type line
-    // does), or below it where the window is too narrow.
-    if (!L.speedOut && L.speedBottom > 0 && cy - hh < L.speedBottom && cx + hw > right - L.speedWidth) {
+    // does), also where it stands lower, as it rises past the button on its way to TOTAL; or below it where the window is
+    // too narrow.
+    if (!L.speedOut && L.speedBottom > 0 && cx + hw > right - L.speedWidth) {
       if (right - L.speedWidth - left >= 2 * hw) cx = right - L.speedWidth - hw;
-      else cy = clamp(L.speedBottom + L.pad + hh, top + hh, Math.max(top + hh, bottom - hh));
+      else if (cy - hh < L.speedBottom) cy = clamp(L.speedBottom + L.pad + hh, top + hh, Math.max(top + hh, bottom - hh));
     }
     return { look, cx, cy, ...m };
   }
 
   /**
    * A kill's popup `ms` into its beat (TL.kill.popup): it pops (0.2× → 1.18× at 60 % → 1×, fading in) from pop[0], holds
-   * from pop[1], and flies over `fly` (eased in) to the stats bar's total `to` { x, y }, shrinking to 0.4× and fading to
-   * 0.2; gone once it lands. Until it flies it is drawn in the lane (behind a chest flying out, R11); in its flight,
+   * from pop[1], and flies over `fly` (eased in) to the stats bar's total `to` { x, y }, up first and then across
+   * (POPUP_LEAD), shrinking to 0.4× and fading to 0.2; gone once it lands. Until it flies it is drawn in the lane (behind a chest flying out, R11); in its flight,
    * over the stats bar, inside the battle window, unshaken.
    */
   function drawPopup(p, ms, to) {
@@ -2544,8 +2548,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       const u = POPUP_FLY(span(ms, P.fly[0], P.fly[1]));
       sc = lerp(1, 0.4, u);
       alpha = lerp(1, 0.2, u);
-      cx = lerp(p.cx, to.x, u);
-      cy = lerp(p.cy, to.y, u);
+      cx = lerp(p.cx, to.x, easeIn(span(u, POPUP_LEAD.across, 1)));
+      cy = lerp(p.cy, to.y, easeOut(span(u, 0, POPUP_LEAD.up)));
     }
     if (!(alpha > 0)) return;
     // kept inside the window at this scale (the stats bar's total sits at its right edge)
@@ -2941,10 +2945,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     }
 
     // ----- what the beat adds on top -----
-    // Damage and heal numbers float up beside the fighter's body, clear of its labels: the monster's on its left,
-    // the soldier's on its right (the walking room between them).
+    // A heal's number floats up beside the soldier's body, on its right, clear of its labels.
     const besideSoldier = { x: solBox.right + 4 * s, y: bodyY(solBox) };
-    // Hit and counter numbers rise from just over the target's labels.
+    // A hit's and a counter's numbers rise from just over the struck fighter's labels.
     const numberAt = box => ({ x: mid(box), y: box.top - labelsOver() - Math.round(L.font * 0.8) });
     const aboveMonster = numberAt(monBox);
     const aboveSoldier = numberAt(solBox);

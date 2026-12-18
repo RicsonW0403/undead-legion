@@ -411,6 +411,38 @@ await group('auto waits while hidden', `force=${BLANK},${BLANK},${BLANK}&speed=4
   check('Stop: Auto off, says so', (await hook(page)).auto === null && (await hook(page)).line.includes(S.stopped.user), (await hook(page)).line);
 });
 
+
+// ---------- The pixel face held back: the game waits for it (8 s at most), and one that comes later is drawn in ----------
+/** Reloads the page with the pixel face's file answered after `hold` ms. */
+async function reloadWithLateFace(page, hold) {
+  await page.route('**/*.ttf', async (route) => { await new Promise((r) => setTimeout(r, hold)); await route.continue().catch(() => {}); });
+  await page.reload({ waitUntil: 'commit' });
+}
+/** The stats bar's pixels as one string (its "TOTAL" and number are in the pixel face). */
+const barPixels = (page) => page.evaluate(() => {
+  const { bar } = window.__legion.layout, k = devicePixelRatio;
+  const d = document.getElementById('scene').getContext('2d').getImageData(Math.round(bar.x * k), Math.round(bar.y * k), Math.round(bar.w * k), Math.round(bar.h * k)).data;
+  return d.join();
+});
+const faceIn = () => document.fonts.check('16px Jersey');
+await group('the pixel face comes 2.5 s late', '', async ({ page }) => {
+  await reloadWithLateFace(page, 2500);
+  const face = await page.waitForFunction(() => window.__legion && { in: document.fonts.check('16px Jersey') }).then((h) => h.jsonValue());
+  check('the game waits for the pixel face before it starts', face.in, JSON.stringify(face));
+});
+await group('the pixel face comes after the game stopped waiting', '', async ({ page }) => {
+  await reloadWithLateFace(page, 11_000);
+  await ready(page);
+  const early = await page.evaluate(faceIn);
+  const before = await barPixels(page);
+  await page.waitForFunction(faceIn);
+  await page.waitForTimeout(300);
+  const after = await barPixels(page);
+  await page.evaluate(() => window.__legion.draw(...window.__legion.frame));
+  check('the game starts without it after 8 s, and the idle board is drawn again in it as it arrives', !early && after !== before && after === await barPixels(page),
+    JSON.stringify({ early, changed: after !== before, asDrawnNow: after === await barPixels(page) }));
+});
+
 // ---------- errors ----------
 await group('a failed spin', `speed=4`, async ({ page }) => {
   await page.evaluate(() => {
@@ -2341,7 +2373,7 @@ const recordDrawn = (page) => page.evaluate(async () => {
     return drawImage.call(this, src, ...a);
   };
 });
-/** Draws beat n at `ms` beat ms with __legion.show: { drawn (recordDrawn's), hash (both canvases' pixels), overlay (shown), win, lane and meter (the scene layout's, device px) }. */
+/** Draws beat n at `ms` beat ms with __legion.show: { drawn (recordDrawn's), hash (both canvases' pixels), overlay (shown), win, lane, meter and speed (the scene layout's, device px; speed null when the button is in the top bar) }. */
 const p3Draw = (page, n, ms, ev) => page.evaluate(([n, t]) => {
   window.__drawn.length = 0;
   window.__legion.show(n, t);
@@ -2352,10 +2384,10 @@ const p3Draw = (page, n, ms, ev) => page.evaluate(([n, t]) => {
     const all = new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer);
     for (let i = 0; i < all.length; i++) hash = Math.imul(hash ^ all[i], 16777619);
   }
-  const { window: win, lane, meter } = window.__legion.layout;
+  const { window: win, lane, meter, speed } = window.__legion.layout;
   const dev = (b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v * devicePixelRatio]));
   const over = document.getElementById('overlay');
-  return { drawn: window.__drawn.slice(), hash, overlay: window.__legion.overlay, size: [over.width, over.height], win: dev(win), lane: dev(lane), meter: dev(meter) };
+  return { drawn: window.__drawn.slice(), hash, overlay: window.__legion.overlay, size: [over.width, over.height], win: dev(win), lane: dev(lane), meter: dev(meter), speed: speed && dev(speed) };
 }, [n, ms / beatMs(ev)]);
 /** The pixels [r, g, b] of a w × h block of canvas `id` at (x, y) device px, in rows. */
 const p3Pixels = (page, id, x, y, w, h) => page.evaluate(([id, x, y, w, h]) => {
@@ -2480,7 +2512,8 @@ const P3_SHOTS = [
     await p3Draw(page, n, ms, ev);
     const p = popupOf(f, ev), to = boxOf(f, mult(ev.total - ev.pay));
     const way = p && held && to ? (held.y - p.y) / (held.y - centreOf(to).y) : NaN;
-    return [`the popup is on its way to TOTAL (${(way * 100).toFixed(0)} % up), smaller`, way > 0.1 && way < 0.95 && p.v.px < held.v.px, JSON.stringify({ way, p, held, to })];
+    const behind = p && f.speed ? [p.v, p.c].some((b) => b.x0 < f.speed.x + f.speed.w && b.x1 > f.speed.x && b.y0 < f.speed.y + f.speed.h && b.y1 > f.speed.y) : false;
+    return [`the popup is on its way to TOTAL (${(way * 100).toFixed(0)} % up), smaller, and clear of the speed button`, way > 0.1 && way < 0.95 && p.v.px < held.v.px && !behind, JSON.stringify({ way, behind, p, held, to, speed: f.speed })];
   } },
   // a plain kill ends as the popup lands: TOTAL's bump plays into the beat after it, at its 1.12× peak here
   { screen: 'kill', phase: 'total', round: 'legendary', at: (b) => ({ n: killAt(b) + 1, ms: 0.35 * (POPUP.bump[1] - POPUP.bump[0]) }), see: async ({ page, f, n, ev, beats, ms }) => {
@@ -2578,6 +2611,7 @@ for (const size of P3_SIZES) {
       const card = document.querySelector('#modal .modal-card'), body = document.querySelector('#modal .modal-body');
       return { modal: rect(card), scrolls: [card, body].some((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1),
         cards: [...document.querySelectorAll('.buy-card')].map((c) => ({ ...rect(c), art: rect(c.querySelector('.buy-art')), parts: [...c.querySelectorAll('.buy-tier, .buy-line, .buy-go')].map(rect) })),
+        faces: [...new Set([...document.querySelectorAll('.buy-card :is(.buy-tier, .buy-line, .buy-price, .buy-cost)')].map((el) => getComputedStyle(el).fontFamily.split(',')[0]))],
         view: { x: 0, y: 0, w: innerWidth, h: innerHeight } };
     });
     const within = (a, b) => a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.w <= b.x + b.w + 0.5 && a.y + a.h <= b.y + b.h + 0.5;
@@ -2585,6 +2619,7 @@ for (const size of P3_SIZES) {
     check(`part 3 ${sz} buy-cards: three cards apart, each with its Giant and all its lines inside it, on the screen without scrolling`,
       rest.cards.length === 3 && !rest.scrolls && within(rest.modal, rest.view) && rest.cards.every((c, i) => within(c, rest.modal) && c.art.w > 20 && c.art.h > 20
         && [c.art, ...c.parts].every((p) => within(p, c)) && rest.cards.slice(i + 1).every((d) => !boxesHit(c, d))), JSON.stringify(rest));
+    check(`part 3 ${sz} buy-cards: every word on the cards is in the pixel face`, rest.faces.length === 1 && rest.faces[0] === 'Jersey', rest.faces.join(', '));
     await page.screenshot({ path: `shots/part3-buy-cards-${sz}.png` });
     await page.focus('.buy-go[data-tier="2"]');
     const sel = await look();
