@@ -948,13 +948,14 @@ export function beatFx(beat, t, reduced, speed = 1) {
 
 /**
  * A power-up's window flash `ms` into its beat (powerPlan's `plan`): the last one begun, a token's arrival in its
- * colour or READY's gold, fading over POWER.flash.ms: { rgb, alpha }, or null.
+ * colour or READY's gold, fading over POWER.flash.ms (at the plan's pace): { rgb, alpha }, or null.
  */
 function powerFlash(plan, ms) {
   const starts = plan.tokens.map(tk => ({ at: tk.arrive, rgb: POWER[tk.kind].flash, peak: POWER.flash.token }));
   if (plan.ready != null) starts.push({ at: plan.ready, rgb: POWER.ready.flash, peak: POWER.flash.ready });
-  const on = starts.filter(f => ms >= f.at && ms - f.at < POWER.flash.ms).at(-1);
-  return on ? { rgb: on.rgb, alpha: on.peak * (1 - (ms - on.at) / POWER.flash.ms) } : null;
+  const age = f => (ms - f.at) * plan.pace;
+  const on = starts.filter(f => age(f) >= 0 && age(f) < POWER.flash.ms).at(-1);
+  return on ? { rgb: on.rgb, alpha: on.peak * (1 - age(on) / POWER.flash.ms) } : null;
 }
 
 /** ms into a reels beat at progress t, to the µs (so 150 / beatMs · beatMs is 150, not 149.99…). */
@@ -3317,7 +3318,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (st.soldier) drawSoldier(st.soldier, meetAt('soldier', st.soldier));
     if (ms < plan.wheel.end) return;
     const spot = queueAt(0);
-    const u = (ms - plan.wheel.end) / POWER.rise;
+    const u = ((ms - plan.wheel.end) * plan.pace) / POWER.rise;
     if (u < 1) {
       hellfire(spot, u);
       glow(spot, pick(GLOW, b.soldier.type) ?? GLOW[0], Math.sin(Math.PI * span(u, 0.1, 0.95)) * 0.9, u);
@@ -3330,7 +3331,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * aura in the last token's colour (gold from READY) behind it, scaled 1.08 / 1.14 / 1.2 as the tokens arrive, its
    * labels rolling from its base ATK and HP to its own (powerShown), the HP bar stretching; each token's 40 sparks from
    * its body as it arrives; over the march it walks to the middle, meetAt('soldier'). The tokens fly to where it is drawn now,
-   * so they follow it wherever its place is.
+   * so they follow it wherever its place is. Every effect's age is in the design's ms: the beat's × the plan's pace.
    */
   function powerUp(st, b, plan, ms, sol, from, { rise = 1, labels = 1 } = {}) {
     const shown = powerShown(plan, powerStats(b.power, sol), ms);
@@ -3341,11 +3342,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const box = moved(rest, 0, w.dy);
     frontLabels = labelsArea(rest); // it is the front soldier now: the queue's "?" keeps clear of its labels
     const seed = (num(sol.id) * 131 + num(sol.atk) * 7 + num(sol.hp)) | 0;
-    if (shown.aura) aura(box, shown.aura === 'ready' ? POWER.ready.aura : POWER[shown.aura].aura, ms, seed);
+    if (shown.aura) aura(box, shown.aura === 'ready' ? POWER.ready.aura : POWER[shown.aura].aura, ms * plan.pace, seed);
     const B = labelBlock(L);
     const room = soldierRoom();
     drawSoldier(view, to, { walk: w.dx, dy: w.dy, sx: shown.scale, sy: shown.scale, rise, labels, barW: Math.min(room, Math.round(B.barW * shown.bar)) });
-    plan.tokens.forEach((tk, i) => powerSparks(seed + 17 * (i + 1), mid(box), bodyY(box), ms - tk.arrive, POWER[tk.kind].fill));
+    plan.tokens.forEach((tk, i) => powerSparks(seed + 17 * (i + 1), mid(box), bodyY(box), (ms - tk.arrive) * plan.pace, POWER[tk.kind].fill));
     const top = st.boss ? bossMeter().bottom : L.laneTop + L.hudH; // the tokens keep under the Giant's bar
     // Where the soldier's labels end on the right (drawLabels centres its widest row on the art, kept in the lane).
     const widest = Math.max(textWidth(S.soldierLine(view.type, levelOf(view), shownHp(view.atk)), typeSize ?? B.typeSize),
@@ -3353,7 +3354,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const labelsRight = Math.max(L.laneX + midGap() + widest / 2, mid(rest)) + widest / 2;
     powerLate = () => {
       powerTokens(plan, b.power, { x: mid(box), y: bodyY(box) }, box, ms, top, labelsRight);
-      if (plan.ready != null) readyBanner(ms - plan.ready, top);
+      if (plan.ready != null) readyBanner((ms - plan.ready) * plan.pace, top);
     };
   }
 
@@ -3408,7 +3409,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     m.parts.forEach((p, i) => {
       const tk = p.tk;
       if (!(ms >= tk.at && ms < tk.arrive)) return;
-      const since = ms - tk.at;
+      const since = (ms - tk.at) * plan.pace;
       const place = places[i];
       let x = place.x, y = place.y, sc = 1, alpha = 1;
       if (since < T.enter) {

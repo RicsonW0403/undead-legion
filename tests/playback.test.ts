@@ -792,7 +792,7 @@ describe('reading the board and the spin and summon beats', () => {
     // its footfalls: evenly spaced, about 125 ms apart, inside the walk
     expect(walkOf(monster)!.steps).toEqual([612.5, 737.5, 862.5, 987.5])
     const march = walkOf({ e: 'summon', world: 'feature', queued: false, soldier: sold(1), power })!
-    expect(march.steps).toHaveLength(10)
+    expect(march.steps).toHaveLength(5) // 600 beat ms at about 125 a step, as the short one's over the same way
     expect(march.steps[0]).toBeGreaterThan(march.from)
     expect(march.steps.at(-1)!).toBeLessThan(march.to)
   })
@@ -1114,21 +1114,23 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     const short = a[7]
     expect(full.power).toEqual({ full: true, tier: 3, atk: 8, hp: 6, legion: 1.2, table: TIER3 })
     expect(short.power).toEqual({ full: false, tier: 3, atk: 6, hp: 4, legion: 1.2, table: TIER3 })
-    // full: wheel 0–6800 (outer 700–4300, inner 700–5500, result plate 5850), power-up 6800–17450
+    // full, all of it at twice the design's speed (the owner, 2026-12-18: 8725 beat ms, about 13 s real): wheel 0–3400
+    // (outer 350–2150, inner 350–2750, result plate 2925), power-up 3400–8725
     const p = powerPlan(full)
-    expect(p).toMatchObject({ full: true, rate: 1, wheel: { pop: 450, start: 700, outer: 4300, inner: 5500, plate: 5850, end: 6800, stud: 120 } })
-    // each token 1100 ms from its entry to its arrival (it drops in over 550 and flies over 550), its roll, a 450 ms wait
+    expect(p).toMatchObject({ full: true, rate: 2, pace: 2, wheel: { pop: 225, start: 350, outer: 2150, inner: 2750, plate: 2925, end: 3400, stud: 60 } })
+    // each token 550 ms from its entry to its arrival (it drops in over 275 and flies over 275), its roll, a 225 ms wait
     expect(p.tokens).toEqual([
-      { kind: 'atk', at: 7600, arrive: 8700, roll: [8700, 9500] },
-      { kind: 'hp', at: 9950, arrive: 11050, roll: [11050, 11950] },
-      { kind: 'legion', at: 12400, arrive: 13500, roll: [13500, 14200] },
+      { kind: 'atk', at: 3800, arrive: 4350, roll: [4350, 4750] },
+      { kind: 'hp', at: 4975, arrive: 5525, roll: [5525, 5975] },
+      { kind: 'legion', at: 6200, arrive: 6750, roll: [6750, 7100] },
     ])
-    expect(p).toMatchObject({ ready: 14650, march: [16250, 17450], end: 17450 })
-    expect(beatMs(full)).toBe(17450)
-    expect(tapMarks(full)).toEqual([5850, 6800, 6800 + 7850, 17450])
+    expect(p).toMatchObject({ ready: 7325, march: [8125, 8725], end: 8725 })
+    expect(beatMs(full)).toBe(8725)
+    expect(tapMarks(full)).toEqual([2925, 3400, 7325, 8725])
+    expect(realMs(beatMs(full), 1)).toBe(13_087.5)
     // short: wheel at double speed 0–3400, power-up 3400–5700 (three tokens together, rolls 600, march 600)
     const q = powerPlan(short)
-    expect(q).toMatchObject({ full: false, rate: 2, wheel: { pop: 225, start: 350, outer: 2150, inner: 2750, plate: 2925, end: 3400, stud: 60 } })
+    expect(q).toMatchObject({ full: false, rate: 2, pace: 1, wheel: { pop: 225, start: 350, outer: 2150, inner: 2750, plate: 2925, end: 3400, stud: 60 } })
     expect(q.tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp', 'legion'])
     for (const k of q.tokens) expect(k).toMatchObject({ at: 3400, arrive: 4500, roll: [4500, 5100] })
     expect(q).toMatchObject({ ready: null, march: [5100, 5700], end: 5700 })
@@ -1146,8 +1148,8 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(a[2].power.legion).toBeNull()
     const p = powerPlan(a[2])
     expect(p.tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp'])
-    expect(p).toMatchObject({ ready: 6800 + 5600, end: 6800 + 5600 + 2800 })
-    expect(tapMarks(a[2])).toEqual([5850, 6800, 12400, 15200])
+    expect(p).toMatchObject({ ready: 3400 + 2800, end: 3400 + 2800 + 1400 })
+    expect(tapMarks(a[2])).toEqual([2925, 3400, 6200, 7600])
     // a Reinforcement taking over (strength 100): the short one, two tokens, the same 5700 ms
     const reinforcement = { ...second, id: 3, strength: 100 }
     const ev = [...events(), { e: 'featureChest', world: 'feature' }, { e: 'summon', world: 'feature', soldier: reinforcement, queued: true },
@@ -1196,11 +1198,11 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(tableOf(2, rules, { atkMult: 800, hpMult: 600 })).toEqual([[3, 1_000_000], [6, 1_000_000], [8, 1_000_000]])
   })
 
-  it('after the wheel a tap on the battle window jumps: to READY (14650) and the end (17450), the short one to its end (5700)', () => {
+  it('after the wheel a tap on the battle window jumps: to READY (7325) and the end (8725), the short one to its end (5700)', () => {
     const a = annotate(events())
     const full = a[2], short = a[7]
     // the overlay takes the taps over the wheel; from its end the battle window does, to the beat's end
-    for (const [b, wheel, end] of [[full, 6800, 17450], [short, 3400, 5700]] as const) {
+    for (const [b, wheel, end] of [[full, 3400, 8725], [short, 3400, 5700]] as const) {
       expect(tapsBattle(b, wheel - 1), `${b.e}`).toBe(false)
       expect(tapsBattle(b, wheel), `${b.e}`).toBe(true)
       expect(tapsBattle(b, end - 1), `${b.e}`).toBe(true)
@@ -1208,7 +1210,7 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     }
     // the marks a battle tap can reach (player.jump: the next mark after now)
     const next = (b: any, ms: number) => tapMarks(b).find((m: number) => m > ms)
-    expect([next(full, 6800), next(full, 9000), next(full, 14650)]).toEqual([14650, 14650, 17450])
+    expect([next(full, 3400), next(full, 4500), next(full, 7325)]).toEqual([7325, 7325, 8725])
     expect([next(short, 3400), next(short, 5000)]).toEqual([5700, 5700])
     expect(tapMarks(short, 4)).toEqual(tapMarks(short, 1))
     // any other beat: never
@@ -1220,7 +1222,7 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(beatSpeed(a[2], 4)).toBe(1)
     expect(beatSpeed(a[7], 4)).toBe(4)
     const t = timeline(a, 4)
-    expect(t[2].ms).toBe(17450 * PACE)
+    expect(t[2].ms).toBe(8725 * PACE)
     expect(t[7].ms).toBe((5700 * PACE) / 4)
     expect(tapMarks(a[7], 4)).toEqual([3400, 5700])
   })
@@ -1232,21 +1234,24 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     const p = powerPlan(full)
     const at = (ms: number) => powerShown(p, stats, ms)
     expect(at(0)).toMatchObject({ atk: 110, hp: 320, bar: 1, scale: 1, aura: null, arrived: 0 })
-    expect(at(8700)).toMatchObject({ atk: 110, arrived: 1, aura: 'atk' })
-    expect(at(8700 + 400).atk).toBeGreaterThan(110)
-    expect(at(8700 + 400).atk).toBeLessThan(880)
-    expect(at(9500)).toMatchObject({ atk: 880, hp: 320 })
-    expect(at(11050 + 450).hp).toBeGreaterThan(320)
-    expect(at(11950)).toMatchObject({ hp: 1_920, arrived: 2, aura: 'hp' })
-    expect(at(11950).bar).toBeGreaterThan(1)
-    expect(at(14200)).toMatchObject({ atk: 1_056, hp: 2_304, arrived: 3, aura: 'legion' })
-    expect(at(14650)).toMatchObject({ aura: 'ready' })
-    expect(at(14650).scale).toBeCloseTo(1.2, 6)
-    expect(at(16250)).toMatchObject({ aura: null })
-    expect(at(17450)).toMatchObject({ atk: 1_056, hp: 2_304, bar: 1, scale: 1 })
-    // scales 1.08, 1.14, 1.2 as each token arrives
-    expect(at(9400).scale).toBeCloseTo(1.08, 6)
-    expect(at(11950).scale).toBeCloseTo(1.14, 6)
+    expect(at(4350)).toMatchObject({ atk: 110, arrived: 1, aura: 'atk' })
+    expect(at(4350 + 200).atk).toBeGreaterThan(110)
+    expect(at(4350 + 200).atk).toBeLessThan(880)
+    expect(at(4750)).toMatchObject({ atk: 880, hp: 320 })
+    expect(at(5525 + 225).hp).toBeGreaterThan(320)
+    expect(at(5975)).toMatchObject({ hp: 1_920, arrived: 2, aura: 'hp' })
+    expect(at(5975).bar).toBeGreaterThan(1)
+    expect(at(7100)).toMatchObject({ atk: 1_056, hp: 2_304, arrived: 3, aura: 'legion' })
+    expect(at(7325)).toMatchObject({ aura: 'ready' })
+    expect(at(7325).scale).toBeCloseTo(1.2, 6)
+    expect(at(8125)).toMatchObject({ aura: null })
+    expect(at(8725)).toMatchObject({ atk: 1_056, hp: 2_304, bar: 1, scale: 1 })
+    // scales 1.08, 1.14, 1.2 as each token arrives, grown over 175 ms; back to 1 over the march's first 150
+    expect(at(4350 + 170).scale).toBeLessThan(1.08)
+    expect(at(4350 + 175).scale).toBeCloseTo(1.08, 6)
+    expect(at(5525 + 175).scale).toBeCloseTo(1.14, 6)
+    expect(at(8125 + 145).scale).toBeGreaterThan(1)
+    expect(at(8125 + 150).scale).toBeCloseTo(1, 6)
     // the short one: all at once, over 600 ms
     const short = annotate(events())[7]
     const s2 = powerStats(short.power, second)
@@ -1254,6 +1259,9 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     const q = powerPlan(short)
     expect(powerShown(q, s2, 4500)).toMatchObject({ atk: 110, hp: 320, arrived: 3 })
     expect(powerShown(q, s2, 5100)).toMatchObject({ atk: 792, hp: 1_536 })
+    expect(powerShown(q, s2, 4500 + 345).scale).toBeLessThan(1.2) // its own speed: grown over 350 ms, back over 300
+    expect(powerShown(q, s2, 4500 + 350).scale).toBeCloseTo(1.2, 6)
+    expect(powerShown(q, s2, 5100 + 295).scale).toBeGreaterThan(1)
   })
 
   it('the rolls start from the rules\' own base stats for every soldier, multiplier and Legion Strength the default rules can draw', () => {

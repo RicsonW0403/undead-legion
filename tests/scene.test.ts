@@ -696,7 +696,7 @@ describe('V7.2 beats', () => {
       expect(b.power, `${b.e}`).toMatchObject({ full: !short, atk: 2, hp: 4, legion: 0.87 })
       const st = stateAt(a, i - 1)
       const p = powerPlan(b)
-      const tokenAt = (kind: string) => p.tokens.find((k: any) => k.kind === kind).at + 300
+      const tokenAt = (kind: string) => p.tokens.find((k: any) => k.kind === kind).at + 300 / p.pace
       expect(everywhere(st, b, tokenAt('hp') / beatMs(b), 'HP ×4'), `${b.e} HP`).toBe(true)
       expect(everywhere(st, b, tokenAt('atk') / beatMs(b), 'ATK ×2'), `${b.e} ATK`).toBe(true)
       expect(everywhere(st, b, tokenAt('legion') / beatMs(b), 'LEGION ×0.87'), `${b.e} LEGION`).toBe(true)
@@ -3153,22 +3153,40 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
   }
   const drawn = (st: object, b: any, ms: number, o = {}) => texts(frame(st, b, ms, o).calls)
   const P = powerPlan(full)
+  it('the full one draws every step in half its design time, as its plan: the rise, the pops, the sparks, the flash', () => {
+    const sparks = (ms: number) => rectsIn(frame(FULL_ST, full, ms).calls, '#ff8a2a').length
+    const { arrive } = P.tokens[0]
+    expect(sparks(arrive + 295)).toBeGreaterThanOrEqual(40)
+    expect(sparks(arrive + 305)).toBeLessThan(40) // 600 at the design's speed
+    const flash = (ms: number) => frame(FULL_ST, full, ms).calls.some(([k, x]) => k === '=fillStyle' && String(x[0]).startsWith('rgba(255, 138, 42'))
+    expect([flash(arrive + 170), flash(arrive + 180)]).toEqual([true, false])
+    // risen 350 ms after the wheel: before the first token (400 after it) comes
+    const top = (ms: number) => artDraws(frame(FULL_ST, full, ms).calls, 'soldier-heavyArmour-1').at(-1)!.y
+    expect(top(3400 + 100)).toBeGreaterThan(top(3400 + 350))
+    expect(top(3400 + 180)).toBe(top(3400 + 350))
+    // a token's pop is over (its full size) 150 ms after it comes, and READY's 225
+    const size = (str: string, ms: number) => { let font = ''; for (const [k, x] of frame(FULL_ST, full, ms).calls) { if (k === '=font') font = String(x[0]); if (k === 'fillText' && x[0] === str) return fontPx(font) } return 0 }
+    expect(size('ATK ×8', P.tokens[0].at + 60)).not.toBe(size('ATK ×8', P.tokens[0].at + 150))
+    expect(size('ATK ×8', P.tokens[0].at + 150)).toBe(size('ATK ×8', P.tokens[0].at + 270))
+    expect(size(S.readyForBattle, P.ready + 225)).toBe(size(S.readyForBattle, P.ready + 700))
+    expect(size(S.readyForBattle, P.ready + 60)).not.toBe(size(S.readyForBattle, P.ready + 225))
+  })
   const TOKENS = ['ATK ×8', 'HP ×6', 'LEGION ×1.20']
 
   it('the tokens "ATK ×8", "HP ×6" and "LEGION ×1.20" arrive in order, each flying into the soldier where it is drawn', () => {
     expect(P.tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp', 'legion'])
     expect([S.atkMult(8), S.hpMult(6), S.legionToken(1.2)]).toEqual(TOKENS)
     // none during the wheel, nor before the first token
-    for (const ms of [100, 3000, 6799, 7000, 7590]) expect(drawn(FULL_ST, full, ms).filter((x) => TOKENS.includes(x)), `${ms}`).toEqual([])
+    for (const ms of [50, 1500, 3399, 3500, 3790]) expect(drawn(FULL_ST, full, ms).filter((x) => TOKENS.includes(x)), `${ms}`).toEqual([])
     P.tokens.forEach((tk: any, i: number) => {
-      for (const ms of [tk.at + 20, tk.at + 300, tk.at + 700, tk.arrive - 30]) {
+      for (const ms of [tk.at + 10, tk.at + 150, tk.at + 350, tk.arrive - 15]) {
         const t = drawn(FULL_ST, full, ms)
         expect(t, `${TOKENS[i]} at ${ms}`).toContain(TOKENS[i])
         expect(t.filter((x) => TOKENS.includes(x) && x !== TOKENS[i]), `${ms}`).toEqual([])
       }
-      expect(drawn(FULL_ST, full, tk.arrive + 10), `${TOKENS[i]} in`).not.toContain(TOKENS[i])
+      expect(drawn(FULL_ST, full, tk.arrive + 5), `${TOKENS[i]} in`).not.toContain(TOKENS[i])
       // as it arrives it is over the soldier's body, where the soldier is drawn
-      const { calls } = frame(FULL_ST, full, tk.arrive - 15)
+      const { calls } = frame(FULL_ST, full, tk.arrive - 7)
       const body = artDraws(calls, 'soldier-heavyArmour-1').at(-1)!
       const at = textAt(calls, TOKENS[i])!
       expect(at.x, TOKENS[i]).toBeGreaterThan(body.x)
@@ -3181,9 +3199,9 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
   it('the ATK number rolls from the base to the boosted value; the HP bar stretches', () => {
     const line = (atk: number) => S.soldierLine(1, 1, String(atk))
     const [atk, hp] = [P.tokens[0], P.tokens[1]]
-    expect(drawn(FULL_ST, full, atk.arrive - 50)).toContain(line(110))
-    expect(drawn(FULL_ST, full, atk.arrive - 50)).toContain(S.lordHp(320, 320))
-    const mid = drawn(FULL_ST, full, atk.arrive + 300).find((x) => x.startsWith('Heavy Armour Ⅰ · ATK '))!
+    expect(drawn(FULL_ST, full, atk.arrive - 25)).toContain(line(110))
+    expect(drawn(FULL_ST, full, atk.arrive - 25)).toContain(S.lordHp(320, 320))
+    const mid = drawn(FULL_ST, full, atk.arrive + 150).find((x) => x.startsWith('Heavy Armour Ⅰ · ATK '))!
     const n = Number(mid.split('ATK ')[1])
     expect(n).toBeGreaterThan(110)
     expect(n).toBeLessThan(880)
@@ -3201,15 +3219,15 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
   it('"READY FOR BATTLE" shows, then the soldier walks to its place', () => {
     expect(S.readyForBattle).toBe('READY FOR BATTLE')
     expect(drawn(FULL_ST, full, P.ready - 20)).not.toContain(S.readyForBattle)
-    for (const ms of [P.ready + 100, P.ready + 1000, P.march[0] + 600, P.end - 10]) expect(drawn(FULL_ST, full, ms), `${ms}`).toContain(S.readyForBattle)
+    for (const ms of [P.ready + 50, P.ready + 500, P.march[0] + 300, P.end - 5]) expect(drawn(FULL_ST, full, ms), `${ms}`).toContain(S.readyForBattle)
     const x = (ms: number) => artDraws(frame(FULL_ST, full, ms).calls, 'soldier-heavyArmour-1').at(-1)!.x
     const rest = artDraws(frame(apply(FULL_ST, full), null, 0).calls, 'soldier-heavyArmour-1')[0].x
     expect(x(P.march[0] - 10)).toBeLessThan(rest)
-    expect(x(P.march[0] + 600)).toBeGreaterThan(x(P.march[0] - 10))
-    expect(x(P.march[0] + 600)).toBeLessThan(rest)
+    expect(x(P.march[0] + 300)).toBeGreaterThan(x(P.march[0] - 10))
+    expect(x(P.march[0] + 300)).toBeLessThan(rest)
     expect(x(P.end - 1)).toBe(rest)
     // the soldier rises after the wheel: none drawn under it
-    expect(artDraws(frame(FULL_ST, full, 3000).calls, 'soldier-heavyArmour-1')).toEqual([])
+    expect(artDraws(frame(FULL_ST, full, 1500).calls, 'soldier-heavyArmour-1')).toEqual([])
   })
 
   it('with legion null there is no LEGION token, and the plain entry reveal is gone', () => {
@@ -3218,14 +3236,14 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     expect(f.power.legion).toBeNull()
     const st = before(b, 2)
     const p = powerPlan(f)
-    for (let ms = 0; ms < p.end; ms += 250) {
+    for (let ms = 0; ms < p.end; ms += 125) {
       const t = drawn(st, f, ms)
       expect(t.some((x) => x.startsWith('LEGION')), `${ms}`).toBe(false)
       expect(t.some((x) => x.startsWith('Legion Strength') || x.startsWith('Lone Soldier')), `${ms}`).toBe(false)
     }
-    expect(drawn(st, f, p.tokens[1].at + 300)).toContain('HP ×6')
+    expect(drawn(st, f, p.tokens[1].at + 150)).toContain('HP ×6')
     // with a legion: its token, never the old "Legion Strength ×1.20" popup beside the soldier
-    for (let ms = 0; ms < P.end; ms += 250) expect(drawn(FULL_ST, full, ms).some((x) => x.startsWith('Legion Strength')), `${ms}`).toBe(false)
+    for (let ms = 0; ms < P.end; ms += 125) expect(drawn(FULL_ST, full, ms).some((x) => x.startsWith('Legion Strength')), `${ms}`).toBe(false)
   })
 
   it('a takeover\'s short power-up: the three tokens together, a 600 ms roll and a 600 ms march from the queue, no READY', () => {
@@ -3257,21 +3275,21 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
       }
       return n
     }
-    const at = P.tokens[0].arrive + 60
+    const at = P.tokens[0].arrive + 30
     const lively = frame(FULL_ST, full, at)
     expect(flashes(lively.calls, lively.L)).toBeGreaterThan(0)
     const still = frame(FULL_ST, full, at, { reduced: true })
     expect(flashes(still.calls, still.L)).toBe(0)
     // the sparks (in the token's colour) and the rest still draw
     expect(rectsIn(still.calls, W).length).toBeGreaterThan(20)
-    expect(texts(frame(FULL_ST, full, P.tokens[0].at + 300, { reduced: true }).calls)).toContain('ATK ×8')
-    expect(texts(frame(FULL_ST, full, P.ready + 100, { reduced: true }).calls)).toContain(S.readyForBattle)
+    expect(texts(frame(FULL_ST, full, P.tokens[0].at + 150, { reduced: true }).calls)).toContain('ATK ×8')
+    expect(texts(frame(FULL_ST, full, P.ready + 50, { reduced: true }).calls)).toContain(S.readyForBattle)
   })
 
   it('a resting token stands clear of the soldier\'s labels (right of them) at 320×568, 390×844 and 844×390', () => {
     for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) for (const i of [0, 1, 2]) {
       const tag = `${w}×${h}@${dpr} ${TOKENS[i]}`
-      const { calls } = frame(FULL_ST, full, P.tokens[i].at + 520, { w, h, dpr })
+      const { calls } = frame(FULL_ST, full, P.tokens[i].at + 260, { w, h, dpr })
       const [l] = lineExtent(calls, TOKENS[i])
       const label = texts(calls).find((x) => x.startsWith('Heavy Armour Ⅰ'))!
       expect(l, tag).toBeGreaterThan(lineExtent(calls, label)[1])
@@ -3287,9 +3305,9 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     }
     for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) {
       const cases: [string, object, any, number, string[]][] = [
-        ['full ATK', FULL_ST, full, P.tokens[0].at + 600, ['ATK ×8']],
-        ['full LEGION', FULL_ST, full, P.tokens[2].at + 600, ['LEGION ×1.20']],
-        ['READY', FULL_ST, full, P.ready + 1000, [S.readyForBattle]],
+        ['full ATK', FULL_ST, full, P.tokens[0].at + 300, ['ATK ×8']],
+        ['full LEGION', FULL_ST, full, P.tokens[2].at + 300, ['LEGION ×1.20']],
+        ['READY', FULL_ST, full, P.ready + 500, [S.readyForBattle]],
         ['short', SHORT_ST, short, powerPlan(short).tokens[0].at + 600, ['ATK ×6', 'HP ×4', 'LEGION ×1.20']],
         ['short in the Boss fight', giant, short, powerPlan(short).tokens[0].at + 600, ['ATK ×6', 'HP ×4', 'LEGION ×1.20']],
       ]

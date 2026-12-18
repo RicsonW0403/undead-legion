@@ -38,7 +38,7 @@ export function beatCues(ev, before, { i, speed }) {
     for (let ms = W.start; ms < W.inner; ms += W.stud) add('wheelTick', ms);
     note('wheelStop', W.outer, { ring: 0 });
     note('wheelStop', W.inner, { ring: 1 });
-    plan.tokens.forEach((tk) => add('tokenIn', tk.at, { sec: s(TL.power.enter) }));
+    plan.tokens.forEach((tk) => add('tokenIn', tk.at, { sec: s(TL.power.enter / plan.pace) }));
     plan.tokens.forEach((tk, k) => note('powerUp', tk.arrive, { k }));
     if (plan.ready != null) note('readyFanfare', plan.ready);
   };

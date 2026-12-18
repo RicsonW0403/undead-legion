@@ -461,16 +461,17 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     const c = cuesOf(2)
     const ticks = beatMsOf(c, 'wheelTick')
     expect(ticks).toHaveLength(40)
-    expect(ticks[0]).toBe(700)
-    expect(ticks.every((ms, k) => ms === 700 + 120 * k)).toBe(true)
-    expect(ticks.at(-1)).toBeLessThan(5500)
-    expect(beatMsOf(c, 'wheelStop')).toEqual([4300, 5500])
-    expect(beatMsOf(c, 'tokenIn')).toEqual([7600, 9950, 12400])
-    expect(beatMsOf(c, 'powerUp')).toEqual([8700, 11050, 13500])
+    expect(ticks[0]).toBe(350)
+    expect(ticks.every((ms, k) => ms === 350 + 60 * k)).toBe(true)
+    expect(ticks.at(-1)).toBeLessThan(2750)
+    expect(beatMsOf(c, 'wheelStop')).toEqual([2150, 2750])
+    expect(beatMsOf(c, 'tokenIn')).toEqual([3800, 4975, 6200])
+    expect(beatMsOf(c, 'powerUp')).toEqual([4350, 5525, 6750])
     expect(c.filter((x: any) => x.sfx === 'powerUp').map((x: any) => x.args[0].k)).toEqual([0, 1, 2]) // pitched up per token
-    expect(beatMsOf(c, 'readyFanfare')).toEqual([14650])
-    // a token's whoosh lasts its drop (TL.power.enter) in real time
-    expect(c.find((x: any) => x.sfx === 'tokenIn').args[0].sec).toBeCloseTo(sec(TL.power.enter), 9)
+    expect(beatMsOf(c, 'readyFanfare')).toEqual([7325])
+    // a token's whoosh lasts its drop in real time: 275 beat ms, half TL.power.enter (the short one's is the whole of it)
+    expect(c.find((x: any) => x.sfx === 'tokenIn').args[0].sec).toBeCloseTo(sec(275), 9)
+    expect(cuesOf(5).find((x: any) => x.sfx === 'tokenIn').args[0].sec).toBeCloseTo(sec(TL.power.enter), 9)
     // the summon's chime with the wheel; no big-boost bells (the tokens show the boost)
     expect(names(c)).toContain('summon')
     expect(names(c)).not.toContain('boostBig')
@@ -495,12 +496,12 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
   })
 
   it('a late start or a tap drops the sounds it passed (the beat has tap marks), never a burst of ticks', () => {
-    expect(tapMarks(full)).toEqual([5850, 6800, 14650, 17450])
+    expect(tapMarks(full)).toEqual([2925, 3400, 7325, 8725])
     const c = cuesOf(2)
-    const late = lateCues(full, c, realMs(6000), 1)
+    const late = lateCues(full, c, realMs(3000), 1)
     expect(late.filter((x: any) => x.sfx === 'wheelTick')).toEqual([])
     expect(late.filter((x: any) => x.sfx === 'powerUp')).toHaveLength(3)
-    expect(cuesFrom(c, realMs(14650)).map((x: any) => x.sfx)).toEqual(['readyFanfare', ...Array(10).fill('footstep')])
+    expect(cuesFrom(c, realMs(7325)).map((x: any) => x.sfx)).toEqual(['readyFanfare', ...Array(5).fill('footstep')]) // (about 125 ms a step)
   })
 
   it('every sound is an export of src/sfx.js', () => {

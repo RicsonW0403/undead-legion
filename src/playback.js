@@ -34,7 +34,9 @@ export const TL = {
   summon: { frame: 120, bump: 350, toCentre: 300, l3Hold: 320, flight: 450, l3Flight: 700, l3Slow: 600, l3Rate: 0.5, drop: 220,
     tail: 300, l3Tail: 1100, l3Clear: 900 },
   // Part 3 Task 8 (the demo's wheel and soldier): the enhancement wheel on the overlay, then the soldier's power-up in
-  // the battle window (powerPlan). `wheel` at full speed (a takeover's short one runs at `short.rate`): the rings pop
+  // the battle window (powerPlan), in the design's ms. The full one plays all of it, wheel and power-up, `full.rate` times
+  // as fast (the owner, 2026-12-18: about 13 s real, not 26): its steps, easings, sounds and tap marks all take that one
+  // factor. A takeover's short one runs its wheel at `short.rate` and its power-up at the design's speed. `wheel`: the rings pop
   // over `pop`; from `start` the outer (ATK) ring turns `turns[0]` times clockwise to `outer` and the inner (HP) ring
   // `turns[1]` times the other way to `inner`, each stop a `flash`; the studs chase a step every `stud` while a ring
   // turns, then blink every `blink`; the result plate pops at `plate` over `platePop`; the wheel ends at `end`. The
@@ -48,7 +50,7 @@ export const TL = {
     wheel: { pop: 450, start: 700, outer: 4300, inner: 5500, flash: 350, plate: 5850, platePop: 400, end: 6800, stud: 120, blink: 90 },
     turns: [6, 7], lead: 800, enter: 550, fly: 550, roll: { atk: 800, hp: 900, legion: 700 }, wait: 450,
     scale: [1, 1.08, 1.14, 1.2], grow: 350, shrink: 300, bar: { hp: 1.9, legion: 2.2 }, ready: { pop: 450, hold: 1600 }, march: 1200,
-    short: { rate: 2, roll: 600, march: 600 },
+    full: { rate: 2 }, short: { rate: 2, roll: 600, march: 600 },
   },
 };
 
@@ -153,34 +155,37 @@ const powerKinds = (power) => (power.legion != null ? ['atk', 'hp', 'legion'] : 
 /**
  * The wheel and the power-up of a beat with `power` (annotate's: the first Feature Spin soldier's summon, full, or a
  * later fighter's takeover, short), in beat ms from the beat's start; null for any other beat. { full, rate (the
- * wheel's speed: 1, or 2 for the short one), wheel (TL.power.wheel's moments at that speed), tokens [{ kind, at (it
+ * wheel's speed, × the design's: 2 for both), pace (the power-up's: 2, or 1 for the short one; a duration of TL.power or
+ * of the scene's effects takes 1 / pace of its ms), wheel (TL.power.wheel's moments at `rate`), tokens [{ kind, at (it
  * appears), arrive, roll [from, to] }], ready (READY FOR BATTLE's start; null in the short one), march [from, to], end
- * (the beat's length) }. The full one: the wheel 0–6800, then the tokens one by one from 7600, READY and the march; the
- * short one: the wheel at double speed 0–3400, then every token at once, their rolls together and a shorter march. The
+ * (the beat's length) }. The full one: the wheel 0–3400, then the tokens one by one from 3800, READY (7325) and the march,
+ * to 8725; the short one: the same wheel, then every token at once, their rolls together and the march, to 5700. The
  * beat's length, its tap marks, the overlay, the scene and the sounds all read it.
  */
 export function powerPlan(ev) {
   if ((ev?.e !== 'summon' && ev?.e !== 'takeover') || !isPower(ev.power)) return null;
   const P = TL.power;
   const full = ev.power.full === true;
-  const rate = full ? 1 : P.short.rate;
+  const rate = full ? P.full.rate : P.short.rate;
+  const pace = full ? P.full.rate : 1;
   const wheel = Object.fromEntries(Object.entries(P.wheel).map(([k, v]) => [k, v / rate]));
   const token = P.enter + P.fly; // from its drop to its arrival
   if (!full) {
     const at = wheel.end;
     const roll = [at + token, at + token + P.short.roll];
     const march = [roll[1], roll[1] + P.short.march];
-    return { full, rate, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll] })), ready: null, march, end: march[1] };
+    return { full, rate, pace, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll] })), ready: null, march, end: march[1] };
   }
-  let t = wheel.end + P.lead;
+  let t = wheel.end + P.lead / pace;
   const tokens = powerKinds(ev.power).map((kind) => {
     const at = t;
-    const roll = [at + token, at + token + P.roll[kind]];
-    t = roll[1] + P.wait;
-    return { kind, at, arrive: roll[0], roll };
+    const arrive = at + token / pace;
+    const roll = [arrive, arrive + P.roll[kind] / pace];
+    t = roll[1] + P.wait / pace;
+    return { kind, at, arrive, roll };
   });
-  const march = [t + P.ready.hold, t + P.ready.hold + P.march];
-  return { full, rate, wheel, tokens, ready: t, march, end: march[1] };
+  const march = [t + P.ready.hold / pace, t + (P.ready.hold + P.march) / pace];
+  return { full, rate, pace, wheel, tokens, ready: t, march, end: march[1] };
 }
 /**
  * Whether a tap on the battle window jumps beat `ev` (src/main.js) at beat ms `ms`: a power-up's, from its wheel's end
@@ -249,8 +254,8 @@ export function powerShown(plan, stats, ms) {
   const inSoFar = plan.tokens.filter((tk) => ms >= tk.arrive);
   const arrived = inSoFar.length;
   let scale = 1;
-  inSoFar.forEach((tk, n) => { scale += (P.scale[Math.min(n + 1, P.scale.length - 1)] - scale) * k01((ms - tk.arrive) / P.grow); });
-  if (marching) scale += (1 - scale) * k01((ms - plan.march[0]) / P.shrink);
+  inSoFar.forEach((tk, n) => { scale += (P.scale[Math.min(n + 1, P.scale.length - 1)] - scale) * k01(((ms - tk.arrive) * plan.pace) / P.grow); });
+  if (marching) scale += (1 - scale) * k01(((ms - plan.march[0]) * plan.pace) / P.shrink);
   const aura = marching || !arrived ? null : plan.ready != null && ms >= plan.ready ? 'ready' : inSoFar.at(-1).kind;
   return { atk, hp, bar, scale, aura, arrived };
 }

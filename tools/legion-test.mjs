@@ -1224,7 +1224,7 @@ const holdsUntilDone = (page) => page.evaluate(() => new Promise((resolve) => {
   step();
 }));
 // The Boss round's first soldier plays its enhancement wheel and power-up (Part 3 Task 8) at 1× whatever the speed:
-// 17,450 beat ms, 26 s real, before the fight, so the Boss beat starts about 59 s in at 4×.
+// 8,725 beat ms, 13 s real, before the fight, so the Boss beat starts about 49 s in at 4×.
 const askedAtBoss = (page) => page.waitForFunction(() => window.__legion.battle.phase === 'choosing', null, { timeout: 60_000 * PACE });
 
 await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
@@ -2178,10 +2178,11 @@ await group('speed 4×: only the battle is sped up (Task 4b)', `force=${BIG_ROUN
 });
 
 // ---------- Part 3 Task 8: the enhancement wheel, then the power-up with the controls working ----------
-// The Boss round's first soldier: the overlay shows the wheel (it takes the taps), then lets go at its end (6800 beat ms)
-// so STOP, Auto and speed take real clicks, and a tap on the battle window jumps the power-up on to READY (14650).
+// The Boss round's first soldier: the overlay shows the wheel (it takes the taps), then lets go at its end (3400 beat ms)
+// so STOP, Auto and speed take real clicks, and a tap on the battle window jumps the power-up on to READY (7325).
 const POWER_AT = BOSS_BEATS.findIndex((e) => e.e === 'summon' && e.power?.full === true);
 const POWER_MS = beatMs(BOSS_BEATS[POWER_AT]);
+const POWER_PLAN = powerPlan(BOSS_BEATS[POWER_AT]);
 /** Waits until the power beat plays at `ms` beat ms or later. */
 const powerAt = (page, ms) => page.waitForFunction(([n, t]) => {
   const L = window.__legion;
@@ -2195,25 +2196,25 @@ const battleCentre = (page) => page.evaluate(() => {
 });
 const powerMs = (page) => page.evaluate((full) => { const L = window.__legion; return { index: L.index, ms: L.frame[2] * full, playing: L.playing }; }, POWER_MS);
 await group('power-up: the overlay lets go after the wheel; speed works, a tap on the battle jumps to READY, STOP ends the round', `force=${BOSS_ROUND.force}&speed=2`, async ({ page }) => {
-  check(`power-up: the Boss round's first soldier has the full wheel (beat ${POWER_AT}, ${POWER_MS} beat ms)`, POWER_AT > 0 && POWER_MS === 17_450, `${POWER_AT} ${POWER_MS}`);
+  check(`power-up: the Boss round's first soldier has the full wheel (beat ${POWER_AT}, ${POWER_MS} beat ms)`, POWER_AT > 0 && POWER_MS === 8725 && POWER_PLAN.wheel.end === 3400 && POWER_PLAN.ready === 7325, `${POWER_AT} ${POWER_MS}`);
   await pressSpin(page);
-  await powerAt(page, 3000);
+  await powerAt(page, 1500);
   check('power-up: over the wheel the overlay shows (and takes the taps)', await overlayShown(page) && await page.evaluate(() => window.__legion.overlay));
-  await powerAt(page, 7300);
-  check('power-up: after the wheel (6800) the overlay is hidden and takes no taps', !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)));
+  await powerAt(page, 3650);
+  check('power-up: after the wheel (3400) the overlay is hidden and takes no taps', !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)));
   // The speed button takes a real click: 2× → 4×, and the beat plays on (the full one stays 1×).
   await page.click('#speed-btn');
   const sp = await powerMs(page);
   check('power-up: a click on the speed button changes the speed (2× → 4×); the power-up plays on', await text(page, '#speed-btn') === S.speeds[2]
-    && sp.playing && sp.index === POWER_AT && sp.ms < 14_650, JSON.stringify({ speed: await text(page, '#speed-btn'), ...sp }));
+    && sp.playing && sp.index === POWER_AT && sp.ms < POWER_PLAN.ready, JSON.stringify({ speed: await text(page, '#speed-btn'), ...sp }));
   // A tap on the battle window jumps to READY FOR BATTLE.
   const c = await battleCentre(page);
   await page.evaluate(() => window.__texts.clear());
   await page.mouse.click(c.x, c.y);
   const j = await powerMs(page);
-  // READY pops from nothing at 14650 itself, so its words are first drawn a frame later.
+  // READY pops from nothing at 7325 itself, so its words are first drawn a frame later.
   await page.waitForFunction((str) => window.__texts.has(str), S.readyForBattle, { timeout: 1000 }).catch(() => {});
-  check('power-up: a tap on the battle window jumps to READY (14650 beat ms) and READY FOR BATTLE is drawn', j.index === POWER_AT && j.ms >= 14_650 - 1e-6 && j.ms < 14_650 + 1_000
+  check('power-up: a tap on the battle window jumps to READY (7325 beat ms) and READY FOR BATTLE is drawn', j.index === POWER_AT && j.ms >= POWER_PLAN.ready - 1e-6 && j.ms < POWER_PLAN.ready + 800
     && (await drawnTexts(page)).includes(S.readyForBattle) && !(await overlayShown(page)), JSON.stringify(j));
   // STOP takes a real click: the round folds to its end, seen once.
   await page.click('#spin-btn.stop:not(.settling)');
@@ -2465,7 +2466,7 @@ const powerN = (b) => b.findIndex((x) => x.power?.full === true);
 const tokenWord = (kind, p) => (kind === 'atk' ? S.atkMult(p.atk) : kind === 'hp' ? S.hpMult(p.hp) : S.legionToken(p.legion));
 /** A power-up token at rest, dropped in and about to fly: its word on its chip's colour, right of the soldier's middle. */
 const tokenShot = (kind, color) => ({ screen: 'power', phase: kind, round: 'legendary',
-  at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).tokens.find((tk) => tk.kind === kind).at + TL.power.enter }; },
+  at: (b) => { const n = powerN(b), p = powerPlan(b[n]); return { n, ms: p.tokens.find((tk) => tk.kind === kind).at + TL.power.enter / p.pace }; },
   see: async ({ page, f, ev }) => {
     const str = tokenWord(kind, ev.power), b = boxOf(f, str);
     const fill = b ? (await p3Pixels(page, 'scene', b.x0 - 0.15 * b.px, centreOf(b).y, 1, 1))[0][0] : [0, 0, 0];
@@ -2539,20 +2540,20 @@ const P3_SHOTS = [
   bannerShot('new-tier', '#ffd04a', (b) => ({ n: b.findIndex((x) => x.ahead?.stageInfo?.tier != null), ms: 1100 }), (ev) => stageTexts(ev.ahead.stageInfo)),
   bannerShot('stronger', '#ff3a2a', (b) => ({ n: b.findLastIndex((x) => x.ahead?.stageInfo?.mult != null), ms: 1100 }), (ev) => stageTexts(ev.ahead.stageInfo)),
   bannerShot('boss', '#b46aff', (b) => ({ n: b.findIndex((x) => x.e === 'boss'), ms: 1000 }), (ev) => [S.bossWord, S.giantAwakens, S.bossOdds(ev.banner.reward, ev.banner.treasureMax)]),
-  { screen: 'wheel', phase: 'spinning', round: 'legendary', at: (b) => ({ n: powerN(b), ms: TL.power.wheel.start + 800 }), see: async ({ page, f, n, ev, ms }) => {
+  { screen: 'wheel', phase: 'spinning', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).wheel.start + 400 }; }, see: async ({ page, f, n, ev, ms }) => {
     const later = await p3Draw(page, n, ms + 60, ev);
     const again = await p3Draw(page, n, ms, ev);
     const [title, plate] = [S.wheelTitle, S.atkMult(ev.power.atk)];
     return ['its title and tier, no result yet; the rings turn (the canvas changes in 60 ms, and back to the same frame)',
       f.overlay && missingOf(f, [title, S.wheelTier(ev.power.tier), S.wheelTag.atk, S.wheelTag.hp]).length === 0 && !boxOf(f, plate) && later.hash !== f.hash && again.hash === f.hash, `${f.hash} ${later.hash} ${again.hash}`];
   } },
-  { screen: 'wheel', phase: 'result', round: 'legendary', at: (b) => ({ n: powerN(b), ms: TL.power.wheel.plate + TL.power.wheel.platePop + 100 }), see: async ({ page, f, ev }) => {
+  { screen: 'wheel', phase: 'result', round: 'legendary', at: (b) => { const n = powerN(b), w = powerPlan(b[n]).wheel; return { n, ms: w.plate + w.platePop + 50 }; }, see: async ({ page, f, ev }) => {
     const [atk, hp] = [S.atkMult(ev.power.atk), S.hpMult(ev.power.hp)];
     const ring = await ringed(page, f, [atk, hp], atk, '#ffd04a');
     return [`the plate "${atk}" and "${hp}" in its gold border, the title gone`, ring[0] && !boxOf(f, S.wheelTitle), ring[1]];
   } },
   tokenShot('atk', '#ff8a2a'), tokenShot('hp', '#5fd16a'), tokenShot('legion', '#b46aff'),
-  { screen: 'power', phase: 'ready', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).ready + 600 }; }, see: async ({ page, f, ev }) => {
+  { screen: 'power', phase: 'ready', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).ready + 300 }; }, see: async ({ page, f, ev }) => {
     const b = boxOf(f, S.readyForBattle);
     const edge = b ? (await p3Pixels(page, 'scene', b.x0 - b.px, centreOf(b).y, b.px, 1))[0] : [];
     return [`"${S.readyForBattle}" in its gold border, the soldier at its own ATK and HP`, !!b && edge.some((p) => isRgb(p, '#ffd04a'))

@@ -154,7 +154,7 @@ function landing(wedges, v, seed, k, start, turns, dir) {
   return { landed: i, target: dir > 0 ? start + turns * TAU + mod(base - start) : start - turns * TAU - mod(start - base) };
 }
 /**
- * The wheel `w` ms in at full speed (TL.power.wheel; a short one's beat ms × its rate): { at, full, tier, atk, hp,
+ * The wheel `w` ms in, in the design's ms (TL.power.wheel: the beat ms × the plan's rate): { at, full, tier, atk, hp,
  * table, outer, inner, studs }. Each ring { wedges, landed, rot (its turn now: from its start, eased out 1 − (1 − k)^4
  * from the spin's start to its stop), stopped }; `studs` the chase's step (every `stud` ms while a ring turns, every
  * `blink` from the plate).
@@ -230,7 +230,7 @@ const SCREENS = {
  * - result: { ms (from the result's start, after its big win), result (annotate's), kind ('cleared' | 'failed'),
  *   after (a big win came first), count (TOTAL WIN's), treasure (the flip's, hundredths; null before it or failed) }.
  *   An exitFeature's big win shows first as bigWin, its ms from the beat's start.
- * - wheel: { at (wheel ms at full speed), full, tier, atk, hp, table, outer, inner, studs } (wheelAt), until the
+ * - wheel: { at (the wheel's ms, the design's), full, tier, atk, hp, table, outer, inner, studs } (wheelAt), until the
  *   wheel's end; then null while the scene plays the power-up.
  */
 export function overlayAt(state, beat, t, speed = 1) {
