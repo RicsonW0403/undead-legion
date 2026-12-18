@@ -62,7 +62,8 @@
 // - Part 3's big win (tools/force-round.mjs bigWin) on the full-screen overlay: a tap over SPIN (mouse and finger) jumps
 //   the count to its end and the next ends the round, never reaching SPIN (one spin saved); S skips; ?beat=<end> and
 //   __legion.show(<end>) (the player's beats) draw it at three sizes (shots/bigwin-<size>.png); Auto goes on after it
-//   with the overlay hidden.
+//   with the overlay hidden. The tap guard: the quick tap after the one that ended the round, on the lever, starts no
+//   paid spin, and the one after the wheel lets go, on STOP, does not end the Feature Spin; S still does.
 // - Part 3's MAX WIN and Review Focus 3: STOP in the middle of the big win's count, and the S key in the middle of MAX
 //   WIN's (a synthetic capped round: the forced big-win round with its end capped at 5,000×, as backend.spin answers
 //   it), both at 2× with Auto on: the round lands on its end (the final total), WIN and the balance are right, seen()
@@ -84,6 +85,7 @@ import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
 import { BATTLE_BEATS, beatMs, beatSpeed, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, PACE, playbackBeats, powerPlan, readBoard, realMs, stateAt, summonMoments, tapMarks, TL, walkOf } from '../src/playback.js';
 import { S } from '../src/strings.js';
+import { ROLE_GUARD_MS } from '../src/ui.js';
 import { findRound, normalCrit, popupKill, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
 import { PAY_UNIT, PPM, RULES } from '../server/legion-rules.ts';
@@ -1893,9 +1895,8 @@ const touchEvent = async (page, type, at = null) => {
   if (!cdpOf.has(page)) cdpOf.set(page, await page.context().newCDPSession(page));
   await cdpOf.get(page).send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at.x, y: at.y }] : [] });
 };
-/** A press over SPIN held `hold` ms: with the mouse (down, the hold, up) or a finger (touch start, the hold, touch end). */
-async function tapSpin(page, touch, hold = 80) {
-  const at = await spinCentre(page);
+/** A press at `at` held `hold` ms: with the mouse (down, the hold, up) or a finger (touch start, the hold, touch end). */
+async function tapAt(page, at, touch, hold = 80) {
   if (touch) {
     await touchEvent(page, 'touchStart', at);
     await page.waitForTimeout(hold);
@@ -1906,6 +1907,8 @@ async function tapSpin(page, touch, hold = 80) {
   await page.waitForTimeout(hold);
   await page.mouse.up();
 }
+/** A press over SPIN held `hold` ms (tapAt). */
+const tapSpin = async (page, touch, hold = 80) => tapAt(page, await spinCentre(page), touch, hold);
 // The tap that ends the round is a short one, or a long press (900 ms: past SPIN's own 400 ms guard): its click is the
 // overlay's however long it is held (Review Focus 1).
 for (const [touch, hold] of [[false, 80], [true, 80], [false, 900], [true, 900]]) {
@@ -1957,6 +1960,88 @@ await group('big win: a cancelled touch on the overlay eats no later click', `fo
     done && speed === 2 && (await text(page, '#speed-btn')) === S.speeds[1], JSON.stringify({ done, speed }));
   await settled(page);
   check('big win: the cancelled touch started no spin', (await save(page)).spins.length === 1, `${(await save(page)).spins.length} spins`);
+});
+// The tap after the one that lets go of an overlay (a player tapping quickly to get on) does nothing: not the lever (a paid
+// spin), not STOP (the rest of a bought Feature Spin). The guard is ROLE_GUARD_MS from that tap's release.
+const GUARD_TAP = 150; // ms from a tap's release to the next tap, well inside the guard
+for (const [touch, hold] of [[false, 60], [true, 60], [false, 900]]) {
+  const how = `${touch ? 'a finger' : 'the mouse'}${hold > 700 ? `, the last press held ${hold} ms` : ''}`;
+  await group(`tap guard: the lever after a big win, with ${how}`, `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
+    await pressSpin(page);
+    await bigWinShows(page);
+    const { rest } = await leverAt(page);
+    await tapAt(page, rest, touch, 60); // the count's end
+    await page.waitForTimeout(GUARD_TAP);
+    await tapAt(page, rest, touch, hold); // ends the round
+    await page.waitForFunction(() => window.__legion.lever); // the lever is back in play, under the finger
+    await page.waitForTimeout(GUARD_TAP);
+    await tapAt(page, rest, touch, 60);
+    await page.waitForTimeout(300);
+    const h = await hook(page);
+    check(`tap guard (${how}): a third quick tap, on the lever, starts no paid spin`, !h.playing && (await save(page)).spins.length === 1
+      && await balanceText(page) === coins(START - BET + h.spin.payout), `${(await save(page)).spins.length} spins, ${await balanceText(page)}`);
+    await page.waitForTimeout(ROLE_GUARD_MS);
+    await tapAt(page, rest, touch, 60);
+    await page.waitForFunction(() => window.__legion.playing, null, { timeout: 2000 }).catch(() => {});
+    check(`tap guard (${how}): once it has passed the same tap pulls the lever`, (await save(page)).spins.length === 2, `${(await save(page)).spins.length} spins`);
+  }, PORTRAIT, { touch });
+}
+await group('tap guard: STOP after the wheel', `force=${BOSS_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await page.waitForFunction(() => window.__legion.overlay, null, { timeout: 60_000 * PACE });
+  const n = await page.evaluate(() => window.__legion.index);
+  await tapSpin(page, false, 60); // the result plate
+  await page.waitForTimeout(GUARD_TAP);
+  await tapSpin(page, false, 60); // the wheel's end: the button under the finger is STOP again
+  const gone = !(await overlayShown(page));
+  await page.waitForTimeout(GUARD_TAP);
+  await tapSpin(page, false, 60);
+  await page.waitForTimeout(100);
+  let h = await hook(page);
+  check('tap guard: a third quick tap, on STOP as the wheel lets go, does not end the Feature Spin', gone && h.playing && h.index === n && h.seenCount === 0,
+    JSON.stringify({ gone, playing: h.playing, index: h.index, seen: h.seenCount }));
+  await page.waitForTimeout(ROLE_GUARD_MS);
+  await tapSpin(page, false, 60);
+  await settled(page);
+  h = await hook(page);
+  check('tap guard: once it has passed, STOP ends the round', !h.playing && h.seenCount === 1, JSON.stringify({ playing: h.playing, seen: h.seenCount }));
+});
+await group('tap guard: S is never guarded', `force=${BOSS_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await page.waitForFunction(() => window.__legion.overlay, null, { timeout: 60_000 * PACE });
+  await tapSpin(page, false, 60);
+  await tapSpin(page, false, 60);
+  const gone = !(await overlayShown(page));
+  await page.keyboard.press('s');
+  const h = await hook(page);
+  check('tap guard: S straight after the tap that ended the wheel skips the round', gone && !h.playing, JSON.stringify({ gone, playing: h.playing }));
+});
+// A press on the overlay that makes no click (the right button's, or one whose release never came) eats nothing later.
+await group('big win: a right-button press on the overlay eats no later key press', `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await bigWinShows(page);
+  await tapSpin(page, false, 60); // the count's end
+  const at = await spinCentre(page);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down({ button: 'right' }); // ends the round; its release is a contextmenu, never a click
+  await page.mouse.up({ button: 'right' });
+  await settled(page);
+  await page.waitForTimeout(2 * ROLE_GUARD_MS);
+  await page.focus('#spin-btn');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__legion.playing, null, { timeout: 2000 }).catch(() => {});
+  check('big win: after a right-button press on the overlay, Enter on SPIN spins (it is not eaten)', (await save(page)).spins.length === 2, `${(await save(page)).spins.length} spins`);
+});
+await group('big win: a press on the overlay whose release never came eats no later click', `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await bigWinShows(page);
+  // the mouse went down on the overlay and its release was lost (the window lost the focus)
+  await page.evaluate(() => document.getElementById('overlay').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true })));
+  await page.keyboard.press('s');
+  await settled(page);
+  await page.click('#speed-btn');
+  check('big win: after a press on the overlay whose release never came, the next click works (the speed button goes 1× → 2×)',
+    await page.evaluate(() => window.__legion.speed) === 2, await text(page, '#speed-btn'));
 });
 await group('big win: the S key skips the round', `force=${BIG_ROUND.force}&speed=2`, async ({ page }) => {
   await pressSpin(page);

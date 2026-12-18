@@ -60,7 +60,7 @@ import { loadArt, withTimeout } from './sprites.js';
 import { beatCues, cuesFrom, lateCues } from './cues.js';
 import { createOverlay } from './overlay.js';
 import { S } from './strings.js';
-import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
+import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, ROLE_GUARD_MS, showLine, toggleAutoMenu } from './ui.js';
 
 /** After a round in which Manual Battle was used, Spin ignores clicks and Space/Enter this long (ms). */
 const SPIN_LOCK_MS = 600;
@@ -238,7 +238,13 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   }
 
   let spinLockedUntil = 0; // a Spin click or Space/Enter before this (performance.now()) is ignored
-  const spinLocked = () => performance.now() < spinLockedUntil;
+  // A tap that made the overlay let go, or ended the round, guards what is now under the finger: for ROLE_GUARD_MS from it
+  // (and from its release) no press starts a spin (SPIN, the lever, Space/Enter) and STOP does nothing, so the next of
+  // several quick taps costs no bet and skips no Feature Spin. The keys S and Esc, which skip on purpose, are not guarded.
+  let tapGuardUntil = 0;
+  const guardTap = () => { tapGuardUntil = performance.now() + ROLE_GUARD_MS; };
+  const tapGuarded = () => performance.now() < tapGuardUntil;
+  const spinLocked = () => performance.now() < spinLockedUntil || tapGuarded();
 
   const player = createPlayer({
     scene: { render(...args) { frames++; show(...args); } },
@@ -347,34 +353,45 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
    * A tap on the overlay (or, during a power-up after its wheel, on the battle window: tapBattle): the beat jumps to its
    * next tap mark (player.jump). Its sounds are cut and, if it stays on the
    * beat, only those from the mark on play again; one that ends the beat starts the next one's (or the round's end).
+   * One that makes the overlay let go, or ends the round, guards the next tap (guardTap). Returns whether it did.
    */
   function tapOverlay() {
     const [, ev, , speed] = frame;
-    if (!player.playing || !tapMarks(ev, speed).length) return;
+    if (!player.playing || !tapMarks(ev, speed).length) return false;
     const i = player.beat;
+    const shown = overlay.active;
     sfx.hush();
     const ms = player.jump();
-    if (ms == null || !(ms > 0) || !player.playing || player.beat !== i) return;
+    const letGo = (shown && !overlay.active) || !player.playing;
+    if (letGo) guardTap();
+    if (ms == null || !(ms > 0) || !player.playing || player.beat !== i) return letGo;
     for (const c of cuesFrom(beatCues(ev, player.state, { i, speed }), ms)) sfx[c.sfx](...c.args);
+    return letGo;
   }
   // The overlay swallows its taps, tied to the gesture, not to a time: its pointerdown is taken here, and the click
   // that pointer's release makes (wherever it lands, even if the overlay hid in between, as when the tap ended the
   // round, however long the press) is dropped, so SPIN, Buy and Auto never get it. A cancelled pointer makes no click,
-  // and any new press ends the wait: no later click is ever eaten.
+  // and any new press or key ends the wait: no later click, a pointer's or a key's on a button, is ever eaten.
   let tapPointer = null; // the pointer that went down on the overlay, until it is released or cancelled
+  let tapLetGo = false; // its tap made the overlay let go (tapOverlay): its release, after a long press, guards again
   let swallowClick = false; // that pointer was released: the click it makes is the overlay's
-  document.addEventListener('pointerdown', () => { swallowClick = false; }, true); // a new gesture: the last one's click has come, or never will
+  // A new gesture: the last one's click has come, or never will. A first finger, or the mouse, going down: the last pointer
+  // is gone too, even if its release never arrived (the window lost the focus mid-press).
+  document.addEventListener('pointerdown', (e) => { swallowClick = false; if (e.isPrimary) tapPointer = null; }, true);
+  // (A key, not the click's `detail`, tells a key's click: a finger's has detail 0 too.)
+  document.addEventListener('keydown', () => { swallowClick = false; }, true);
   overlayEl.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
     tapPointer = e.pointerId;
     sfx.unlock();
-    tapOverlay();
+    tapLetGo = tapOverlay();
   });
   document.addEventListener('pointerup', (e) => {
     if (e.pointerId !== tapPointer) return;
     tapPointer = null;
     swallowClick = true;
+    if (tapLetGo) guardTap();
   }, true);
   document.addEventListener('pointercancel', (e) => { if (e.pointerId === tapPointer) tapPointer = null; }, true);
   document.addEventListener('click', (e) => {
@@ -410,7 +427,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     });
   }
 
-  /** Spin pressed (the button, or the lever): a Strike while one is pending, else a spin unless the lock holds. */
+  /** Spin pressed (the button, or the lever): a Strike while one is pending, else a spin unless a lock holds (spinLocked). */
   function pressSpin() {
     if (striking()) return void game.strike();
     if (spinLocked()) return;
@@ -476,7 +493,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       void game.spin();
     } : undefined,
     speed: () => game.setSpeed(SPEEDS[(SPEEDS.indexOf(st.speed) + 1) % SPEEDS.length]),
-    skip: () => game.skip(), // the Spin button pressed while it reads STOP (a round playing)
+    skip: () => { if (!tapGuarded()) game.skip(); }, // the Spin button pressed while it reads STOP (a round playing)
     topUp: () => void game.topUp(),
     paytable: () => { if (st.rules) openPaytable(st.rules); },
     history,
