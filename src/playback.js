@@ -766,7 +766,7 @@ function fold(state, ev) {
       const at = state.queue.findIndex((s) => s.id === ev.soldier);
       if (at < 0) return state;
       const { keptStreak, keptMult, ...soldier } = state.queue[at];
-      return { ...state, soldier, streak: keptStreak ?? 0, streakMult: keptMult ?? 100, queue: state.queue.filter((_, k) => k !== at) };
+      return { ...state, waiting: false, soldier, streak: keptStreak ?? 0, streakMult: keptMult ?? 100, queue: state.queue.filter((_, k) => k !== at) };
     }
     case 'exitFeature': {
       if (state.paused.length === 0) return { ...state, soldier: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null, boost: null };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain JS module without types
-import { buyCards, pressCounts, ROLE_GUARD_MS, ROLL_MS, rollsWin, rollWin, SPIN_PALETTES, spinFace, spinPixel } from '../src/ui.js'
+import { autoFace, buyCards, pressCounts, ROLE_GUARD_MS, ROLL_MS, rollsWin, rollWin, SPIN_PALETTES, spinFace, spinPixel } from '../src/ui.js'
 // @ts-expect-error plain JS module without types
 import { coins } from '../src/format.js'
 // @ts-expect-error plain JS module without types
@@ -21,6 +21,20 @@ describe('the Spin button', () => {
     expect(spinFace({ playing: false, canSpin: false, bet: 100 })).toMatchObject({ state: 'spin', disabled: true, press: 'spin' })
   })
 
+  it('one stop button: while Auto runs Spin is ■ STOP with the spins left and ends Auto; then it is STOP for the round still playing', () => {
+    const auto = { playing: true, canSpin: false, canAuto: false, bet: 100, auto: { left: 10 }, battle: { phase: 'none', mode: 'auto', leftMs: 0 } }
+    expect(spinFace(auto)).toEqual({ state: 'autoStop', name: S.stopMark, price: 'Auto · 10', disabled: false, press: 'auto' })
+    expect(spinFace({ ...auto, playing: false }).press).toBe('auto') // between two spins too
+    expect(autoFace(auto)).toEqual({ state: 'auto', name: S.auto, disabled: true })
+    expect(spinFace({ ...auto, auto: null })).toMatchObject({ state: 'stop', price: S.stop, press: 'skip' })
+  })
+  it('the Auto button is SKIP through a Manual fight, when Spin is Strike; else it opens the Auto menu', () => {
+    const fight = { playing: true, canSpin: true, canAuto: false, bet: 100, auto: null, battle: { phase: 'strike', mode: 'manual', leftMs: 7200 } }
+    expect(autoFace(fight)).toEqual({ state: 'skip', name: 'SKIP', disabled: false })
+    expect(autoFace({ ...fight, battle: { phase: 'none', mode: 'manual', leftMs: 0 } }).state).toBe('skip') // between strikes
+    expect(autoFace({ ...fight, battle: { phase: 'choosing', mode: null, leftMs: 9000 } })).toMatchObject({ state: 'auto', disabled: true })
+    expect(autoFace({ ...fight, playing: false, canAuto: true, battle: { phase: 'none', mode: null, leftMs: 0 } })).toEqual({ state: 'auto', name: S.auto, disabled: false })
+  })
   it('in a Manual fight the button is Strike, not STOP', () => {
     const pending = spinFace({ playing: true, canSpin: true, bet: 100, battle: { phase: 'strike', mode: 'manual', leftMs: 7200 } })
     expect(pending).toEqual({ state: 'strike', name: S.strike, price: S.strikeLeft(8), disabled: false, press: 'spin' })

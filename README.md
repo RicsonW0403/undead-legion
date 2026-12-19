@@ -75,7 +75,9 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   soldier and its level, the cells turn to light that merges and arcs to the battle window, and the soldier lands
   (level 2 and up with a pillar; level 3 with letterbox bars, slow motion and "ALL NINE!") and walks in to the middle.
   While a round plays the Spin button is **STOP** (it skips the round, as the S and Esc keys do; a 400 ms guard keeps a
-  tap from changing meaning under the finger); in a Manual boss fight it stays Strike. Until the columns start the
+  tap from changing meaning under the finger); in a Manual boss fight it stays Strike, and the
+  Auto button beside it is **SKIP**. While Auto runs it is the one stop button: ■ STOP over the spins left ("Auto · 9");
+  its press ends Auto, and the round still playing goes on with STOP. Until the columns start the
   reels keep the board that was on screen.
 - **One soldier per spin.** The reels decide the opening: a soldier (Infantry, Heavy Armour or Knight, level 1 to 3),
   a Feature Spin (tier 1 to 3), or a blank. A blank round pays nothing. The reels are laid out after the result is known.
@@ -148,8 +150,8 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   events, but what the screens quote from the rules (a stage's multiplier, the boss banner's reward, the wheel's odds,
   the treasure flip's values) is from the current rules, not the round's own.
 - **Game feel.** The stats bar always starts with the kill streak and the rate it pays ("STREAK 6 ×2": pale at ×1, gold, red from 6 kills). Entering Feature Spin lasts longer at higher tiers
-  (3.0, 3.9 and 4.8 s real). Its first soldier rises from a burst of hellfire, after its wheel; the other opening soldiers
-  rise in their type's glow (in a V6.1 round watched from History every one rises from hellfire). A round that wins less
+  (2, 2.15 and 2.3 s). Every soldier of its opening legion rises from a burst of hellfire and waits on the left; once the
+  whole legion stands, the wheel spins for it. A round that wins less
   than it cost has no celebration, jingle or win line (just "Won back X").
 - **Scenes.** The normal world is a forest and Feature Spin is hell, both with the same undead monsters. The fighters,
   the Armored Giants, the chests and the soldiers' reel symbols are the owner's pictures (see Art below); the rest of
@@ -193,25 +195,27 @@ unit-tested. Pictures and roles:
 
 ### Playback
 
-Each event of the script is a beat (`src/playback.js` gives its length at 1× in beat ms, and plays it `PACE` = 1.5
-times as long in real time: `realMs(beatMs, speed)`; `src/scene.js` and, for the full-screen screens, `src/overlay.js`
+Each event of the script is a beat (`src/playback.js` gives its length at 1× in beat ms, and plays it in
+real time divided by the speed: `realMs(beatMs, speed)`; `src/scene.js` and, for the full-screen screens, `src/overlay.js`
 draw it from the state before it, the event and its progress t, seeded, never `Math.random`), so a replay at any speed,
 STOP, `?beat=N` and `__legion.show(n, t)` draw the same beat: everything it moves is in the same place. Only the
 ambient embers and the fighters' idle frames follow the clock instead. The design is
-`docs/superpowers/specs/2026-12-14-undead-legion-fx-design.md`. Times below are beat ms unless they say real.
+`docs/superpowers/specs/2026-12-14-undead-legion-fx-design.md`. The times are the owner's timing document's
+(`docs/superpowers/specs/2026-12-19-timing-document.md`), as seen at 1×.
 
 - **The fighters meet in the middle.** A new fighter walks in from its side, its labels with it and a footstep on each
   step (`walkOf`): the opening soldier once it has landed and a monster once it has risen, each over 500 ms; a soldier
-  taking over from its place in the queue, over 800 ms, or over the last 600 ms of its power-up. The two stop face to
+  taking over from its place in the queue, over 800 ms, or over the march of its power-up. The two stop face to
   face in the middle of the window, so a blow is a short lunge, not a dash across the lane. The Armored Giant rises
   where it fights.
 - **Hit feel.** A hit (the counter, the Giant's too) winds up, lunges, lands at contact and steps back. The
-  hit-stop at contact (40 ms, 80 on a crit) is a time warp inside the beat (`beatClock`), not a clock pause, so the
+  hit-stop at contact (40 ms, 60 on a crit) is a time warp inside the beat (`beatClock`), not a clock pause, so the
   speeds still divide the beat. Only the battle window shakes, for battle events: S1 on a hit, a counter or a monster
   breaking out of the ground, S2 on a crit, a small one as a chest lands. The struck body flashes (a monster white,
   gold on a crit; the soldier red) and is knocked back with a squash; a slash round it (claws across the soldier on a
   counter, with a red vignette), a crit's gold star and "CRIT!", bone debris, and the damage number (−n)
-  over the head.
+  over the head. A blow and a counter last 300 ms each, so a number floats on for its 900 ms (a crit's 1100) through the
+  beats after it (`marks` in the state).
 - **Health bars.** Over each fighter's head: its bar, its HP number and its type line ("Infantry · ATK 60",
   "Zombie Lv6 · 1.01×": the family and its art level, Lv4 to Lv8 by config). A hit leaves a white "just lost"
   trail that drains; a heal shows its gain in pale green first, then the bar fills to it. At 320×568 in a Boss fight
@@ -230,38 +234,40 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
   passes. A kill that raises the stage brings one, with the stats bar's new stage: for stages 2 to 5 in gold ("STAGE
   2", "NEW STAGE", "MORE TIER-2 MONSTERS"), from stage 6 in red ("STAGE 7", "MONSTERS GROW STRONGER", "REWARD ×1.69 ·
   HP ×1.69": that stage's multiplier). The boss banner is purple ("BOSS", "THE ARMORED GIANT AWAKENS", and the tier's
-  Clear Prize and highest Treasure) and comes as the Giant rises.
+  Clear Prize and highest Treasure) and comes as the window darkens and the Giant rises.
 - **The Boss fight.** The Giant's bar runs across the top of the battle window, with "ARMORED GIANT · TIER n" and its HP.
   A hit drops the red at once; a pale ghost of what was lost stays 0.4 s, then drains over 0.5 s. A hit shows a white
-  number; a crit a slash across the Giant, a red flash and "CRIT!" over its number.
-- **The enhancement wheel and the power-up.** In a Feature Spin the first soldier gets the full one: a full-screen
+  number; a crit a slash across the Giant, a red flash and "CRIT!" over its number. It falls in slow motion,
+  flashes white and breaks up before its pay rolls into TOTAL.
+- **The enhancement wheel and the power-up.** In a Feature Spin, once the whole opening legion has risen (the
+  `empower` beat, which `playbackBeats` adds), the first soldier gets the full one: a full-screen
   wheel spins its ATK multiplier on the outer ring and its HP multiplier on the inner one, each wedge as wide as its
   chance for the tier, and lands on the two it drew (the numbers read upright at the bottom, at the pointer). Then, in
   the battle window, the ATK, HP and (unless it is ×1) LEGION tokens fly into the soldier one by one, its numbers roll
   from its base stats to its own (a "SOLDIER POWER-UP" panel in the middle keeps the sums: base, multiplier, result,
   then "Both stats ×1.20"), "READY FOR BATTLE" shows and it marches in. Each token brings a flash, sparks, an
   aura and a chime, but a LEGION token below ×1, which makes the soldier weaker, is plain grey: the numbers roll down
-  and that is all. The full one takes about 13 s real (11.4 s without a LEGION token), always at 1×: `TL.power` holds
-  the design's times, and it plays them all twice as fast (`TL.power.full.rate`). Each later soldier that takes over
-  has the same boost, so there is no second wheel: its tokens fly in at once, at the battle's speed (about 3.5 s real at
+  and that is all. The full one takes 14 s (12.8 without a LEGION token), always at 1× (`TL.power`).
+  Each token lights the soldiers in the queue too: they share it. Each later soldier that takes over
+  has the same boost, so there is no second wheel: its tokens fly in at once, at the battle's speed (2.3 s at
   1×); a revived soldier gets none. (In a round from before 2026-12-19, watched from History, each soldier had its own
   boost: a "?" over it in the queue, and a short wheel as it took over.) The wheel takes the taps on the whole page (a tap jumps to its result, then to its end); after it
   every button works, and a tap on the battle window skips ahead (to READY FOR BATTLE, then to the end).
 - **The Feature result** closes a Feature Spin, full screen. "BOSS DEFEATED": MONSTERS SLAIN, BOSS REWARD (the Clear
   Prize), GIANT'S TREASURE (flipping through the Treasure's values to the one drawn) and BOSS TOTAL come one by one;
   "THE LEGION FALLS": MONSTERS SLAIN and the Giant's HP left (or the kills, if it never came). Then TOTAL WIN counts up
-  and COLLECT shows. It goes on by itself 3 s (4.5 s real) after COLLECT, or on a tap. (A V6.1 Feature Spin watched from
+  and COLLECT shows. It goes on by itself 3 s after COLLECT, or on a tap. (A V6.1 Feature Spin watched from
   History has neither the wheel nor this result.)
 - **The round's end.** By what the round won, × the bet:
   - under 10×: the "Total" banner in the battle window (none for a round that won nothing: the next spin follows at
     once);
   - 10× or more: the **big win**, full screen. The number counts up through BIG WIN (10×), MEGA WIN (50×), EPIC WIN
-    (200×) and LEGENDARY (1,000×), each with its colour, emblem and rain of coins, for 4.5 to 9 s (6.8 to 13.5 s real),
-    then holds for 1.5 s. A Feature Spin that won 10× or more has its own before its Feature result; the round's end
+    (200×) and LEGENDARY (1,000×), each with its colour, emblem and rain of coins, for 3, 5, 7 or 9 s by the
+    tier it reaches, then holds for 1.5 to 2.5 s. A Feature Spin that won 10× or more has its own before its Feature result; the round's end
     then plays one only if the total reached a higher tier, counting on from there. A buy that won less than its price
     never has one;
   - the 5,000× cap: **MAX WIN** instead: a red screen with lightning, a race to 5,000× in 1.6 s and coin piles. It
-    lasts 10 s (15 s real).
+    opens in 3.5 s and stays 10 s.
   - While a screen counts a win (these two and the Feature result), the stats bar behind it hides TOTAL, so it does not
     give the win away.
   - A tap on a full-screen screen jumps to its result, the next one goes on; the tap never reaches the button under it.
@@ -278,12 +284,9 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
   plays at a pitch of ±10 % seeded by the beat and layer, so a replay sounds the same. `src/sfx.js` synthesises them
   (Web Audio) and honours mute. A tab in the background lets sounds already scheduled play out (the reel drone, at
   most 3.5 s); STOP (or S / Esc) and mute cut them.
-- **Pace.** Waits are short and effects overlap where they don't compete. Since 2026-12-17 every round plays 50 %
-  slower (the owner's choice): a beat of `beatMs` beat ms lasts `realMs` = beat ms × `PACE` (1.5) / speed real ms, its
-  animation and sounds with it. Over seeds 1–2000 the 90th percentile of a round at 1× (`timeline` over the beats the
-  player plays, `playbackBeats(events)`) is 32.97 s; a test pins it at 33 s or less (the limit was 30 s until
-  2026-12-18, when the owner raised it for the half-second walk-ins). The Boss fight's 10 s choice and 8 s Strike,
-  Auto's waits and the idle SPIN button keep their real time.
+- **Pace.** Since 2026-12-19 every time is the owner's timing document's, as seen at 1× (from 2026-12-17 to then rounds
+  played 50 % slower: `PACE` was 1.5, now 1). Over seeds 1–2000 the 90th percentile of a round at 1× (`timeline` over the
+  beats the player plays, `playbackBeats(events)`) is 20.2 s; a test pins it at 21 s or less.
 - **`annotate(events, rules)`** gives the beats their look-ahead without changing the script: a kill learns the chests
   after it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Armored Giant comes next (`ahead.boss`),
   which set its length and what it draws; the end its big win or MAX WIN, a Feature Spin's exit its result, the boss

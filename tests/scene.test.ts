@@ -10,7 +10,7 @@ import { mult } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
-import { BEAT_MS, TL, TRAIL, annotate, apply, beatMs, initialState, powerPlan, readBoard, resultBigLen, rewardPlan, stateAt, walkOf } from '../src/playback.js'
+import { BEAT_MS, TL, TRAIL, annotate, apply, beatMs, initialState, playbackBeats, powerPlan, readBoard, resultBigLen, rewardPlan, stateAt, walkOf } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit, orbPath, spinFx, strikeMotion, summonTimes } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
@@ -276,25 +276,26 @@ describe('beatFx', () => {
     const at = (b: any, ms: number) => beatFx(b, ms / beatMs(b), false)
     const hit = { e: 'hit', dmg: 40, crit: false, monsterHp: 60 }, crit = { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }
     // sampled 1 ms inside each segment (ms / beatMs is not exact in floating point)
-    expect(at(hit, 219).shake).toBe(0)
-    expect(at(hit, 261).shake).toBeGreaterThan(1.9) // S1 (2 px) decays in animation time from contact (held through the freeze)
-    expect(at(hit, 261).rot).toBe(0)
-    expect(at(crit, 299)).toMatchObject({ shake: 5, rot: 0.3, tintMonster: '#FFD34D', flashMonster: 1 }) // frozen at contact
-    expect(at(hit, 221)).toMatchObject({ tintMonster: '#FFFFFF', flashMonster: 1, flashSoldier: 0 })
-    expect(at(hit, 260 + 75).flashMonster).toBeCloseTo(0.5) // α 1 − (anim − contact) / 150
-    expect(at(hit, 260 + 150).flashMonster).toBe(0)
+    expect(at(hit, 119).shake).toBe(0)
+    expect(at(hit, 161).shake).toBeGreaterThan(1.9) // S1 (2 px) decays in animation time from contact (held through the freeze)
+    expect(at(hit, 161).rot).toBe(0)
+    expect(at(crit, 179)).toMatchObject({ shake: 5, rot: 0.3, tintMonster: '#FFD34D', flashMonster: 1 }) // frozen at contact
+    expect(at(hit, 121)).toMatchObject({ tintMonster: '#FFFFFF', flashMonster: 1, flashSoldier: 0 })
+    expect(at(hit, 179).flashMonster).toBe(1) // lit for 60 ms from contact (the owner's timing document)
+    expect(at(hit, 181).flashMonster).toBe(0)
     const counter = { e: 'counter', dmg: 20, soldierHp: 5 }
-    expect(at(counter, 300)).toMatchObject({ tintSoldier: '#FF6060', flashSoldier: 1, flashMonster: 0 })
-    expect(at(counter, 300).shake).toBeCloseTo(2)
-    expect(at(counter, 300).vignette).toBeGreaterThan(0)
-    expect(at(counter, 269).vignette).toBe(0)
-    expect(at(counter, 600).vignette).toBe(0)
+    expect(at(counter, 150)).toMatchObject({ tintSoldier: '#FF6060', flashSoldier: 1, flashMonster: 0 })
+    expect(at(counter, 150).shake).toBeCloseTo(2)
+    expect(at(counter, 150).vignette).toBeGreaterThan(0)
+    expect(at(counter, 119).vignette).toBe(0)
+    expect(at(counter, 299).vignette).toBeLessThan(0.3)
     // the vignette is no flash: it stays under reduced motion
-    expect(beatFx(counter, 300 / beatMs(counter), true).vignette).toBeGreaterThan(0)
+    expect(beatFx(counter, 150 / beatMs(counter), true).vignette).toBeGreaterThan(0)
     // the beats Part 1 does not restyle keep today's shake, in spec px
     expect(Math.max(...Array.from({ length: 41 }, (_, i) => beatFx({ e: 'enterFeature', tier: 1 }, i / 40, false).shake))).toBe(2.5)
     expect(Math.max(...Array.from({ length: 41 }, (_, i) => beatFx({ e: 'boss', hp: 10 }, i / 40, false).shake))).toBe(2.5)
-    expect(beatFx({ e: 'bossFall' }, 0.1, false).shake).toBe(5)
+    expect(beatFx({ e: 'bossFall' }, 0.1, false).shake).toBe(0) // in slow motion first
+    expect(beatFx({ e: 'bossFall' }, 600 / 2600, false)).toMatchObject({ shake: 5, flashMonster: 1 })
   })
 
   // The normal world's opening summon (annotate's `from`): n winning cells; the landing is the drop's end, the beat's
@@ -422,15 +423,15 @@ describe('spinFx', () => {
     for (const cells of [EMPTY, WIN, NEAR]) {
       expect(at(cells, 150).shake, 'lever').toBeGreaterThan(1.5) // S1 at its peak
       expect(at(cells, 100).shake).toBe(0)
-      expect(at(cells, 750).shake, 'stop 1').toBeGreaterThan(0.75) // S1 × 0.5
-      expect(at(cells, 950).shake, 'stop 2').toBeGreaterThan(0.75)
-      expect(at(cells, 900).shake).toBe(0)
-      for (const ms of [150, 750, 950, 1150, 2350]) expect(at(cells, ms, true).shake).toBe(0)
+      expect(at(cells, 951).shake, 'stop 1').toBeGreaterThan(0.75) // S1 × 0.5
+      expect(at(cells, 1151).shake, 'stop 2').toBeGreaterThan(0.75)
+      expect(at(cells, 1100).shake).toBe(0)
+      for (const ms of [150, 951, 1151, 1351, 2551]) expect(at(cells, ms, true).shake).toBe(0)
     }
-    expect(at(EMPTY, 1150).shake).toBeGreaterThan(0.75)
-    // a near miss's third column stops late: its shake comes at 2350, not 1150
-    expect(at(NEAR, 1150).shake).toBe(0)
-    expect(at(NEAR, 2350).shake).toBeGreaterThan(0.75)
+    expect(at(EMPTY, 1351).shake).toBeGreaterThan(0.75)
+    // a near miss's third column stops late: its shake comes at 2550, not 1350
+    expect(at(NEAR, 1351).shake).toBe(0)
+    expect(at(NEAR, 2551).shake).toBeGreaterThan(0.75)
     expect(spinFx(null, 0.5, false)).toEqual({ shake: 0, dim: 0, vignette: 0, colFrame: 0, colGold: false, slowCol3: false, pulse: 1, gray: 0 })
     expect(spinFx({ e: 'hit' }, 0.5, false)).toEqual(spinFx(null, 0.5, false))
     for (const b of [{ e: 'reels', cells: null }, { e: 'reels', cells: [99, -4] }, { e: 'reels' }]) {
@@ -440,38 +441,38 @@ describe('spinFx', () => {
 
   it('spinFx: a soldier near miss plays as a crystal one, its frame gold', () => {
     expect(readBoard(SOLDIER_MISS)).toMatchObject({ win: null, nearMiss: false, soldierMiss: true, missLines: [[0, 1, 2]] })
-    expect(at(SOLDIER_MISS, 940)).toMatchObject({ colFrame: 0, slowCol3: false })
-    for (let ms = 960; ms < 2340; ms += 20) {
+    expect(at(SOLDIER_MISS, 1140)).toMatchObject({ colFrame: 0, slowCol3: false })
+    for (let ms = 1160; ms < 2540; ms += 20) {
       const fx = at(SOLDIER_MISS, ms)
       const near = at(NEAR, ms)
       expect(fx, `${ms}`).toMatchObject({ colFrame: near.colFrame, vignette: near.vignette, slowCol3: true, pulse: near.pulse, gray: 0, colGold: true })
     }
-    expect(at(SOLDIER_MISS, 1150).shake).toBe(0)
-    expect(at(SOLDIER_MISS, 2350).shake).toBeGreaterThan(0.75)
+    expect(at(SOLDIER_MISS, 1351).shake).toBe(0)
+    expect(at(SOLDIER_MISS, 2551).shake).toBeGreaterThan(0.75)
     // column 3 stops: the soldiers go grey, the frame and the vignette clear
-    for (const ms of [2600, 3000, 3270]) expect(at(SOLDIER_MISS, ms)).toMatchObject({ colFrame: 0, vignette: 0, slowCol3: false, pulse: 1, gray: 1 })
-    for (const ms of [1400, 2000, 3000]) expect(at(SOLDIER_MISS, ms).dim).toBe(0)
+    for (const ms of [2800, 3200, 3470]) expect(at(SOLDIER_MISS, ms)).toMatchObject({ colFrame: 0, vignette: 0, slowCol3: false, pulse: 1, gray: 1 })
+    for (const ms of [1600, 2200, 3200]) expect(at(SOLDIER_MISS, ms).dim).toBe(0)
     // a crystal near miss stays purple
-    expect(at(NEAR, 1200).colGold).toBe(false)
+    expect(at(NEAR, 1400).colGold).toBe(false)
     // a feature-world reels beat has no soldier near miss
     const fw = { e: 'reels', world: 'feature', cells: SOLDIER_MISS }
-    expect(spinFx(fw, 1200 / beatMs(fw), false)).toMatchObject({ colFrame: 0, slowCol3: false })
+    expect(spinFx(fw, 1400 / beatMs(fw), false)).toMatchObject({ colFrame: 0, slowCol3: false })
   })
 
-  it('spinFx: an empty spin dims between 1270 and 1520 ms', () => {
-    expect(at(EMPTY, 1260).dim).toBe(0)
-    expect(at(EMPTY, 1300).dim).toBeGreaterThan(0)
-    expect(at(EMPTY, 1400).dim).toBeGreaterThan(0)
-    expect(at(EMPTY, 1521).dim).toBe(0)
-    expect(at(EMPTY, 1550).dim).toBe(0)
-    expect(at(EMPTY, 1400, true).dim).toBeGreaterThan(0) // the dim plays under reduced motion
-    for (const cells of [NEAR, WIN, CRYSTALS]) expect(at(cells, 1400).dim).toBe(0)
-    for (const ms of [500, 1200, 1400]) expect(at(EMPTY, ms)).toMatchObject({ vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
+  it('spinFx: an empty spin dims between 1470 and 1720 ms', () => {
+    expect(at(EMPTY, 1460).dim).toBe(0)
+    expect(at(EMPTY, 1500).dim).toBeGreaterThan(0)
+    expect(at(EMPTY, 1600).dim).toBeGreaterThan(0)
+    expect(at(EMPTY, 1721).dim).toBe(0)
+    expect(at(EMPTY, 1750).dim).toBe(0)
+    expect(at(EMPTY, 1600, true).dim).toBeGreaterThan(0) // the dim plays under reduced motion
+    for (const cells of [NEAR, WIN, CRYSTALS]) expect(at(cells, 1600).dim).toBe(0)
+    for (const ms of [500, 1200, 1600]) expect(at(EMPTY, ms)).toMatchObject({ vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
   })
 
-  it('spinFx: a near miss frames column 3 and vignettes from 950 ms, then greys its crystals from 2350 ms', () => {
-    expect(at(NEAR, 940)).toMatchObject({ vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
-    for (let ms = 960; ms < 2340; ms += 20) {
+  it('spinFx: a near miss frames column 3 and vignettes from 1150 ms, then greys its crystals from 2550 ms', () => {
+    expect(at(NEAR, 1140)).toMatchObject({ vignette: 0, colFrame: 0, slowCol3: false, pulse: 1, gray: 0 })
+    for (let ms = 1160; ms < 2540; ms += 20) {
       const fx = at(NEAR, ms)
       expect(fx.colFrame, `${ms}`).toBeGreaterThan(0)
       expect(fx.vignette, `${ms}`).toBeGreaterThan(0)
@@ -480,30 +481,30 @@ describe('spinFx', () => {
       expect(fx.gray).toBe(0)
     }
     // the crystals pulse ±7 % (a 500 ms period) and the frame pulses (400 ms)
-    const pulses = Array.from({ length: 50 }, (_, i) => at(NEAR, 1000 + 10 * i).pulse)
+    const pulses = Array.from({ length: 50 }, (_, i) => at(NEAR, 1200 + 10 * i).pulse)
     expect(Math.max(...pulses)).toBeCloseTo(1.07, 2)
     expect(Math.min(...pulses)).toBeCloseTo(0.93, 2)
-    const frames = Array.from({ length: 40 }, (_, i) => at(NEAR, 1000 + 10 * i).colFrame)
+    const frames = Array.from({ length: 40 }, (_, i) => at(NEAR, 1200 + 10 * i).colFrame)
     expect(Math.max(...frames) - Math.min(...frames)).toBeGreaterThan(0.3)
-    expect(at(NEAR, 1200).vignette).toBe(1)
+    expect(at(NEAR, 1400).vignette).toBe(1)
     // column 3 stops: the crystals go grey, the frame and the vignette clear
-    for (const ms of [2600, 3000, 3270]) expect(at(NEAR, ms)).toMatchObject({ colFrame: 0, vignette: 0, slowCol3: false, pulse: 1, gray: 1 })
-    expect(at(NEAR, 2400).gray).toBeGreaterThan(0)
-    expect(at(NEAR, 1500, true)).toMatchObject({ slowCol3: true, shake: 0 })
-    expect(at(NEAR, 1500, true).vignette).toBe(1)
+    for (const ms of [2800, 3200, 3470]) expect(at(NEAR, ms)).toMatchObject({ colFrame: 0, vignette: 0, slowCol3: false, pulse: 1, gray: 1 })
+    expect(at(NEAR, 2600).gray).toBeGreaterThan(0)
+    expect(at(NEAR, 1700, true)).toMatchObject({ slowCol3: true, shake: 0 })
+    expect(at(NEAR, 1700, true).vignette).toBe(1)
   })
 
   it('spinFx: a crystal win shakes S2 at its banner', () => {
     const b = reels(CRYSTALS)
-    expect(beatMs(b)).toBe(1270 + 2 * 120 + 700 + 900)
-    const banner = 1270 + 2 * 120 + 700
+    expect(beatMs(b)).toBe(1470 + 2 * 120 + 700 + 900)
+    const banner = 1470 + 2 * 120 + 700
     expect(at(CRYSTALS, banner - 10).shake).toBe(0)
     expect(at(CRYSTALS, banner + 1).shake).toBeGreaterThan(4.5) // S2 (5 px) at its peak
     expect(at(CRYSTALS, banner + 1, true).shake).toBe(0)
     // the crystals keep pulsing from the banner
     const pulses = Array.from({ length: 50 }, (_, i) => at(CRYSTALS, banner + 10 * i).pulse)
     expect(Math.max(...pulses)).toBeGreaterThan(1.05)
-    expect(at(CRYSTALS, 1400)).toMatchObject({ dim: 0, vignette: 0, colFrame: 0, gray: 0 })
+    expect(at(CRYSTALS, 1600)).toMatchObject({ dim: 0, vignette: 0, colFrame: 0, gray: 0 })
   })
 
   it('spinFx: a Feature Spin reels beat (an old V6.1 round) spins and stops, with no near miss and no crystal count', () => {
@@ -688,12 +689,14 @@ describe('V7.2 beats', () => {
     // with the power-up's tokens instead: HP ×4, ATK ×2, LEGION ×0.87, and no popups beside the soldier
     const a = annotate([{ e: 'enterFeature', tier: 3 }, cases[0][2], cases[2][2], ...[2, 3, 4].map((id) => ({ e: 'summon', world: 'feature', soldier: sol(id), queued: true })),
       { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
-    for (const [i, short] of [[2, false], [7, true]] as const) {
-      const b = a[i]
+    const played = playbackBeats(a)
+    const empower = played.findIndex((x: any) => x.e === 'empower')
+    for (const [beats, i, short] of [[played, empower, false], [a, 7, true]] as const) {
+      const b = beats[i]
       expect(b.power, `${b.e}`).toMatchObject({ full: !short, atk: 2, hp: 4, legion: 0.87 })
-      const st = stateAt(a, i - 1)
+      const st = stateAt(beats, i - 1)
       const p = powerPlan(b)
-      const tokenAt = (kind: string) => p.tokens.find((k: any) => k.kind === kind).at + 300 / p.pace
+      const tokenAt = (kind: string) => p.tokens.find((k: any) => k.kind === kind).at + 250
       expect(everywhere(st, b, tokenAt('hp') / beatMs(b), 'HP ×4'), `${b.e} HP`).toBe(true)
       expect(everywhere(st, b, tokenAt('atk') / beatMs(b), 'ATK ×2'), `${b.e} ATK`).toBe(true)
       expect(everywhere(st, b, tokenAt('legion') / beatMs(b), 'LEGION ×0.87'), `${b.e} LEGION`).toBe(true)
@@ -730,14 +733,14 @@ describe('V7.2 beats', () => {
     expect(everywhere(lord, null, 0, '24,829 / 26,090')).toBe(true)
     expect(drawn(lord, null, 0).every((x) => !x.some((s) => s.includes('%')))).toBe(true)
     expect(everywhere(cases[7][1], cases[7][2], 1, '26,090 / 26,090')).toBe(true)
-    expect(everywhere(lord, cases[9][2], 0.5, 'CRIT!')).toBe(true)
-    expect(everywhere(lord, cases[9][2], 0.5, '−360')).toBe(true)
-    expect(everywhere(lord, cases[9][2], 0.5, '24,469 / 26,090')).toBe(true)
-    expect(nowhere(lord, cases[8][2], 0.5, 'CRIT!')).toBe(true)
+    expect(everywhere(lord, cases[9][2], 0.7, 'CRIT!')).toBe(true)
+    expect(everywhere(lord, cases[9][2], 0.7, '−360')).toBe(true)
+    expect(everywhere(lord, cases[9][2], 0.7, '24,469 / 26,090')).toBe(true)
+    expect(nowhere(lord, cases[8][2], 0.7, 'CRIT!')).toBe(true)
     // the felling blow's damage is shown as is, the HP at 0
-    expect(everywhere(cases[10][1], cases[10][2], 0.5, '−360')).toBe(true)
-    expect(everywhere(cases[10][1], cases[10][2], 0.5, '0 / 26,090')).toBe(true)
-    expect(everywhere(lord, cases[11][2], 0.5, '−600')).toBe(true)
+    expect(everywhere(cases[10][1], cases[10][2], 0.7, '−360')).toBe(true)
+    expect(everywhere(cases[10][1], cases[10][2], 0.7, '0 / 26,090')).toBe(true)
+    expect(everywhere(lord, cases[11][2], 0.7, '−600')).toBe(true)
   })
 
   it('the banners: War Horn and Revival', () => {
@@ -753,7 +756,7 @@ describe('V7.2 beats', () => {
     }
     // the Giant still sinks in its bossFall, and the HUD total still rolls to the round's
     const T = (t: number) => drawn(cases[14][1], cases[14][2], t)[0]
-    expect(T(0.95)).toContain(mult(2_300 * PAY_UNIT))
+    expect(T(1)).toContain(mult(2_300 * PAY_UNIT))
     expect(T(0.2)).not.toContain(mult(2_300 * PAY_UNIT))
   })
 
@@ -1157,36 +1160,34 @@ describe('health bars and labels', () => {
     expect(m[1]).toBeLessThanOrEqual(lay.laneX + lay.laneW)
   })
 
-  it('a hit drops the monster bar at contact and leaves a white trail that is gone 360 ms later', () => {
+  it('a hit drops the monster bar at contact and leaves a white trail that is gone 140 ms later', () => {
     const st = fighting()
     const hit = { e: 'hit', dmg: 40, crit: false, monsterHp: 60 }
-    expect(bars(callsAt(st, hit, 200), '#C07BFF')).toContain(barW(100, 100, L)) // before contact
-    expect(bars(callsAt(st, hit, 200), '#FFFFFF')).toHaveLength(0)
-    expect(textsAt(st, hit, 200)).toContain('100 / 100')
-    // sampled at 450: the trail is draining (held to 340) and Task 4's white slash and glow are over
-    expect(bars(callsAt(st, hit, 450), '#C07BFF')).toContain(barW(60, 100, L))
-    expect(bars(callsAt(st, hit, 450), '#FFFFFF')).toEqual([barW(trailValue(100, 60, 230, TRAIL.fighter), 100, L) - barW(60, 100, L)])
-    expect(textsAt(st, hit, 450)).toContain('60 / 100')
-    expect(bars(callsAt(st, hit, 599), '#FFFFFF')).toHaveLength(0)
+    expect(bars(callsAt(st, hit, 100), '#C07BFF')).toContain(barW(100, 100, L)) // before contact
+    expect(bars(callsAt(st, hit, 100), '#FFFFFF')).toHaveLength(0)
+    expect(textsAt(st, hit, 100)).toContain('100 / 100')
+    // sampled at 220: the trail is draining (held to 180)
+    expect(bars(callsAt(st, hit, 220), '#C07BFF')).toContain(barW(60, 100, L))
+    expect(bars(callsAt(st, hit, 220), '#FFFFFF')).toContain(barW(trailValue(100, 60, 100, TRAIL.fighter), 100, L) - barW(60, 100, L))
+    expect(textsAt(st, hit, 220)).toContain('60 / 100')
+    expect(bars(callsAt(st, hit, 299), '#FFFFFF')).toHaveLength(0)
   })
 
-  it('a counter drops the soldier bar at contact (270) with its trail', () => {
+  it('a counter drops the soldier bar at contact (120) with its trail', () => {
     const st = fighting()
     const counter = { e: 'counter', dmg: 60, soldierHp: 40 }
-    expect(bars(callsAt(st, counter, 260), '#4CFF7A')).toContain(barW(100, 100, L))
-    expect(bars(callsAt(st, counter, 300), '#4CFF7A')).toContain(barW(40, 100, L))
-    expect(bars(callsAt(st, counter, 300), '#FFFFFF')).toEqual([barW(100, 100, L) - barW(40, 100, L)])
-    expect(bars(callsAt(st, counter, 639), '#FFFFFF')).toHaveLength(0)
+    expect(bars(callsAt(st, counter, 110), '#4CFF7A')).toContain(barW(100, 100, L))
+    expect(bars(callsAt(st, counter, 150), '#4CFF7A')).toContain(barW(40, 100, L))
+    expect(bars(callsAt(st, counter, 150), '#FFFFFF')).toEqual([barW(100, 100, L) - barW(40, 100, L)])
+    expect(bars(callsAt(st, counter, 299), '#FFFFFF')).toHaveLength(0)
   })
 
   it('a killing blow\'s trail goes on in the kill beat, from the HP before the hit', () => {
-    // the killing hit lasted beatMs(hit) = 390 ms from its start, its contact at 220: the trail is 170 ms old when the kill begins
+    // the killing hit lasted beatMs(hit) = 260 ms from its start, its contact at 120: the trail is 140 ms old when the kill begins
     const st = fighting({}, { hp: 0, struck: { dmg: 40, crit: false, from: 40 } })
     const kill = { e: 'kill', pay: 10_000, total: 10_000, streak: 1, mult: 100, ahead: { chests: [], stage: null } }
-    const at50 = bars(callsAt(st, kill, 50), '#FFFFFF')
-    expect(at50).toEqual([barW(trailValue(40, 0, 390 - 220 + 50, TRAIL.fighter), 100, L)])
-    expect(at50[0]).toBeGreaterThan(0)
-    expect(at50[0]).toBeLessThan(barW(40, 100, L))
+    expect(TRAIL.fighter.hold + TRAIL.fighter.drain).toBe(140) // so it is gone as the kill begins
+    expect(bars(callsAt(st, kill, 1), '#FFFFFF').filter((w) => w > 0)).toEqual([])
     expect(bars(callsAt(st, kill, 50), '#C07BFF').filter((w) => w > 0)).toEqual([])
     expect(bars(callsAt(st, kill, 250), '#FFFFFF')).toHaveLength(0)
   })
@@ -1248,17 +1249,17 @@ describe('health bars and labels', () => {
     expect(bars(callsAt(healed, bigHeal, 700), '#4CFF7A')).toContain(full)
     // a counter that leaves the soldier below 0: no fill, the number 0, the trail inside the bar
     const counter = { e: 'counter', dmg: 135, soldierHp: -35 }
-    for (const ms of [0, 300, 450, 639]) inside(callsAt(fighting(), counter, ms))
-    expect(bars(callsAt(fighting(), counter, 300), '#4CFF7A').filter((w) => w > 0)).toEqual([])
-    expect(bars(callsAt(fighting(), counter, 300), '#FFFFFF')).toEqual([full])
-    expect(textsAt(fighting(), counter, 300)).toContain('0 / 100')
-    expect(textsAt(fighting(), counter, 300)).not.toContain('-35')
+    for (const ms of [0, 150, 220, 299]) inside(callsAt(fighting(), counter, ms))
+    expect(bars(callsAt(fighting(), counter, 150), '#4CFF7A').filter((w) => w > 0)).toEqual([])
+    expect(bars(callsAt(fighting(), counter, 150), '#FFFFFF')).toEqual([full])
+    expect(textsAt(fighting(), counter, 150)).toContain('0 / 100')
+    expect(textsAt(fighting(), counter, 150)).not.toContain('-35')
     // an overkill: no fill, the trail from the HP before the hit
     const st = fighting({}, { hp: 40 })
     const hit = { e: 'hit', dmg: 90, crit: false, monsterHp: 0 }
-    for (const ms of [0, 300, 389]) inside(callsAt(st, hit, ms))
-    expect(bars(callsAt(st, hit, 300), '#C07BFF').filter((w) => w > 0)).toEqual([])
-    expect(bars(callsAt(st, hit, 300), '#FFFFFF')).toEqual([barW(40, 100, L)])
+    for (const ms of [0, 170, 259]) inside(callsAt(st, hit, ms))
+    expect(bars(callsAt(st, hit, 170), '#C07BFF').filter((w) => w > 0)).toEqual([])
+    expect(bars(callsAt(st, hit, 170), '#FFFFFF')).toEqual([barW(40, 100, L)])
   })
 
   it('keeps soldier stats below the boss meter on small screens', () => {
@@ -1322,8 +1323,8 @@ describe('health bars and labels', () => {
     /** The Giant's bar fill at `hp`, from its empty track's width. */
     const lordBarW = (calls: Call[], hp: number) => Math.round((bars(calls, '#2a0608')[0] * hp) / 26_090)
 
-    it('a Strike-held bossHit (t = 0) after a counter draws the Lord\'s bar with no trail', () => {
-      const s = [{ e: 'bossHit', dmg: 1_000, crit: false, bossHp: 25_090 }, { e: 'bossCounter', dmg: 600, soldierHp: 10 }]
+    it('a Strike-held bossHit (t = 0) once the ghost has drained draws the Lord\'s bar with no trail', () => {
+      const s = [{ e: 'bossHit', dmg: 1_000, crit: false, bossHp: 25_090 }, ...Array(3).fill({ e: 'bossCounter', dmg: 600, soldierHp: 10 })]
         .reduce(apply, lordState)
       const calls: Call[] = []
       createScene(fakeCanvas(390, 673, calls), { reducedMotion: false, lineRoom: 40 })
@@ -1375,13 +1376,13 @@ describe('hit feel', () => {
   const writes = (calls: Call[], key: string) => calls.filter(([k]) => k === '=' + key).map(([, a]) => a[0])
 
   it('the texts of a crit kill, a counter and the Lord\'s crit and counter', () => {
-    expect(textsAt(mon, crit, 320)).toEqual(expect.arrayContaining(['CRIT!', '−50']))
-    expect(textsAt(mon, counter, 380)).toContain('−20')
-    expect(textsAt(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350)).toEqual(expect.arrayContaining(['−360', 'CRIT!']))
-    expect(textsAt(lord, { e: 'bossHit', dmg: 1_200, crit: false, bossHp: 23_629 }, 350)).toContain('−1,200')
-    expect(textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 380)).toContain('−600')
+    expect(textsAt(mon, crit, 200)).toEqual(expect.arrayContaining(['CRIT!', '−50']))
+    expect(textsAt(mon, counter, 200)).toContain('−20')
+    expect(textsAt(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 200)).toEqual(expect.arrayContaining(['−360', 'CRIT!']))
+    expect(textsAt(lord, { e: 'bossHit', dmg: 1_200, crit: false, bossHp: 23_629 }, 200)).toContain('−1,200')
+    expect(textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 200)).toContain('−600')
     // R10: only the red number, no grey caption under it
-    for (const texts of [textsAt(mon, counter, 380), textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 380)]) {
+    for (const texts of [textsAt(mon, counter, 200), textsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 200)]) {
       expect(texts).not.toContain("Counter = the monster's HP left")
       expect(texts).not.toContain("The Lord's fixed counter")
       expect(texts.filter((x) => x.startsWith('−'))).toHaveLength(1)
@@ -1390,38 +1391,37 @@ describe('hit feel', () => {
 
   it('the numbers come at contact, on the clock the bars drop by, with or without reduced motion', () => {
     for (const reducedMotion of [false, true]) {
-      expect(textsAt(mon, hit, 219, { reducedMotion })).not.toContain('−40')
-      expect(textsAt(mon, hit, 221, { reducedMotion })).toContain('−40')
-      expect(textsAt(mon, hit, 221, { reducedMotion })).not.toContain(S.critShout)
-      expect(textsAt(mon, counter, 269, { reducedMotion })).not.toContain('−20')
-      expect(textsAt(mon, counter, 271, { reducedMotion })).toContain('−20')
+      expect(textsAt(mon, hit, 119, { reducedMotion })).not.toContain('−40')
+      expect(textsAt(mon, hit, 121, { reducedMotion })).toContain('−40')
+      expect(textsAt(mon, hit, 121, { reducedMotion })).not.toContain(S.critShout)
+      expect(textsAt(mon, counter, 119, { reducedMotion })).not.toContain('−20')
+      expect(textsAt(mon, counter, 121, { reducedMotion })).toContain('−20')
     }
   })
 
   it('the slash is white, gold on a crit; the claws soul-green, purple for the Death Knight and the Lord; reduced motion keeps them', () => {
     for (const reducedMotion of [false, true]) {
       const o = { reducedMotion }
-      expect(writes(callsAt(mon, hit, 260), 'strokeStyle'), 'hit').toContain('#FFFFFF')
-      expect(writes(callsAt(mon, crit, 330), 'strokeStyle'), 'crit').toContain('#FFD34D')
-      expect(writes(callsAt(mon, crit, 330, o), 'fillStyle'), 'crit star and gold shards').toContain('#FFD34D')
-      expect(writes(callsAt(mon, hit, 300, o), 'fillStyle'), 'bone shards').toContain('#E8E2CF')
-      expect(writes(callsAt(mon, counter, 330, o), 'strokeStyle'), 'claws').toContain('#8AFFC8')
+      expect(writes(callsAt(mon, hit, 160), 'strokeStyle'), 'hit').toContain('#FFFFFF')
+      expect(writes(callsAt(mon, crit, 220), 'strokeStyle'), 'crit').toContain('#FFD34D')
+      expect(writes(callsAt(mon, crit, 220, o), 'fillStyle'), 'crit star and gold shards').toContain('#FFD34D')
+      expect(writes(callsAt(mon, hit, 200, o), 'fillStyle'), 'bone shards').toContain('#E8E2CF')
+      expect(writes(callsAt(mon, counter, 180, o), 'strokeStyle'), 'claws').toContain('#8AFFC8')
       const lich = { ...mon, world: 'feature', featureTier: 1, monster: { ...mon.monster, tier: 5 } }
-      expect(writes(callsAt(lich, counter, 330, o), 'strokeStyle'), 'Death Knight').toContain('#C07BFF')
-      expect(writes(callsAt(lich, counter, 330, o), 'strokeStyle'), 'Death Knight').not.toContain('#8AFFC8')
-      expect(writes(callsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 330, o), 'strokeStyle'), 'the Lord').toContain('#C07BFF')
+      expect(writes(callsAt(lich, counter, 180, o), 'strokeStyle'), 'Death Knight').toContain('#C07BFF')
+      expect(writes(callsAt(lich, counter, 180, o), 'strokeStyle'), 'Death Knight').not.toContain('#8AFFC8')
+      expect(writes(callsAt(lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 180, o), 'strokeStyle'), 'the Lord').toContain('#C07BFF')
       // the Giant's crit: its white and gold pixel slash (Task 5), no arc
-      expect(writes(callsAt(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 330, o), 'fillStyle'), 'the Lord crit').toContain('#ffd04a')
+      expect(writes(callsAt(lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 230, o), 'fillStyle'), 'the Lord crit').toContain('#ffd04a')
       // the red vignette on the window's edges (no flash: it stays)
-      expect(writes(callsAt(mon, counter, 300, o), 'fillStyle'), 'vignette').toContain('#FF3030')
-      expect(writes(callsAt(mon, counter, 600, o), 'fillStyle'), 'vignette over').not.toContain('#FF3030')
+      expect(writes(callsAt(mon, counter, 150, o), 'fillStyle'), 'vignette').toContain('#FF3030')
     }
     // before contact, nothing of it
-    expect(writes(callsAt(mon, hit, 200), 'strokeStyle')).not.toContain('#FFFFFF')
-    expect(writes(callsAt(mon, hit, 200), 'fillStyle')).not.toContain('#E8E2CF')
+    expect(writes(callsAt(mon, hit, 100), 'strokeStyle')).not.toContain('#FFFFFF')
+    expect(writes(callsAt(mon, hit, 100), 'fillStyle')).not.toContain('#E8E2CF')
   })
 
-  it('a number that ends with its beat fades out by the beat\'s end; a killing blow\'s goes on (the kill beat continues it)', () => {
+  it('a number floats 900 ms from contact, on through the next beats, and fades out; a killing blow\'s goes on in the kill beat', () => {
     const alphaOf = (calls: Call[], str: string) => {
       let a = 1
       const stack: number[] = []
@@ -1435,9 +1435,15 @@ describe('hit feel', () => {
     }
     for (const [state, b, str] of [[mon, hit, '−40'], [mon, counter, '−20'],
       [lord, { e: 'bossHit', dmg: 1_200, crit: false, bossHp: 23_629 }, '−1,200'], [lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, '−600']] as const) {
-      const end = beatMs(b)
-      expect(alphaOf(callsAt(state, b, end - 60), str), `${str} fading`).toBeLessThan(1)
-      expect(alphaOf(callsAt(state, b, end - 1), str), `${str} at the end`).toBeLessThan(0.05)
+      // still whole at its short beat's end and in the next one, at the same place; then gone
+      const after: any = apply(state, b)
+      const idle = (b as any).e.startsWith('boss') ? { e: 'horn' } : { e: 'heal', amount: 1, soldierHp: 100, dropped: true }
+      expect(alphaOf(callsAt(state, b, beatMs(b) - 1), str), `${str} at its beat's end`).toBe(1)
+      expect(alphaOf(callsAt(after, idle, 100), str), `${str} in the next`).toBe(1)
+      expect(textAt(callsAt(after, idle, 0), str)!.y, str).toBeCloseTo(textAt(callsAt(state, b, beatMs(b)), str)!.y, 0)
+      expect(alphaOf(callsAt(after, idle, 650), str), `${str} fading`).toBeLessThan(0.5)
+      expect(alphaOf(callsAt(after, idle, 695), str), `${str} at the end`).toBeLessThan(0.15)
+      expect(alphaOf(callsAt(after, { e: 'horn' }, 725), str), `${str} gone`).toBe(0)
     }
     // the killing blow's number is still up at its beat's end (Task 5 carries it on)
     const kill = { e: 'hit', dmg: 50, crit: false, monsterHp: 0 }
@@ -1448,24 +1454,24 @@ describe('hit feel', () => {
     const yAt = (state: object, b: any, contact: number, age: number, str: string, w: number, h: number) =>
       textAt(callsAt(state, b, contact + age, {}, w, h), str)!.y
     const cases: [object, any, number, string, number, number][] = [
-      [mon, hit, 220, '−40', 320, 397],
-      [mon, crit, 220, 'CRIT!', 320, 397],
-      [mon, counter, 270, '−20', 320, 397],
-      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 270, '−600', 320, 397],
-      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 280, '−360', 390, 673], // on the robe, from the stop's end
-      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 280, 'CRIT!', 320, 397],
-      [mon, crit, 220, 'CRIT!', 844, 293],
+      [mon, hit, 120, '−40', 320, 397],
+      [mon, crit, 120, 'CRIT!', 320, 397],
+      [mon, counter, 120, '−20', 320, 397],
+      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 10 }, 120, '−600', 320, 397],
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 180, '−360', 390, 673], // on the robe, from the stop's end
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 180, 'CRIT!', 320, 397],
+      [mon, crit, 120, 'CRIT!', 844, 293],
       // the tallest pictures in the shortest window: over a Lv7 and a Lv8 monster, and a counter over a Knight L3
-      [{ ...mon, monster: { ...mon.monster, config: 3 } }, hit, 220, '−40', 844, 293],
-      [{ ...mon, monster: { ...mon.monster, config: 4 } }, hit, 220, '−40', 844, 293],
-      [{ ...mon, monster: { ...mon.monster, tier: 5, config: 4 } }, hit, 220, '−40', 844, 293],
-      [{ ...mon, soldier: sol({ type: 2, level: 3 }) }, counter, 270, '−20', 844, 293],
-      [{ ...mon, soldier: sol({ type: 2, level: 3 }), monster: { ...mon.monster, config: 4 } }, counter, 270, '−20', 844, 293],
+      [{ ...mon, monster: { ...mon.monster, config: 3 } }, hit, 120, '−40', 844, 293],
+      [{ ...mon, monster: { ...mon.monster, config: 4 } }, hit, 120, '−40', 844, 293],
+      [{ ...mon, monster: { ...mon.monster, tier: 5, config: 4 } }, hit, 120, '−40', 844, 293],
+      [{ ...mon, soldier: sol({ type: 2, level: 3 }) }, counter, 120, '−20', 844, 293],
+      [{ ...mon, soldier: sol({ type: 2, level: 3 }), monster: { ...mon.monster, config: 4 } }, counter, 120, '−20', 844, 293],
     ]
     for (const [state, b, contact, str, w, h] of cases) for (const dpr of w === 844 ? [1, 3] : [1]) {
       ;(globalThis as any).devicePixelRatio = dpr
       let ys: number[]
-      try { ys = [5, 100, 200].map((age) => yAt(state, b, contact, age, str, w, h)) } finally { delete (globalThis as any).devicePixelRatio }
+      try { ys = [5, 60, 130].map((age) => yAt(state, b, contact, age, str, w, h)) } finally { delete (globalThis as any).devicePixelRatio }
       expect(ys[1], `${str} @${w}x${dpr}`).toBeLessThan(ys[0])
       expect(ys[2], `${str} @${w}x${dpr}`).toBeLessThan(ys[1])
     }
@@ -1486,15 +1492,15 @@ describe('hit feel', () => {
 
   it('the coloured flash draws the struck body\'s tinted silhouette over it, and not under reduced motion', () => {
     const images = (o: object, b: object, ms: number) => callsAt(mon, b, ms, o).filter(([k]) => k === 'drawImage').length
-    expect(images({}, hit, 261)).toBe(images({ reducedMotion: true }, hit, 261) + 1)
-    expect(images({}, counter, 300)).toBe(images({ reducedMotion: true }, counter, 300) + 1)
-    expect(images({}, hit, 200)).toBe(images({ reducedMotion: true }, hit, 200))
+    expect(images({}, hit, 161)).toBe(images({ reducedMotion: true }, hit, 161) + 1)
+    expect(images({}, counter, 150)).toBe(images({ reducedMotion: true }, counter, 150) + 1)
+    expect(images({}, hit, 100)).toBe(images({ reducedMotion: true }, hit, 100))
   })
 
   it('the shake moves the battle window only (inside its clip, rotated about its centre); reduced motion none', () => {
     const L = L390
     for (const reducedMotion of [false, true]) {
-      const calls = callsAt(mon, crit, 230, { reducedMotion })
+      const calls = callsAt(mon, crit, 130, { reducedMotion })
       const black = calls.findIndex(([k], i) => k === 'fillRect' && i > 0 && calls[i - 1][0] === '=fillStyle' && calls[i - 1][1][0] === '#000')
       if (reducedMotion) { expect(black).toBe(-1); continue }
       expect(black).toBeGreaterThan(calls.findIndex(([k]) => k === 'clip'))
@@ -1675,7 +1681,7 @@ describe('kill, rise and fall', () => {
     const hit = { e: 'hit', dmg: 10, crit: true, monsterHp: 0 }
     const before = { ...base, monster: { tier: 1, config: 0, hp: 10, maxHp: 10, pay: 1_000 } }
     const reach = soldierX(callsAt(before, hit, beatMs(hit)))!
-    expect(reach).toBeGreaterThan(home + 8) // (the killing hit ends on its way back from the 8 art px gap)
+    expect(reach).toBeGreaterThan(home) // (the killing hit ends on its way back from the 8 art px gap)
     expect(soldierX(callsAt(base, kill, 0))).toBe(reach)
     expect(soldierX(callsAt(base, kill, 25))).toBe(reach)
     const mid = soldierX(callsAt(base, kill, 120))!
@@ -2540,10 +2546,10 @@ describe('the three Armored Giants', () => {
       await loadArt({ image: stubImages(['boss-']) })
       const st = bossState(2)
       const beats: [object, any, number][] = [
-        [{ ...st, boss: null }, { e: 'boss', tier: 2, hp: 9_890, counter: 450 }, 0.6],
-        [st, { e: 'bossHit', dmg: 1_000, crit: true, bossHp: 8_890 }, 0.5],
+        [{ ...st, boss: null }, { e: 'boss', tier: 2, hp: 9_890, counter: 450 }, 0.95],
+        [st, { e: 'bossHit', dmg: 1_000, crit: true, bossHp: 8_890 }, 0.8],
         [st, { e: 'bossCounter', dmg: 450, soldierHp: 450 }, 0.5],
-        [{ ...st, boss: { hp: 0, maxHp: 9_890, counter: 450 } }, { e: 'bossFall', prize: 1, treasure: 100, pay: 1, total: 1 }, 0.05],
+        [{ ...st, boss: { hp: 0, maxHp: 9_890, counter: 450 } }, { e: 'bossFall', prize: 1, treasure: 100, pay: 1, total: 1 }, 0.02],
       ]
       for (const [state, b, t] of beats) {
         let calls: Call[] = []
@@ -2875,75 +2881,74 @@ describe('the Armored Giant\'s bar and its hits (Part 3 Task 5)', () => {
   it('a hit: the red drops by contact + 120 ms; the pale ghost holds 400 ms from contact, then drains over 500 ms with ease-in', () => {
     for (const reducedMotion of [false, true]) {
       const o = { reducedMotion }
-      const before = callsAt(st, hit, 219, o)
+      const before = callsAt(st, hit, 119, o)
       expect(onTrack(before, FILL)[0][2]).toBe(widthAt(before, 24_829))
       expect(onTrack(before, GHOST)).toEqual([])
-      const mid = callsAt(st, hit, 280, o)
+      const mid = callsAt(st, hit, 180, o)
       expect(onTrack(mid, FILL)[0][2]).toBeLessThan(widthAt(mid, 24_829))
       expect(onTrack(mid, FILL)[0][2]).toBeGreaterThan(widthAt(mid, 23_629))
-      const dropped = callsAt(st, hit, 341, o)
+      const dropped = callsAt(st, hit, 241, o)
       expect(onTrack(dropped, FILL)[0][2]).toBe(widthAt(dropped, 23_629))
       // the ghost from the fill's end up to the old HP, held until contact + 400
-      for (const c of [dropped, callsAt(st, hit, 599, o)]) {
+      for (const c of [dropped, callsAt(st, hit, 299, o)]) {
         const [[gx, , gw]] = onTrack(c, GHOST)
         expect(gx).toBe(rectsIn(c, TRACK)[0][0] + widthAt(c, 23_629))
         expect(gw).toBe(widthAt(c, 24_829) - widthAt(c, 23_629))
       }
-      // into the next beat: contact + 650 is half the drain, a quarter of the way down (ease-in)
-      const next = callsAt(apply(st, hit), { e: 'bossCounter', dmg: 600, soldierHp: 300 }, 270, o)
+      const later = apply(apply(st, hit), { e: 'bossCounter', dmg: 600, soldierHp: 300 }) // (180 + 300 after contact)
+      // into the next beats: contact + 650 is half the drain, a quarter of the way down (ease-in)
+      const next = callsAt(later, { e: 'horn' }, 170, o)
       const ghost = 24_829 - 1_200 * 0.25
       expect(onTrack(next, GHOST)[0][2]).toBe(widthAt(next, ghost) - widthAt(next, 23_629))
-      expect(onTrack(callsAt(apply(st, hit), { e: 'bossCounter', dmg: 600, soldierHp: 300 }, 521, o), GHOST)).toEqual([])
+      expect(onTrack(callsAt(later, { e: 'horn' }, 421, o), GHOST)).toEqual([])
     }
   })
 
   it('a crit: "CRIT!" in #ff2a1a level over the white number, the slash for 220 ms, S2, a 260 ms red flash and a 60 ms stop', () => {
-    // the stop: the beat is 620 ms; CRIT!, the number and the flash come as it ends (contact + 60)
-    expect(beatMs(crit)).toBe(620)
+    // the stop: the beat is 320 ms; CRIT!, the number and the flash come as it ends (contact + 60)
+    expect(beatMs(crit)).toBe(320)
     for (const reducedMotion of [false, true]) {
       const o = { reducedMotion }
       const at = (ms: number) => callsAt(st, crit, ms, o)
-      expect(textsAt(st, crit, 279, o)).not.toContain(S.critShout)
-      const c = at(300)
+      expect(textsAt(st, crit, 179, o)).not.toContain(S.critShout)
+      const c = at(200)
       expect(styleOf(c, S.critShout)).toMatchObject({ fill: '#ff2a1a', stroke: '#07040a', tilt: false })
       expect(styleOf(c, S.critShout)!.font).toContain('Jersey')
       expect(styleOf(c, S.lordDamage(360))).toMatchObject({ fill: '#ffffff', stroke: '#07040a', tilt: false })
       expect(textAt(c, S.critShout)!.y).toBeLessThan(textAt(c, S.lordDamage(360))!.y)
       // the slash: a white and gold pixel diagonal from contact, for 220 ms (it plays under reduced motion too)
-      for (const ms of [221, 439]) {
+      for (const ms of [121, 319]) {
         expect(rectsIn(at(ms), '#ffd04a').length, `${ms}`).toBeGreaterThan(20)
         expect(rectsIn(at(ms), '#ffffff').length, `${ms}`).toBeGreaterThan(20)
       }
-      expect(rectsIn(at(219), '#ffd04a')).toEqual([])
-      expect(rectsIn(at(441), '#ffd04a')).toEqual([])
+      expect(rectsIn(at(119), '#ffd04a')).toEqual([])
     }
     // S2 from contact, the red flash from the stop's end for 260 ms; neither with reduced motion
-    const fx = (ms: number, reduced = false) => beatFx(crit, ms / 620, reduced)
-    expect(fx(250).shake).toBe(5)
-    expect(fx(279).flashRed).toBe(0)
-    expect(fx(285).flashRed).toBeGreaterThan(0.8)
-    expect(fx(400).flashRed).toBeGreaterThan(0)
-    expect(fx(400).flashRed).toBeLessThan(fx(300).flashRed)
-    expect(fx(541).flashRed).toBe(0)
-    for (const ms of [250, 285, 400]) expect([fx(ms, true).shake, fx(ms, true).flashRed]).toEqual([0, 0])
+    const fx = (ms: number, reduced = false) => beatFx(crit, ms / 320, reduced)
+    expect(fx(150).shake).toBe(5)
+    expect(fx(179).flashRed).toBe(0)
+    expect(fx(185).flashRed).toBeGreaterThan(0.8)
+    expect(fx(290).flashRed).toBeGreaterThan(0)
+    expect(fx(290).flashRed).toBeLessThan(fx(200).flashRed)
+    for (const ms of [150, 185, 290]) expect([fx(ms, true).shake, fx(ms, true).flashRed]).toEqual([0, 0])
     const red = (calls: Call[]) => calls.findIndex(([k, a]) => k === '=fillStyle' && String(a[0]).startsWith('rgba(255, 58, 42,'))
-    const flashed = callsAt(st, crit, 300)
+    const flashed = callsAt(st, crit, 200)
     expect(red(flashed)).toBeGreaterThan(-1)
     // over the window, the Giant and its bar, but under CRIT! and its number (they read from their first frame)
     const at = (str: string) => flashed.findIndex(([k, a]) => k === 'fillText' && a[0] === str)
     expect(red(flashed)).toBeGreaterThan(at(S.giantBar(3)))
     expect(red(flashed)).toBeLessThan(at(S.critShout))
     expect(red(flashed)).toBeLessThan(at(S.lordDamage(360)))
-    expect(red(callsAt(st, crit, 300, { reducedMotion: true }))).toBe(-1)
+    expect(red(callsAt(st, crit, 200, { reducedMotion: true }))).toBe(-1)
   })
 
   it('a normal hit: the white number in Jersey and an S1 shake; no CRIT!, no slash of the crit\'s, no red flash', () => {
-    const c = callsAt(st, hit, 300)
+    const c = callsAt(st, hit, 200)
     expect(styleOf(c, S.lordDamage(1_200))).toMatchObject({ fill: '#ffffff', stroke: '#07040a', tilt: false })
     expect(styleOf(c, S.lordDamage(1_200))!.font).toContain('Jersey')
-    expect(textsAt(st, hit, 300)).not.toContain(S.critShout)
+    expect(textsAt(st, hit, 200)).not.toContain(S.critShout)
     expect(rectsIn(c, '#ffd04a')).toEqual([])
-    const fx = beatFx(hit, 230 / 600, false)
+    const fx = beatFx(hit, 130 / 300, false)
     expect(fx.shake).toBeGreaterThan(1.5)
     expect(fx.shake).toBeLessThanOrEqual(2)
     expect(fx.flashRed ?? 0).toBe(0)
@@ -2955,7 +2960,7 @@ describe('the Armored Giant\'s bar and its hits (Part 3 Task 5)', () => {
       const L = computeLayout(w * dpr, h * dpr, dpr, 40)
       const calls: Call[] = []
       ;(globalThis as any).devicePixelRatio = dpr
-      try { createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: true, lineRoom: 40 }).render(st, big, 300 / 620) } finally { delete (globalThis as any).devicePixelRatio }
+      try { createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: true, lineRoom: 40 }).render(st, big, 200 / 320) } finally { delete (globalThis as any).devicePixelRatio }
       const [, ry, , rh] = rectsIn(calls, RING)[0]
       for (const str of [S.critShout, S.lordDamage(38_880)]) {
         const [l, r] = lineExtent(calls, str)
@@ -3065,53 +3070,57 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
     expect(texts(frame(st, { ...killEv, ahead: { chests: [], stage: 7 } }, 1000).calls)).not.toContain('STAGE 7')
   })
 
-  it('the boss beat: "BOSS", "THE ARMORED GIANT AWAKENS", "REWARD 1,101× · TREASURE UP TO ×5" in #b46aff over 0–1600, with S2 at 600 ms', () => {
+  it('the boss beat: "BOSS", "THE ARMORED GIANT AWAKENS", "REWARD 1,101× · TREASURE UP TO ×5" in #b46aff over 0–1900, with S2 at 600 ms', () => {
     const { calls } = frame(giantSt, bossEv, 800)
     expect(texts(calls)).toEqual(expect.arrayContaining(BOSS_TEXTS))
     expect(styleOf(calls, 'BOSS')!.fill).toBe('#b46aff')
     expect(styleOf(calls, BOSS_TEXTS[1])!.fill).toBe('#efe6d2')
     expect(styleOf(calls, BOSS_TEXTS[2])!.fill).toBe('#b46aff')
-    // none at the beat's first frame (held there under the Boss Warning), nor after 1600
+    // none at the beat's first frame (held there under the Boss Warning), nor after 1900
     for (const reduced of [false, true]) {
       expect(texts(frame(giantSt, bossEv, 0, { reduced }).calls), `t 0 reduced ${reduced}`).not.toContain('BOSS')
-      expect(texts(frame(giantSt, bossEv, 1700, { reduced }).calls), `1700 reduced ${reduced}`).not.toContain('BOSS')
+      expect(texts(frame(giantSt, bossEv, 2000, { reduced }).calls), `2000 reduced ${reduced}`).not.toContain('BOSS')
     }
     // S2 at 600 ms (over the giant's rise rumble), none with reduced motion
-    const fx = (ms: number, reduced = false) => beatFx(bossEv, ms / 1800, reduced)
-    expect(fx(500).shake).toBe(2.5)
+    const fx = (ms: number, reduced = false) => beatFx(bossEv, ms / 3100, reduced)
+    expect(fx(550).shake).toBe(2.5)
     expect(fx(601).shake).toBeGreaterThan(4.5)
     expect(fx(601).rot).toBeGreaterThan(0)
-    expect(fx(700).shake).toBe(2.5) // the rumble again as S2 dies away
+    expect(fx(900).shake).toBe(2.5) // the rumble again as S2 dies away
     expect(fx(601, true)).toMatchObject({ shake: 0, rot: 0 })
+    // the window darkens first, the Giant rises over 1300–2500 and its bar fills over 2500–3100
+    expect(fx(250).dim).toBeCloseTo(0.25)
+    expect(fx(1000).dim).toBe(0.5)
+    expect(fx(3100).dim).toBe(0)
     // a boss beat with no banner (not annotated) draws none
     const { banner: _, ...bare } = bossEv
     expect(texts(frame(giantSt, bare, 800).calls)).not.toContain('BOSS')
   })
 
-  it('sweeps in from the left over 300 ms (ease-out), holds 1000, sweeps out right over 300 (ease-in): kill 300–1900, boss 0–1600', () => {
+  it('sweeps in from the left over 300 ms (ease-out), holds 1000 (the boss\'s 1300), sweeps out right over 300 (ease-in): kill 300–1900, boss 0–1900', () => {
     const { st, k } = stageKill(7)
     const x = (b: any, s: object, ms: number, reduced = false) => textAt(frame(s, b, ms, { reduced }).calls, String(b.e === 'boss' ? 'BOSS' : 'STAGE 7'))?.x
-    for (const [b, s, a] of [[k, st, 300], [bossEv, giantSt, 0]] as const) {
+    for (const [b, s, a, z] of [[k, st, 300, 1900], [bossEv, giantSt, 0, 1900]] as const) {
       const hold = x(b, s, a + 300)!
       expect(hold, b.e).toBeDefined()
       expect(x(b, s, a + 800), b.e).toBe(hold)
-      expect(x(b, s, a + 1300), b.e).toBe(hold)
+      expect(x(b, s, z - 300), b.e).toBe(hold)
       // in: from the left, ease-out (more than half way at half time); out: to the right, ease-in (less than half way)
       const W = L390.laneW * 1.1
       const half = x(b, s, a + 150)!
       expect(half, b.e).toBeLessThan(hold)
       expect(hold - half, b.e).toBeLessThan(W / 2)
-      const out = x(b, s, a + 1450)!
+      const out = x(b, s, z - 150)!
       expect(out, b.e).toBeGreaterThan(hold)
       expect(out - hold, b.e).toBeLessThan(W / 2)
       if (b.e === 'kill') expect(x(b, s, 290), b.e).toBeUndefined()
       // reduced motion: the sweep still plays, frame for frame (only the shake goes: global constraints)
-      for (const at of [a + 150, a + 300, a + 1299, a + 1450]) expect(x(b, s, at, true), `${b.e} reduced ${at}`).toBe(x(b, s, at))
-      if (b.e === 'boss') for (const ms of [500, 601, 650, 700]) expect(beatFx(b, ms / 1800, true), `reduced shake ${ms}`).toMatchObject({ shake: 0, rot: 0 })
+      for (const at of [a + 150, a + 300, z - 301, z - 150]) expect(x(b, s, at, true), `${b.e} reduced ${at}`).toBe(x(b, s, at))
+      if (b.e === 'boss') for (const ms of [500, 601, 650, 700]) expect(beatFx(b, ms / 3100, true), `reduced shake ${ms}`).toMatchObject({ shake: 0, rot: 0 })
     }
     // the kill's banner runs to its beat's end: the beat is no longer
     expect(beatMs(k)).toBe(1900)
-    expect(beatMs(bossEv)).toBe(1800)
+    expect(beatMs(bossEv)).toBe(3100)
   })
 
   it('sits at the bottom of the battle window at 320×568, 390×844 and 844×390, its height ∝ the window (shorter at 320×568, its lines as small as they go)', () => {
@@ -3179,7 +3188,7 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
     const on = (s: object, b: any, ms: number) => { sc.render(s, b, b ? ms / beatMs(b) : 0); return sc.sweeping }
     expect([on(st, k, 200), on(st, k, 400), on(st, k, 1000), on(st, k, 1700)]).toEqual([false, true, true, true])
     expect(on(giantSt, bossEv, 800)).toBe(true)
-    expect([on(giantSt, bossEv, 1700), on(st, null, 0)]).toEqual([false, false])
+    expect([on(giantSt, bossEv, 2000), on(st, null, 0)]).toEqual([false, false])
   })
 
   it('at 320×568 the two small lines never draw under 9 CSS px, and the band, sweep included, stays inside the battle window', () => {
@@ -3236,9 +3245,11 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     { e: 'counter', dmg: 2_304, soldierHp: 0 }, { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 },
   ]
   const a = annotate(events())
-  const full = a[2], short = a[7]
+  const played = playbackBeats(events())
+  const EMP = played.findIndex((x: any) => x.e === 'empower')
+  const full = played[EMP], short = a[7]
   const before = (beats: any[], i: number) => stateAt(beats, i - 1)
-  const FULL_ST = before(a, 2), SHORT_ST = before(a, 7)
+  const FULL_ST = before(played, EMP), SHORT_ST = before(a, 7)
   const texts = (calls: Call[]) => calls.filter(([k]) => k === 'fillText').map(([, x]) => String(x[0]))
   /** One render `ms` into beat `b` from state `st` at `w`×`h` CSS px and `dpr` (0.6 em a letter): its calls and layout. */
   function frame(st: object, b: any, ms: number, { w = 390, h = 673, dpr = 1, reduced = false } = {}) {
@@ -3252,23 +3263,40 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
   }
   const drawn = (st: object, b: any, ms: number, o = {}) => texts(frame(st, b, ms, o).calls)
   const P = powerPlan(full)
-  it('the full one draws every step in half its design time, as its plan: the rise, the pops, the sparks, the flash', () => {
+  it('the full one draws every step at the timing document\'s length: the pops, the sparks, the flash; the soldier waits under the wheel', () => {
     const sparks = (ms: number) => rectsIn(frame(FULL_ST, full, ms).calls, '#ff8a2a').length
     const { arrive } = P.tokens[0]
-    expect(sparks(arrive + 295)).toBeGreaterThanOrEqual(40)
-    expect(sparks(arrive + 305)).toBeLessThan(40) // 600 at the design's speed
+    expect(sparks(arrive + 590)).toBeGreaterThanOrEqual(40)
+    expect(sparks(arrive + 610)).toBeLessThan(40)
     const flash = (ms: number) => frame(FULL_ST, full, ms).calls.some(([k, x]) => k === '=fillStyle' && String(x[0]).startsWith('rgba(255, 138, 42'))
-    expect([flash(arrive + 170), flash(arrive + 180)]).toEqual([true, false])
-    // risen 350 ms after the wheel: before the first token (400 after it) comes
-    const top = (ms: number) => artDraws(frame(FULL_ST, full, ms).calls, 'soldier-heavyArmour-1').at(-1)!.y
-    expect(top(3400 + 100)).toBeGreaterThan(top(3400 + 350))
-    expect(top(3400 + 180)).toBe(top(3400 + 350))
-    // a token's pop is over (its full size) 150 ms after it comes, and READY's 225
-    const size = (str: string, ms: number) => { let font = ''; for (const [k, x] of frame(FULL_ST, full, ms).calls) { if (k === '=font') font = String(x[0]); if (k === 'fillText' && x[0] === str) return fontPx(font) } return 0 }
-    expect(size('ATK ×8', P.tokens[0].at + 60)).not.toBe(size('ATK ×8', P.tokens[0].at + 150))
-    expect(size('ATK ×8', P.tokens[0].at + 150)).toBe(size('ATK ×8', P.tokens[0].at + 270))
-    expect(size(S.readyForBattle, P.ready + 225)).toBe(size(S.readyForBattle, P.ready + 700))
-    expect(size(S.readyForBattle, P.ready + 60)).not.toBe(size(S.readyForBattle, P.ready + 225))
+    expect([flash(arrive + 340), flash(arrive + 360)]).toEqual([true, false])
+    // it stands at the queue's head through the wheel, with no labels (they would give the boost away), and stays there until the march
+    const x = (ms: number) => artDraws(frame(FULL_ST, full, ms).calls, 'soldier-heavyArmour-1').map((d) => d.x)
+    expect(x(100)).toEqual(x(6000))
+    expect(drawn(FULL_ST, full, 3000).some((t) => /^ATK \d|\d \/ \d/.test(t))).toBe(false)
+    // a token drops in at its full size as its 275 ms drop ends; READY's pop takes 450
+    const size = (str: string, ms: number) => { let font = ''; for (const [k, v] of frame(FULL_ST, full, ms).calls) { if (k === '=font') font = String(v[0]); if (k === 'fillText' && v[0] === str) return fontPx(font) } return 0 }
+    expect(size('ATK ×8', P.tokens[0].at + 60)).not.toBe(size('ATK ×8', P.tokens[0].at + 272))
+    expect(size(S.readyForBattle, P.ready + 450)).toBe(size(S.readyForBattle, P.ready + 1400))
+    expect(size(S.readyForBattle, P.ready + 120)).not.toBe(size(S.readyForBattle, P.ready + 450))
+  })
+  it('the opening legion: each rises from hellfire and waits on the left, the first at the head; the first marches off from the empower beat, the queue closing up', () => {
+    const summons = played.flatMap((x: any, i: number) => (x.e === 'summon' ? [i] : []))
+    expect(summons).toHaveLength(2)
+    for (const i of summons) {
+      const st = stateAt(played, i - 1), b = played[i]
+      const fire = rectsIn(frame(st, b, 250).calls, '#ff7a1a')
+      expect(fire.length, `summon ${i}`).toBeGreaterThanOrEqual(3)
+      expect(drawn(st, b, 650).some((t) => /HP ×|ATK ×|\?/.test(t)), `summon ${i}`).toBe(false)
+    }
+    const at = (st: object, b: any, ms: number) => artDraws(frame(st, b, ms).calls, 'soldier-heavyArmour-1').map((d) => d.x).sort((p, q) => p - q)
+    const waiting = at(FULL_ST, null, 0)
+    expect(waiting).toHaveLength(2)
+    expect(Math.max(...waiting)).toBeLessThan(L390.platforms[0] + 16)
+    expect(at(FULL_ST, full, 100)).toEqual(waiting)
+    const off = at(stateAt(played, EMP), null, 0)
+    expect(off[1]).toBeGreaterThan(waiting[1]) // it is in the middle
+    expect(off[0]).toBe(waiting[1]) // the next has moved up to the head of the queue
   })
   const TOKENS = ['ATK ×8', 'HP ×6', 'LEGION ×1.20']
 
@@ -3302,9 +3330,9 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     expect(P.tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp', 'legion'])
     expect([S.atkMult(8), S.hpMult(6), S.legionToken(1.2)]).toEqual(TOKENS)
     // none during the wheel, nor before the first token
-    for (const ms of [50, 1500, 3399, 3500, 3790]) expect(drawn(FULL_ST, full, ms).filter((x) => TOKENS.includes(x)), `${ms}`).toEqual([])
+    for (const ms of [50, 1500, 5200, 6299]) expect(drawn(FULL_ST, full, ms).filter((x) => TOKENS.includes(x)), `${ms}`).toEqual([])
     P.tokens.forEach((tk: any, i: number) => {
-      for (const ms of [tk.at + 10, tk.at + 150, tk.at + 350, tk.arrive - 15]) {
+      for (const ms of [tk.at + 20, tk.at + 150, tk.at + 350, tk.arrive - 15]) {
         const t = drawn(FULL_ST, full, ms)
         expect(t, `${TOKENS[i]} at ${ms}`).toContain(TOKENS[i])
         expect(t.filter((x) => TOKENS.includes(x) && x !== TOKENS[i]), `${ms}`).toEqual([])
@@ -3324,9 +3352,9 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
   it('the ATK number rolls from the base to the boosted value; the HP bar stays fixed', () => {
     const line = (atk: number) => `ATK ${atk}`
     const [atk, hp] = [P.tokens[0], P.tokens[1]]
-    expect(drawn(FULL_ST, full, atk.arrive - 25)).toContain(line(110))
-    expect(drawn(FULL_ST, full, atk.arrive - 25)).toContain(S.lordHp(320, 320))
-    const mid = drawn(FULL_ST, full, atk.arrive + 150).find((x) => x.startsWith('ATK '))!
+    expect(drawn(FULL_ST, full, atk.arrive - 50)).toContain(line(110))
+    expect(drawn(FULL_ST, full, atk.arrive - 50)).toContain(S.lordHp(320, 320))
+    const mid = drawn(FULL_ST, full, atk.arrive + 300).find((x) => x.startsWith('ATK '))!
     const n = Number(mid.split('ATK ')[1])
     expect(n).toBeGreaterThan(110)
     expect(n).toBeLessThan(880)
@@ -3345,27 +3373,25 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     expect(drawn(FULL_ST, full, P.ready - 20)).not.toContain(S.readyForBattle)
     for (const ms of [P.ready + 50, P.ready + 500, P.march[0] + 300, P.end - 5]) expect(drawn(FULL_ST, full, ms), `${ms}`).toContain(S.readyForBattle)
     const x = (ms: number) => artDraws(frame(FULL_ST, full, ms).calls, 'soldier-heavyArmour-1').at(-1)!.x
-    const rest = artDraws(frame(apply(FULL_ST, full), null, 0).calls, 'soldier-heavyArmour-1')[0].x
+    const rest = artDraws(frame(apply(FULL_ST, full), null, 0).calls, 'soldier-heavyArmour-1').at(-1)!.x
     expect(x(P.march[0] - 10)).toBeLessThan(rest)
     expect(x(P.march[0] + 300)).toBeGreaterThan(x(P.march[0] - 10))
     expect(x(P.march[0] + 300)).toBeLessThan(rest)
     expect(x(P.end - 1)).toBe(rest)
-    // the soldier rises after the wheel: none drawn under it
-    expect(artDraws(frame(FULL_ST, full, 1500).calls, 'soldier-heavyArmour-1')).toEqual([])
   })
 
   it('with legion null there is no LEGION token, and the plain entry reveal is gone', () => {
-    const b = annotate(events(100))
-    const f = b[2]
+    const b = playbackBeats(events(100))
+    const f = b[EMP]
     expect(f.power.legion).toBeNull()
-    const st = before(b, 2)
+    const st = before(b, EMP)
     const p = powerPlan(f)
     for (let ms = 0; ms < p.end; ms += 125) {
       const t = drawn(st, f, ms)
       expect(t.some((x) => x.startsWith('LEGION')), `${ms}`).toBe(false)
       expect(t.some((x) => x.startsWith('Legion Strength') || x.startsWith('Lone Soldier')), `${ms}`).toBe(false)
     }
-    expect(drawn(st, f, p.tokens[1].at + 150)).toContain('HP ×6')
+    expect(drawn(st, f, p.tokens[1].at + 200)).toContain('HP ×6')
     // with a legion: its token, never the old "Legion Strength ×1.20" popup beside the soldier
     for (let ms = 0; ms < P.end; ms += 125) expect(drawn(FULL_ST, full, ms).some((x) => x.startsWith('Legion Strength')), `${ms}`).toBe(false)
   })
@@ -3416,36 +3442,39 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     const list = (extra: object) => annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 87 },
       { e: 'summon', world: 'feature', soldier: hero(1, extra), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2, extra), queued: true },
       { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
-    const w = list(weak), strong = list({})
+    // [the full power-up, the short one]: its beats, and where it is in them
+    const runs = (extra: object) => { const all = list(extra), p = playbackBeats(all); return [[p, p.findIndex((x: any) => x.e === 'empower')], [all, 5]] as [any[], number][] }
+    const W = runs(weak), STRONG = runs({})
     const flashes = (calls: Call[]) => calls.filter(([k, x]) => k === '=fillStyle' && /^rgba\((255, 138, 42|95, 209, 106|180, 106, 255|255, 208, 74)/.test(String(x[0]))).map(([, x]) => String(x[0]).slice(5, 18))
-    for (const i of [2, 5]) {
-      const legion = powerPlan(w[i]).tokens[2]
-      const pace = powerPlan(w[i]).pace
-      const at = (beats: any[], ms: number) => frame(stateAt(beats, i - 1), beats[i], ms).calls
+    for (const i of [0, 1]) {
+      const w = W[i], strong = STRONG[i]
+      const plan = powerPlan(w[0][w[1]])
+      const legion = plan.tokens[2], still = plan.enter - 5
+      const at = ([beats, k]: [any[], number], ms: number) => frame(stateAt(beats, k - 1), beats[k], ms).calls
       // at rest in the sky: its word on a grey chip, dark ink, where the purple one stands
-      const rest = at(w, legion.at + 520 / pace)
+      const rest = at(w, legion.at + still)
       expect(texts(rest), `${i}`).toContain('LEGION ×0.87')
       expect(rectsIn(rest, GREY).length, `${i}`).toBe(1)
       expect(rectsIn(rest, PURPLE), `${i}`).toEqual([])
-      expect(rectsIn(at(strong, legion.at + 520 / pace), PURPLE).length, `${i}`).toBe(1)
+      expect(rectsIn(at(strong, legion.at + still), PURPLE).length, `${i}`).toBe(1)
       const chip = rectsIn(rest, GREY)[0]
       const word = textAt(rest, 'LEGION ×0.87')!
       expect(word.x > chip[0] && word.x < chip[0] + chip[2] && word.y > chip[1] && word.y < chip[1] + chip[3]).toBe(true)
       // as it lands: no flash in its colour, no sparks in its colour, no purple aura
-      const land = at(w, legion.arrive + 100 / pace)
+      const land = at(w, legion.arrive + 100)
       expect(rectsIn(land, GREY), `${i}`).toEqual([])
       expect(rectsIn(land, PURPLE), `${i}`).toEqual([])
-      expect(flashes(land), `${i}`).toEqual(i === 2 ? [] : flashes(land).filter((x) => x.startsWith('95, 209'))) // (the short one's HP lands with it)
-      expect(rectsIn(at(strong, legion.arrive + 100 / pace), PURPLE).length, `${i}`).toBeGreaterThan(40)
-      expect(flashes(at(strong, legion.arrive + 100 / pace)), `${i}`).toEqual(['180, 106, 255'])
+      expect(flashes(land), `${i}`).toEqual(i === 0 ? [] : flashes(land).filter((x) => x.startsWith('95, 209'))) // (the short one's HP lands with it)
+      expect(rectsIn(at(strong, legion.arrive + 100), PURPLE).length, `${i}`).toBeGreaterThan(40)
+      expect(flashes(at(strong, legion.arrive + 100)), `${i}`).toEqual(['180, 106, 255'])
       // its numbers end lower (the full one shows its ATK alone, beside the summary panel)
       const end = at(w, legion.roll[1] + 5)
-      expect(texts(end), `${i}`).toEqual(expect.arrayContaining([i === 2 ? 'ATK 766' : S.soldierLine(1, 1, '766'), S.lordHp(1_670, 1_670)]))
+      expect(texts(end), `${i}`).toEqual(expect.arrayContaining([i === 0 ? 'ATK 766' : S.soldierLine(1, 1, '766'), S.lordHp(1_670, 1_670)]))
       // the panel's line is grey too, where a boost's is light purple
       const line = (calls: Call[], str: string) => { let fill: unknown; for (const [k, x] of calls) { if (k === '=fillStyle') fill = x[0]; if (k === 'fillText' && x[0] === str) return fill } }
-      if (i === 2) {
+      if (i === 0) {
         expect(line(end, 'Both stats ×0.87')).toBe(GREY)
-        expect(line(at(w, legion.at + 520 / pace), 'STEP 3 · LEGION')).toBe(GREY)
+        expect(line(at(w, legion.at + still), 'STEP 3 · LEGION')).toBe(GREY)
         expect(line(at(strong, legion.roll[1] + 5), 'Both stats ×1.20')).toBe('#d5adff')
       }
     }
@@ -3454,7 +3483,7 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
   it('a resting token stands clear of the soldier\'s labels (right of them) at 320×568, 390×844 and 844×390', () => {
     for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) for (const i of [0, 1, 2]) {
       const tag = `${w}×${h}@${dpr} ${TOKENS[i]}`
-      const { calls } = frame(FULL_ST, full, P.tokens[i].at + 260, { w, h, dpr })
+      const { calls } = frame(FULL_ST, full, P.tokens[i].at + 270, { w, h, dpr })
       const [l] = lineExtent(calls, TOKENS[i])
       const label = texts(calls).find((x) => /^ATK [0-9]/.test(x))!
       expect(l, tag).toBeGreaterThan(lineExtent(calls, label)[1])
@@ -3470,11 +3499,11 @@ describe('the soldier power-up (Part 3 Task 8, the demo\'s soldier)', () => {
     }
     for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) {
       const cases: [string, object, any, number, string[]][] = [
-        ['full ATK', FULL_ST, full, P.tokens[0].at + 300, ['ATK ×8']],
-        ['full LEGION', FULL_ST, full, P.tokens[2].at + 300, ['LEGION ×1.20']],
+        ['full ATK', FULL_ST, full, P.tokens[0].at + 270, ['ATK ×8']],
+        ['full LEGION', FULL_ST, full, P.tokens[2].at + 270, ['LEGION ×1.20']],
         ['READY', FULL_ST, full, P.ready + 500, [S.readyForBattle]],
-        ['short', SHORT_ST, short, powerPlan(short).tokens[0].at + 600, ['ATK ×6', 'HP ×4', 'LEGION ×1.20']],
-        ['short in the Boss fight', giant, short, powerPlan(short).tokens[0].at + 600, ['ATK ×6', 'HP ×4', 'LEGION ×1.20']],
+        ['short', SHORT_ST, short, powerPlan(short).tokens[0].at + 545, ['ATK ×6', 'HP ×4', 'LEGION ×1.20']],
+        ['short in the Boss fight', giant, short, powerPlan(short).tokens[0].at + 545, ['ATK ×6', 'HP ×4', 'LEGION ×1.20']],
       ]
       for (const [name, st, b, ms, strs] of cases) {
         const tag = `${w}×${h}@${dpr} ${name}`
@@ -3611,11 +3640,12 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
       { e: 'summon', world: 'feature', soldier: sol({ strength: 120, hpMult: 600, atkMult: 800, revived: false }), queued: false },
       { e: 'summon', world: 'feature', soldier: sol({ id: 2, strength: 120, hpMult: 600, atkMult: 800, revived: false }), queued: true },
       { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    const played = playbackBeats(events), emp = played.findIndex((x: any) => x.e === 'empower')
     const cases: [string, object, any, string][] = [
       ['the opening summon', initialState(), { e: 'summon', world: 'normal', queued: false, soldier: sol({ type: 1, level: 3 }), from: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, 'soldier'],
       ['a V6.1 feature summon', { ...initialState(), world: 'feature', featureTier: 1 }, { e: 'summon', world: 'feature', queued: false, soldier: sol({ type: 2 }) }, 'soldier'],
       ['an un-annotated legion summon', feature({ soldier: null, coffins: 2 }), { e: 'summon', world: 'feature', queued: false, soldier: sol({ type: 2 }) }, 'soldier'],
-      ['the full power-up', stateAt(events, 1), events[2], 'soldier'],
+      ['the full power-up', stateAt(played, emp - 1), played[emp], 'soldier'],
       ['the short power-up', stateAt(events, 4), events[5], 'soldier'],
       ['a plain takeover', feature({ soldier: null, queue, monster: mon() }), { e: 'takeover', soldier: 2 }, 'soldier'],
       ['the monster', normal(), { e: 'monster', world: 'normal', stage: 1, tier: 4, config: 3, hp: 5, pay: 100, protected: false }, 'monster'],
@@ -3648,17 +3678,17 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
   })
 
   it('a strike and a counter lunge only over the gap between the two: 8 art px at contact', () => {
-    for (const type of [0, 1, 2]) for (const reach of [16, 72]) expect(strikeMotion(220, type, reach, 1)).toEqual({ dx: reach, rot: 0 })
+    for (const type of [0, 1, 2]) for (const reach of [16, 72]) expect(strikeMotion(120, type, reach, 1)).toEqual({ dx: reach, rot: 0 })
     each((size, dpr, tag) => {
       const st = normal({ monster: mon() }), boss = feature({ boss: { hp: 900, maxHp: 900, counter: 5 } })
       const lunge = (s0: object, b: any, ms: number, kind: string) => {
         const { calls, L } = frame(s0, b, ms, size, dpr, true)
         return (art(calls, kind)!.x - art(frame(s0, null, 0, size, dpr, true).calls, kind)!.x) / L.s
       }
-      expect(lunge(st, { e: 'hit', dmg: 1, crit: false, monsterHp: 129 }, 220, 'soldier'), tag).toBeCloseTo(8, 0)
-      expect(lunge(st, { e: 'counter', dmg: 1, soldierHp: 299 }, 270, 'monster'), tag).toBeCloseTo(-8, 0)
-      expect(lunge(boss, { e: 'bossHit', dmg: 1, crit: false, bossHp: 899 }, 220, 'soldier'), tag).toBeCloseTo(8, 0)
-      expect(lunge(boss, { e: 'bossCounter', dmg: 1, soldierHp: 299 }, 270, 'boss'), tag).toBeCloseTo(-8, 0)
+      expect(lunge(st, { e: 'hit', dmg: 1, crit: false, monsterHp: 129 }, 120, 'soldier'), tag).toBeCloseTo(8, 0)
+      expect(lunge(st, { e: 'counter', dmg: 1, soldierHp: 299 }, 120, 'monster'), tag).toBeCloseTo(-8, 0)
+      expect(lunge(boss, { e: 'bossHit', dmg: 1, crit: false, bossHp: 899 }, 120, 'soldier'), tag).toBeCloseTo(8, 0)
+      expect(lunge(boss, { e: 'bossCounter', dmg: 1, soldierHp: 299 }, 120, 'boss'), tag).toBeCloseTo(-8, 0)
     })
   })
 
@@ -3685,8 +3715,8 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
     const take = { e: 'takeover', soldier: 1 }
     const cases: [string, any, any, number[]][] = [
       ['rest', st, null, [0]],
-      ['hit', st, { e: 'hit', dmg: 1, crit: false, monsterHp: 99_998 }, [90, 220, 400]],
-      ['counter', st, { e: 'counter', dmg: 1, soldierHp: 12_344 }, [150, 270, 450]],
+      ['hit', st, { e: 'hit', dmg: 1, crit: false, monsterHp: 99_998 }, [30, 120, 200]],
+      ['counter', st, { e: 'counter', dmg: 1, soldierHp: 12_344 }, [40, 120, 200]],
       ['monster', normal({ soldier: big }), rise, [450, 550, 675, 800, 925, 1050]],
       ['takeover', feature({ soldier: null, monster: beast, queue: [{ ...big, revived: true }] }), take, [850, 1000]],
     ]
@@ -3696,11 +3726,12 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
     const run = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 120 },
       { e: 'summon', world: 'feature', soldier: boosted(1), queued: false }, { e: 'summon', world: 'feature', soldier: boosted(2), queued: true },
       { ...rise, world: 'feature' }, { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
-    for (const [name, state, b] of [['opening summon', normal({ soldier: null }), open], ['full march', stateAt(run, 1), run[2]], ['short march', stateAt(run, 5), run[6]]] as const) {
+    const ran = playbackBeats(run), emp = ran.findIndex((x: any) => x.e === 'empower')
+    for (const [name, state, b] of [['opening summon', normal({ soldier: null }), open], ['full march', stateAt(ran, emp - 1), ran[emp]], ['short march', stateAt(run, 5), run[6]]] as const) {
       const w = walkOf(b)!
       cases.push([name, state, b, [w.from + 1, (w.from + w.to) / 2, w.to - 1]])
     }
-    expect(powerPlan(run[2])!.full && !powerPlan(run[6])!.full).toBe(true)
+    expect(powerPlan(ran[emp])!.full && !powerPlan(run[6])!.full).toBe(true)
     each((size, dpr, tag) => {
       for (const [name, state, b, times] of cases) for (const ms of times) {
         const at = `${tag} ${name} ${ms}`

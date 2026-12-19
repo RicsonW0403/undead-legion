@@ -271,58 +271,58 @@ describe('MAX WIN (a capped round)', () => {
 
   it('overlayAt: a capped end beat is { screen: "maxWin", ms, value, to }, its count racing to the cap', () => {
     const len = beatMs(max, 1)
-    expect(len).toBe(10000)
+    expect(len).toBe(13_500)
     expect(overlayAt(st, max, 0, 1)).toMatchObject({ screen: 'maxWin', ms: 0, value: 0, to: 5000 })
-    expect(overlayAt(st, max, 2180 / len, 1)).toMatchObject({ screen: 'maxWin', value: 4375 })
-    expect(overlayAt(st, max, 2980 / len, 1)).toMatchObject({ screen: 'maxWin', value: 5000 })
-    expect(overlayAt(st, max, 0.5, 4).ms).toBeCloseTo(5000, 6) // 4× plays the same 10 s, four times as fast
+    expect(overlayAt(st, max, 2700 / len, 1)).toMatchObject({ screen: 'maxWin', value: 4375 })
+    expect(overlayAt(st, max, 3500 / len, 1)).toMatchObject({ screen: 'maxWin', value: 5000 })
+    expect(overlayAt(st, max, 0.5, 4).ms).toBeCloseTo(6750, 6)
     expect(overlayAt(st, max, 1, 1)).toBeNull()
     expect(overlayAt(st, CAP, 0.5, 1)).toBeNull() // not annotated
     expect(overlayAt(st, max, 0.5, 1).screen).not.toBe('bigWin')
   })
-  it('the count reads round(to · (1 − (1 − k)³)) with en-US grouping and "×", and "5,000×" from 2980 ms', () => {
-    expect(texts(callsAt(max, 1380).calls)).toContain('0×')
-    expect(texts(callsAt(max, 2180).calls)).toContain('4,375×')
-    for (const ms of [2980, 3000, 6000, 9999]) expect(texts(callsAt(max, ms).calls), `${ms}`).toContain('5,000×')
-    expect(texts(callsAt(max, 2800).calls)).toContain('4,993×') // still counting
-    expect(texts(callsAt(max, 2800).calls)).not.toContain('5,000×')
-    expect(texts(callsAt(max2300, 2980).calls)).toContain('2,300×')
-    expect(texts(callsAt(max, 1000).calls).some((s) => s.endsWith('×'))).toBe(false) // no plaque before 1380
+  it('the count reads round(to · (1 − (1 − k)³)) with en-US grouping and "×", and "5,000×" from 3500 ms', () => {
+    expect(texts(callsAt(max, 1900).calls)).toContain('0×')
+    expect(texts(callsAt(max, 2700).calls)).toContain('4,375×')
+    for (const ms of [3500, 3520, 6000, 13_499]) expect(texts(callsAt(max, ms).calls), `${ms}`).toContain('5,000×')
+    expect(texts(callsAt(max, 3320).calls)).toContain('4,993×') // still counting
+    expect(texts(callsAt(max, 3320).calls)).not.toContain('5,000×')
+    expect(texts(callsAt(max2300, 3500).calls)).toContain('2,300×')
+    expect(texts(callsAt(max, 1590).calls).some((s) => s.endsWith('×'))).toBe(false) // no plaque before 1600
   })
-  it('"MAX WIN" is drawn from 500 ms, "THE LEGION CONQUERS" from 1080 and "MAXIMUM WIN REACHED" from 1380', () => {
+  it('"MAX WIN" is drawn from 750 ms, "THE LEGION CONQUERS" from 1300 and "MAXIMUM WIN REACHED" from 1600', () => {
     const shown = (ms: number) => TITLES.filter((s: string) => texts(callsAt(max, ms).calls).includes(s))
     expect(shown(0)).toEqual([])
-    expect(shown(490)).toEqual([])
-    expect(shown(500)).toEqual([S.maxWinTitle])
-    expect(shown(1070)).toEqual([S.maxWinTitle])
-    expect(shown(1080)).toEqual([S.maxWinTitle, S.maxWinRibbon])
-    expect(shown(1370)).toEqual([S.maxWinTitle, S.maxWinRibbon])
-    expect(shown(1380)).toEqual(TITLES)
-    expect(shown(9999)).toEqual(TITLES)
+    expect(shown(740)).toEqual([])
+    expect(shown(750)).toEqual([S.maxWinTitle])
+    expect(shown(1290)).toEqual([S.maxWinTitle])
+    expect(shown(1300)).toEqual([S.maxWinTitle, S.maxWinRibbon])
+    expect(shown(1590)).toEqual([S.maxWinTitle, S.maxWinRibbon])
+    expect(shown(1600)).toEqual(TITLES)
+    expect(shown(13_499)).toEqual(TITLES)
     expect(TITLES).toEqual(['MAX WIN', 'THE LEGION CONQUERS', 'MAXIMUM WIN REACHED'])
   })
-  it('flashes white at 500, gold at 830 and white at 2980, and shakes; under reduced motion no flash fill and no shake offset', () => {
+  it('flashes white at 750, gold at 1080 and white at 3500, and shakes; under reduced motion no flash fill and no shake offset', () => {
     const W = 390, H = 844
-    expect(flashes(callsAt(max, 520, { w: W, h: H }).calls, W, H)).toContain('#ffffff')
-    expect(flashes(callsAt(max, 850, { w: W, h: H }).calls, W, H)).toContain('#ffd04a')
-    expect(flashes(callsAt(max, 3000, { w: W, h: H }).calls, W, H)).toContain('#ffffff')
+    expect(flashes(callsAt(max, 770, { w: W, h: H }).calls, W, H)).toContain('#ffffff')
+    expect(flashes(callsAt(max, 1100, { w: W, h: H }).calls, W, H)).toContain('#ffd04a')
+    expect(flashes(callsAt(max, 3520, { w: W, h: H }).calls, W, H)).toContain('#ffffff')
     const centre = (calls: Call[], s: string) => lastAt(calls, s)!.x
-    const moving = [1100, 1150, 3050, 3100, 3200].map((ms) => callsAt(max, ms, { w: W, h: H }).calls)
+    const moving = [1350, 1400, 3570, 3620, 3720].map((ms) => callsAt(max, ms, { w: W, h: H }).calls)
     expect(moving.some((c) => centre(c, S.maxWinTitle) !== W / 2)).toBe(true)
-    for (const ms of [520, 600, 700, 850, 900, 1000, 1100, 1150, 3000, 3050, 3100, 3200, 3300]) {
+    for (const ms of [770, 850, 950, 1100, 1150, 1250, 1350, 1400, 3520, 3570, 3620, 3720, 3820]) {
       const c = callsAt(max, ms, { w: W, h: H, reducedMotion: true }).calls
       expect(flashes(c, W, H), `${ms}`).toEqual([])
       expect(centre(c, S.maxWinTitle), `${ms}`).toBe(W / 2)
     }
     // the rest plays: the slam, the count, the rays and the rain
-    const r = callsAt(max, 3300, { w: W, h: H, reducedMotion: true }).calls
+    const r = callsAt(max, 3820, { w: W, h: H, reducedMotion: true }).calls
     expect(texts(r)).toEqual(expect.arrayContaining([...TITLES, '5,000×']))
-    expect(texts(callsAt(max, 600, { reducedMotion: true }).calls)).toContain(S.maxWinTitle)
+    expect(texts(callsAt(max, 850, { reducedMotion: true }).calls)).toContain(S.maxWinTitle)
     expect(r.filter(([k]) => k === 'fillRect').length).toBeGreaterThan(300)
   })
   it('lightning: a 60 ms step with bolts draws them (under reduced motion too: a bolt is not a full-screen flash)', () => {
-    const on = Array.from({ length: 40 }, (_, k) => k).filter((k) => k * 60 >= 200 && k * 60 < 480 && maxWinBolts(max, k))
-    const off = Array.from({ length: 40 }, (_, k) => k).filter((k) => k * 60 >= 200 && k * 60 < 480 && !maxWinBolts(max, k))
+    const on = Array.from({ length: 40 }, (_, k) => k).filter((k) => k * 60 >= 200 && k * 60 < 720 && maxWinBolts(max, k))
+    const off = Array.from({ length: 40 }, (_, k) => k).filter((k) => k * 60 >= 200 && k * 60 < 720 && !maxWinBolts(max, k))
     expect(on.length).toBeGreaterThan(0)
     expect(off.length).toBeGreaterThan(0)
     const pale = (k: number, reducedMotion: boolean) => rectsOf(callsAt(max, k * 60 + 10, { reducedMotion }).calls, '#fff6c8').length
@@ -334,12 +334,12 @@ describe('MAX WIN (a capped round)', () => {
   it('once the slam has landed, nothing drawn leaves the canvas at 390×844, 844×390 and 320×568; the count stays in its plaque, the ribbon\'s words in the ribbon', () => {
     for (const [w, h] of [[390, 844], [844, 390], [320, 568]]) {
       for (const b of [max, max2300]) {
-        for (const ms of [1050, 1100, 1200, 1300, 1400, 1500, 1620, 2180, 2980, 3000, 3050, 3100, 3120, 3300, 6000, 9999]) {
+        for (const ms of [1300, 1350, 1450, 1550, 1650, 1800, 2020, 2700, 3500, 3520, 3570, 3620, 3640, 3820, 6000, 13_499]) {
           const { calls } = callsAt(b, ms, { w, h })
           const all = boxes(calls)
           const out = all.filter(({ box: [x0, y0, x1, y1] }) => x0 < -0.5 || y0 < -0.5 || x1 > w + 0.5 || y1 > h + 0.5)
           expect(out, `${w}x${h} ${b.max.to}× at ${ms} ms`).toEqual([])
-          if (ms < 1500) continue // the pops have settled
+          if (ms < 2010) continue // the pops have settled
           const inside = ([x0, y0, x1, y1]: number[], [a0, b0, a1, b1]: number[]) => x0 >= a0 - 0.5 && y0 >= b0 - 0.5 && x1 <= a1 + 0.5 && y1 <= b1 + 0.5
           const [top] = rectsOf(calls, '#3a0606'), [bottom] = rectsOf(calls, '#1a0202')
           const panel = [top[0], top[1], top[0] + top[2], bottom[1] + bottom[3]]
@@ -472,17 +472,17 @@ describe('the Feature result (Part 3 Task 3)', () => {
     const flips = steps.map((at: number) => shown(cleared, at + 5).find((x) => /^×/.test(x)))
     expect(flips).toEqual(['×1', '×1.5', '×2', '×3', '×5', '×1', '×1.5', '×2', '×3', '×5', '×1', '×1.5', '×2', '×3'])
     expect(shown(cleared, 1300)).toContain("GIANT'S TREASURE")
-    expect([...new Set(shown(cleared, 3140).filter((x) => /^×/.test(x)))]).toEqual(['×2'])
-    expect(styleOf(resultCalls(cleared, 3140).calls, '×2')).toBe('#b46aff')
-    expect(shown(cleared, 3531)).not.toContain('BOSS TOTAL')
-    expect(shown(cleared, 3600)).toEqual(expect.arrayContaining(['BOSS TOTAL', '2,202×']))
-    expect(shown(cleared, 3881)).not.toContain('TOTAL WIN')
-    const counting = shown(cleared, 4500)
+    expect([...new Set(shown(cleared, 2610).filter((x) => /^×/.test(x)))]).toEqual(['×2'])
+    expect(styleOf(resultCalls(cleared, 2610).calls, '×2')).toBe('#b46aff')
+    expect(shown(cleared, 2999)).not.toContain('BOSS TOTAL')
+    expect(shown(cleared, 3070)).toEqual(expect.arrayContaining(['BOSS TOTAL', '2,202×']))
+    expect(shown(cleared, 3349)).not.toContain('TOTAL WIN')
+    const counting = shown(cleared, 4000)
     expect(counting).toContain('TOTAL WIN')
     expect(counting).not.toContain('2,275.40×')
-    expect(shown(cleared, 5682)).toContain('2,275.40×')
-    expect(shown(cleared, 5881)).not.toContain('COLLECT')
-    for (const ms of [5882, 7000, 8881]) expect(shown(cleared, ms), `${ms}`).toEqual(expect.arrayContaining(['COLLECT', '2,275.40×', 'BOSS DEFEATED', '2,202×']))
+    expect(shown(cleared, 5150)).toContain('2,275.40×')
+    expect(shown(cleared, 5349)).not.toContain('COLLECT')
+    for (const ms of [5350, 7000, 8349]) expect(shown(cleared, ms), `${ms}`).toEqual(expect.arrayContaining(['COLLECT', '2,275.40×', 'BOSS DEFEATED', '2,202×']))
     // the rows' labels are muted, their numbers gold
     const c = resultCalls(cleared, 7000).calls
     expect(styleOf(c, 'MONSTERS SLAIN · 35')).toBe('#a89fb8')
@@ -619,7 +619,7 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     const a = annotate([{ e: 'enterFeature', tier }, { e: 'legion', tier, count: 2, strength: 120 },
       { e: 'summon', world: 'feature', soldier: hero(1, extra), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2, extra), queued: true },
       { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }], rules)
-    return [a[2], own(a[5])]
+    return [{ e: 'empower', world: 'feature', soldier: a[2].soldier, power: a[2].power }, own(a[5])]
   }
   const [full, short] = wheels(3)
   const at = (beat: any, ms: number, speed = 1) => overlayAt(st, beat, ms / beatMs(beat, speed), speed)
@@ -667,13 +667,13 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     expect(order(1, 'outer', rules, { atkMult: 800, hpMult: 300 })).toEqual([3, 5, 7, 8])
   })
 
-  it('at 2150 the outer ring stops on an ATK wedge, at 2750 the inner on an HP wedge, inside the middle 70 %; 6 turns clockwise and 7 back', () => {
+  it('at 3600 the outer ring stops on an ATK wedge, at 4800 the inner on an HP wedge, inside the middle 70 %; 6 turns clockwise and 7 back', () => {
     for (const tier of [1, 2, 3]) {
       for (const [atkMult, hpMult] of [[200, 200], [800, 200], [400, 600], [800, 800]]) {
         for (const id of [1, 2, 7]) {
           if (tier === 3 && (atkMult === 200 || hpMult === 200)) continue // tier 3 never draws ×2
-          const [b, s] = wheels(tier, { atkMult, hpMult }, undefined).map((x: any) => ({ ...x, soldier: x.e === 'summon' ? { ...x.soldier, id } : x.soldier }))
-          for (const [beat, outer, inner] of [[b, 2150, 2750], [s, 2150, 2750]] as const) {
+          const [b, s] = wheels(tier, { atkMult, hpMult }, undefined).map((x: any) => ({ ...x, soldier: x.e === 'empower' ? { ...x.soldier, id } : x.soldier }))
+          for (const [beat, outer, inner] of [[b, 3600, 4800], [s, 1800, 2400]] as const) {
             const o = at(beat, outer)
             const k = pointerOf(o.outer)
             expect(o.outer.wedges[k].v, `tier ${tier} ×${atkMult / 100} outer`).toBe(atkMult / 100)
@@ -685,46 +685,47 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
             expect(i.inner.wedges[pointerOf(i.inner)].v, `tier ${tier} ×${hpMult / 100} inner`).toBe(hpMult / 100)
             expect(pointerOf(i.inner)).toBe(i.inner.landed)
             // it stays there to the wheel's end
-            expect(at(beat, 3350).outer.rot).toBeCloseTo(o.outer.rot, 9)
+            expect(at(beat, inner + 600).outer.rot).toBeCloseTo(o.outer.rot, 9)
           }
         }
       }
     }
     const turns = (ring: 'outer' | 'inner', stop: number) => (at(full, stop)[ring].rot - at(full, 0)[ring].rot) / TAU
-    expect(turns('outer', 2150)).toBeGreaterThanOrEqual(6)
-    expect(turns('outer', 2150)).toBeLessThan(7)
-    expect(turns('inner', 2750)).toBeLessThanOrEqual(-7)
-    expect(turns('inner', 2750)).toBeGreaterThan(-8)
-    // still before 350; turning, eased out (1 − (1 − k)^4), until each stop; the short one turns at the same speed
-    expect(at(full, 300).outer.rot).toBe(at(full, 0).outer.rot)
+    expect(turns('outer', 3600)).toBeGreaterThanOrEqual(6)
+    expect(turns('outer', 3600)).toBeLessThan(7)
+    expect(turns('inner', 4800)).toBeLessThanOrEqual(-7)
+    expect(turns('inner', 4800)).toBeGreaterThan(-8)
+    // turning from the first frame, eased out (1 − (1 − k)^4), until each stop; the short one turns twice as fast
+    expect(at(full, 50).outer.rot).not.toBe(at(full, 0).outer.rot)
     expect(at(full, 1250).outer.rot).not.toBe(at(full, 1200).outer.rot)
-    expect(at(full, 2500).outer.stopped).toBe(true)
-    expect(at(full, 2500).inner.stopped).toBe(false)
+    expect(at(full, 4000).outer.stopped).toBe(true)
+    expect(at(full, 4000).inner.stopped).toBe(false)
     const done = (beat: any, ms: number, stop: number) => (at(beat, ms).outer.rot - at(beat, 0).outer.rot) / (at(beat, stop).outer.rot - at(beat, 0).outer.rot)
-    expect(done(short, 1250, 2150)).toBeCloseTo(done(full, 1250, 2150), 9)
-    expect(done(full, 1250, 2150)).toBeCloseTo(1 - (1 - 900 / 1800) ** 4, 9)
+    expect(done(short, 625, 1800)).toBeCloseTo(done(full, 1250, 3600), 9)
+    expect(done(full, 1250, 3600)).toBeCloseTo(1 - (1 - 1250 / 3600) ** 4, 9)
     // the same for the same beat (a replay), whatever the speed
     expect(at(short, 1000, 4)).toEqual(at(short, 1000, 1))
   })
 
-  it('the plate reads "ATK ×8   HP ×6" from 2925; the title, tags and tier before it', () => {
+  it('the plate reads "ATK ×8   HP ×6" from 5100; the title, tags and tier before it', () => {
     expect(S.wheelPlate(8, 6)).toBe('ATK ×8   HP ×6')
-    const before = texts(callsAt(full, 2900).calls)
+    const before = texts(callsAt(full, 5050).calls)
     expect(before).toEqual(expect.arrayContaining([S.wheelTitle, S.wheelTag.atk, S.wheelTag.hp, S.wheelTier(3), '×12', '×4']))
     expect(before).not.toContain('ATK ×8')
-    const after = texts(callsAt(full, 3000).calls)
+    const after = texts(callsAt(full, 5200).calls)
     expect(after).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
     expect(after).not.toContain(S.wheelTitle)
     expect(S.wheelTitle).toBe('SOLDIER ENHANCEMENT')
     expect([1, 2, 3].map((n) => S.wheelTier(n))).toEqual(['TIER 1', 'TIER 2', 'TIER 3']) // tiers are in Arabic numerals everywhere
-    expect(texts(callsAt(short, 2925 + 10).calls)).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
+    expect(texts(callsAt(short, 2550 + 10).calls)).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
   })
 
   it("the numbers read upright at the bottom, where the pointer is: each ring's landed value stands straight, full and short", () => {
     const at0 = (r: number) => Math.abs((((r + Math.PI) % TAU) + TAU) % TAU - Math.PI) // the angle from upright
     for (const tier of [1, 2, 3]) for (const beat of wheels(tier, { atkMult: 400, hpMult: 600 })) {
-      const o = at(beat, 3000)
-      const { calls } = callsAt(beat, 3000)
+      const still = beat.e === 'empower' ? 5000 : 2500 // both rings stopped
+      const o = at(beat, still)
+      const { calls } = callsAt(beat, still)
       // each value's turn, in drawing order: the outer ring's wedges, then the inner's
       const turns: { v: string; r: number }[] = []
       let r = 0
@@ -745,17 +746,17 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     }
   })
 
-  it('lets go when the wheel ends (3400, full and short): no screen and inactive through the power-up, so the controls take their taps', () => {
-    expect(at(full, 3399)).toMatchObject({ screen: 'wheel' })
-    expect(at(short, 3399)).toMatchObject({ screen: 'wheel' })
-    expect(at(short, 3399, 4)).toMatchObject({ screen: 'wheel' })
-    for (const ms of [3400, 4500, 7325, 8724]) {
+  it('lets go when the wheel ends (6300; an older round\'s short one 3150): no screen and inactive through the power-up, so the controls take their taps', () => {
+    expect(at(full, 6299)).toMatchObject({ screen: 'wheel' })
+    expect(at(short, 3149)).toMatchObject({ screen: 'wheel' })
+    expect(at(short, 3149, 4)).toMatchObject({ screen: 'wheel' })
+    for (const ms of [6300, 8000, 11_250, 14_049]) {
       expect(at(full, ms), `${ms}`).toBeNull()
       const { calls, active } = callsAt(full, ms)
       expect(active, `${ms}`).toBe(false)
       expect(calls.filter(([k]) => k === 'fillText' || k === 'fillRect' || k === 'fill'), `${ms}`).toEqual([])
     }
-    for (const speed of [1, 4]) for (const ms of [3400, 5000, 5699]) {
+    for (const speed of [1, 4]) for (const ms of [3150, 5000, 5449]) {
       expect(at(short, ms, speed), `${ms} at ${speed}×`).toBeNull()
       expect(callsAt(short, ms, { speed }).active, `${ms} at ${speed}×`).toBe(false)
     }
@@ -768,7 +769,7 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     const o = createOverlay(fakeCanvas(390, 844, calls), { reducedMotion: false })
     o.render(st, full, 3000 / beatMs(full), 1)
     expect(o.active).toBe(true)
-    o.render(st, full, 3400 / beatMs(full), 1)
+    o.render(st, full, 6300 / beatMs(full), 1)
     expect(o.active).toBe(false)
     expect(calls.at(-1)?.[0]).toBe('clearRect')
     // un-annotated, a summon or takeover has no screen
@@ -785,10 +786,10 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
       return n
     }
     for (const reducedMotion of [false, true]) {
-      const c = callsAt(full, 2150 + 25, { w: W, h: H, reducedMotion }).calls
+      const c = callsAt(full, 3600 + 25, { w: W, h: H, reducedMotion }).calls
       expect(orange(c), `reduced ${reducedMotion}`).toBe(1)
       expect(flashFillsOf(c, W, H)).toEqual([])
-      expect(orange(callsAt(full, 2150 + 180, { w: W, h: H, reducedMotion }).calls)).toBe(0)
+      expect(orange(callsAt(full, 3600 + 310, { w: W, h: H, reducedMotion }).calls)).toBe(0)
     }
     expect(JSON.stringify(callsAt(full, 1000, { reducedMotion: true }).calls)).not.toBe(JSON.stringify(callsAt(full, 1050, { reducedMotion: true }).calls))
     expect(JSON.stringify(callsAt(full, 1000, { reducedMotion: true }).calls)).toBe(JSON.stringify(callsAt(full, 1000, { reducedMotion: false }).calls))
@@ -798,7 +799,7 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     const [big] = wheels(3, { atkMult: 1200, hpMult: 1200 })
     for (const [w, h] of [[390, 844], [844, 390], [320, 568]]) {
       for (const beat of [full, big]) {
-        for (const ms of [0, 50, 135, 225, 1000, 2175, 2800, 2925 + 50, 2925 + 120, 3350]) {
+        for (const ms of [0, 100, 270, 450, 1000, 3650, 4900, 5100 + 100, 5100 + 240, 6250]) {
           const { calls } = callsAt(beat, ms, { w, h })
           // (a wedge's value is drawn turned with its ring, inside it: the arcs below)
           const out = boxes(calls).filter(({ what, box: [x0, y0, x1, y1] }) => !/^text ×\d+$/.test(what) && (x0 < -0.5 || y0 < -0.5 || x1 > w + 0.5 || y1 > h + 0.5))

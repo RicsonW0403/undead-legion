@@ -7,7 +7,7 @@
 // - also: Auto waits while the tab is hidden; a failed spin shows an error line, re-enables Spin and stops Auto,
 //   with no unhandled rejection; a refunded spin plays nothing and nets zero; History replays watch-only, and an
 //   older row says "Replay not kept"; the keys; the Paytable; the top-up (and its failure); a failed load;
-// - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running "Stop · 100", Spin as STOP), and
+// - no overflow at 320×568, 390×844 and 844×390, in the widest state (Auto running Spin as ■ STOP over "Auto · 100"), and
 //   with a long line and a stop note; screenshots saved as shots/game-*.png. (game-line-*.png show the refund line and
 //   the error note on purpose: the check writes the longest line there is into #line. Every round that enters Feature
 //   Spin is checked for the real thing first: not refunded, and no error line.)
@@ -83,7 +83,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { BATTLE_BEATS, beatMs, beatSpeed, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, PACE, playbackBeats, powerPlan, readBoard, realMs, rewardPlan, stateAt, summonMoments, tapMarks, TL, walkOf } from '../src/playback.js';
+import { BATTLE_BEATS, beatMs, beatSpeed, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, playbackBeats, powerPlan, readBoard, realMs, rewardPlan, stateAt, summonMoments, tapMarks, TL, walkOf } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { ROLE_GUARD_MS } from '../src/ui.js';
 import { findRound, normalCrit, popupKill, woundedHeal } from './force-round.mjs';
@@ -139,7 +139,7 @@ async function open(params = '', size = PORTRAIT, { autoBattle = true, scale = 1
     CanvasRenderingContext2D.prototype.fillText = function (str, ...rest) { window.__texts.add(String(str)); return fillText.call(this, str, ...rest); };
   });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(20_000 * PACE); // rounds play PACE times their beat ms (src/playback.js)
+  page.setDefaultTimeout(20_000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // networkidle: the dev server's client can reload a fresh page once, just after it connects
@@ -242,7 +242,7 @@ const dialogShown = (page) => page.$eval('#battle-dialog', (el) => !el.hidden &&
  * Waits (up to `timeout`) until n rounds have settled, the auto-picker answering the dialog. Returns each time it
  * asked on this page: { index, beat (the held beat's event name), t, held, shown (the dialog visible) }.
  */
-async function playThrough(page, n = 1, timeout = 90_000 * PACE) {
+async function playThrough(page, n = 1, timeout = 90_000) {
   await page.waitForFunction((n) => window.__legion.seenCount >= n && !window.__legion.playing, n, { timeout });
   return page.evaluate(() => (window.__battleAsked ?? []).slice());
 }
@@ -369,11 +369,11 @@ await group('auto stops on Feature Spin', `force=${BLANK},${FEATURE}&speed=4`, a
   await page.click('#auto-btn');
   await page.click('#auto-menu button[data-n="10"]');
   await page.waitForFunction(() => window.__legion.playing);
-  check('Auto shows Stop · 10 and Spin is STOP', await text(page, '#auto-btn') === S.autoStop(10) && (await spinLook(page)).stop,
+  check('one stop button: Spin is ■ STOP over Auto · 10, the Auto button off', await text(page, '#spin-btn .act-price') === S.autoLeft(10) && (await spinLook(page)).stop && await disabled(page, '#auto-btn'),
     await text(page, '#auto-btn'));
   // Spin 2 is the Feature Spin; skip into its end once it is under way.
   await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing);
-  check('spin 2 started by itself, Stop · 9', await text(page, '#auto-btn') === S.autoStop(9), await text(page, '#auto-btn'));
+  check('spin 2 started by itself, Auto · 9', await text(page, '#spin-btn .act-price') === S.autoLeft(9), await text(page, '#auto-btn'));
   await page.waitForFunction(() => window.__legion.index > 3);
   await pressStop(page);
   await settled(page, 2);
@@ -406,7 +406,7 @@ await group('auto waits while hidden', `force=${BLANK},${BLANK},${BLANK}&speed=4
   await page.evaluate(() => { window.__hide = false; document.dispatchEvent(new Event('visibilitychange')); });
   await page.waitForFunction(() => window.__legion.seenCount >= 2 || window.__legion.playing);
   check('shown again: the next spin starts', (await save(page)).spins.length === 2 && (await hook(page)).auto?.left === 9);
-  await page.click('#auto-btn'); // Stop
+  await page.click('#spin-btn'); // ends Auto
   await settled(page, 2);
   check('Stop: Auto off, says so', (await hook(page)).auto === null && (await hook(page)).line.includes(S.stopped.user), (await hook(page)).line);
 });
@@ -645,7 +645,7 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     await page.click('#auto-menu button[data-n="100"]');
     await page.waitForFunction(() => window.__legion.playing && window.__legion.index >= 2);
     bad = await layoutProblems(page);
-    check(`${tag}: no overflow while Auto plays (Stop · 100, Spin as STOP)`, bad.length === 0 && await text(page, '#auto-btn') === S.autoStop(100) && (await spinLook(page)).stop, bad.join('; '));
+    check(`${tag}: no overflow while Auto plays (■ STOP over Auto · 100)`, bad.length === 0 && await text(page, '#spin-btn .act-price') === S.autoLeft(100) && (await spinLook(page)).stop, bad.join('; '));
     await page.screenshot({ path: `shots/game-auto-${tag}.png` });
     // A long line with a note: spin 2 is the Feature Spin, so Auto stops with a note under the result line.
     await pressStop(page);
@@ -1017,7 +1017,7 @@ await group('a failed load', '', async ({ page }) => {
 });
 
 // ---------- V7.2: the Boss fight, its failure, and a V6.1 round watched from History ----------
-const PLAY_MS = 90_000 * PACE; // a whole round at 4×, unskipped (rounds play PACE times their beat ms)
+const PLAY_MS = 90_000; // a whole round at 4×, unskipped
 /** The first index of each beat named, `name+k` the k-th after it. */
 const beatIndex = (events, name) => {
   const [e, plus] = name.split('+');
@@ -1111,17 +1111,17 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
 const FX_ROUNDS = Object.fromEntries(['counter', 'crit', 'chest', 'stage', 'feature', 'woundedHeal', 'boss'].map((s) => [s, findRound(s)]));
 const firstAt = (beats, ok) => beats.findIndex(ok);
 const struckAt = (beats) => firstAt(beats, (x) => x.e === 'hit' && x.monsterHp > 0); // the first hit that does not kill
-/** A chest's flight: its kill's beat at 300 ms when that kill dropped it (it is the kill's ahead.chests[0]), else its own beat at 200 ms. */
-const flightOf = (beats, e) => { const i = firstAt(beats, (x) => x.e === e); return beats[i].dropped ? { n: i - 1, ms: 300 } : { n: i, ms: 200 }; };
+/** A chest's flight: its kill's beat 150 ms after it bursts out when that kill dropped it (it is the kill's ahead.chests[0]), else its own beat at 200 ms. */
+const flightOf = (beats, e) => { const i = firstAt(beats, (x) => x.e === e); return beats[i].dropped ? { n: i - 1, ms: rewardPlan(beats[i - 1]).chest.burst + 150 } : { n: i, ms: 200 }; };
 /** A stage banner's three lines (Part 3 Task 6), from its kill's stageInfo: stages 2–5 the new tier, from 6 the multiplier. */
 const stageTexts = (i) => [S.stageWord(i.stage), ...(i.mult != null ? [S.growStronger, S.stageMults(i.mult)] : [S.newStage, S.moreTier(i.tier)])];
 /** A fighter's HP label's max (src/scene.js drawSoldierLabels / drawMonsterLabels): `first` (a soldier's initialHp), else maxHp, else hp, at least 1. */
 const hpMax = (f, first) => Math.max(1, first ?? f.maxHp ?? f.hp ?? 1);
 /** Each shot: the round (a tools/force-round.mjs shape), the beat and the ms into it (1×), and the texts the canvas must draw then. */
 const FX_SHOTS = [
-  { name: 'hit', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 300 }), texts: (ev) => [S.damage(ev.dmg)] },
-  { name: 'crit', shape: 'crit', at: (b) => ({ n: normalCrit(b), ms: 320 }), texts: () => [S.critShout] },
-  { name: 'counter', shape: 'counter', at: (b) => ({ n: firstAt(b, (x) => x.e === 'counter'), ms: 340 }), texts: (ev) => [S.damage(ev.dmg)] },
+  { name: 'hit', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 200 }), texts: (ev) => [S.damage(ev.dmg)] },
+  { name: 'crit', shape: 'crit', at: (b) => ({ n: normalCrit(b), ms: 200 }), texts: () => [S.critShout] },
+  { name: 'counter', shape: 'counter', at: (b) => ({ n: firstAt(b, (x) => x.e === 'counter'), ms: 200 }), texts: (ev) => [S.damage(ev.dmg)] },
   { name: 'kill', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill'), ms: 250 }), texts: (ev) => [S.reward(mult(ev.pay))] },
   // the stage banner at its hold (in over 300–600 ms), and the boss banner at its (0–300 in)
   { name: 'stage', shape: 'stage', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.stage != null), ms: 1000 }), texts: (ev) => stageTexts(ev.ahead.stageInfo) },
@@ -1130,15 +1130,15 @@ const FX_SHOTS = [
   { name: 'chest-heal', shape: 'chest', at: (b) => flightOf(b, 'heal'), texts: () => [] },
   { name: 'chest-gold', shape: 'chest', at: (b) => flightOf(b, 'gold'), texts: () => [] },
   { name: 'chest-feature', shape: 'feature', at: (b) => flightOf(b, 'featureChest'), texts: () => [] },
-  { name: 'chest-land', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.chests.length > 0), ms: 470 }), texts: () => [] },
+  { name: 'chest-land', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill' && x.ahead.chests.length > 0), ms: 850 }), texts: () => [] },
   // The HP labels read "hp / max" (S.lordHp): the monster's max is its maxHp, the soldier's its summon HP (initialHp), as the scene draws them.
-  { name: 'bars-trail', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }), texts: (ev, before) => [S.lordHp(ev.monsterHp, hpMax(before.monster))] },
+  { name: 'bars-trail', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 220 }), texts: (ev, before) => [S.lordHp(ev.monsterHp, hpMax(before.monster))] },
   // A heal on a wounded soldier (woundedHeal), so its pale-green gain has width on the bar.
   { name: 'bars-heal', shape: 'woundedHeal', at: (b) => { const n = woundedHeal(b).i; return { n, ms: 340 + (b[n].dropped ? 0 : TL.drop.end) }; },
     texts: (ev, before) => [S.lordHp(ev.soldierHp, hpMax(before.soldier, before.soldier.initialHp))] },
 ];
 /** At 320×568: the type lines over both fighters' heads (the soldier's with its ATK, outside a Boss fight). */
-const FX_BARS_320 = { name: 'bars', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 450 }),
+const FX_BARS_320 = { name: 'bars', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 220 }),
   texts: (ev, before) => [S.soldierLine(before.soldier.type, [1, 2, 3].includes(before.soldier.level) ? before.soldier.level : 1, String(before.soldier.atk)), S.monsterLine(before.monster.tier, before.monster.config, before.monster.pay)] };
 
 /**
@@ -1224,8 +1224,8 @@ const holdsUntilDone = (page) => page.evaluate(() => new Promise((resolve) => {
   step();
 }));
 // The Boss round's first soldier plays its enhancement wheel and power-up (Part 3 Task 8) at 1× whatever the speed:
-// 8,725 beat ms, 13 s real, before the fight, so the Boss beat starts about 49 s in at 4×.
-const askedAtBoss = (page) => page.waitForFunction(() => window.__legion.battle.phase === 'choosing', null, { timeout: 60_000 * PACE });
+// 14 s, once the whole legion has risen, before the fight.
+const askedAtBoss = (page) => page.waitForFunction(() => window.__legion.battle.phase === 'choosing', null, { timeout: 60_000 });
 
 await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
   // 1. The dialog, before the Lord rises: held on the boss beat at t = 0, at 4× too
@@ -1257,8 +1257,8 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   b = await battleOf(page);
   let h = await hook(page);
   let sb = await spinBtn(page);
-  check('2. Manual Battle: Spin reads "Strike ⚔" with its seconds and is enabled, Auto and Buy are disabled, the dialog closed',
-    sb.name === S.strike && sb.price === S.strikeLeft(8) && !sb.disabled && !sb.stop && await disabled(page, '#auto-btn') && await disabled(page, '#buy-btn') && !(await dialogShown(page)),
+  check('2. Manual Battle: Spin reads "Strike ⚔" with its seconds and is enabled, the Auto button reads SKIP, Buy is disabled, the dialog closed',
+    sb.name === S.strike && sb.price === S.strikeLeft(8) && !sb.disabled && !sb.stop && !(await disabled(page, '#auto-btn')) && await text(page, '#auto-btn') === S.skip && await disabled(page, '#buy-btn') && !(await dialogShown(page)),
     JSON.stringify(sb));
   check('2. Manual Battle lets the Lord appear at once, then holds the round before the first bossHit (a Strike pending)',
     b.held && b.index === bossHitAt(0) && b.phase === 'strike' && b.mode === 'manual' && h.sounds.includes('boss') && !h.sounds.includes('bossHit')
@@ -1296,9 +1296,9 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   check('3. Space releases one Strike: one bossHit lands, then the round holds before the next', b.held && b.phase === 'strike'
     && h.sounds.filter((x) => x === 'bossHit').length === 1, JSON.stringify({ b, sounds: h.sounds.slice(-4) }));
 
-  // 4. Skip (the S key: the button is Strike, never STOP, in a Manual fight) while a Strike is pending: the round ends
+  // 4. Skip (the SKIP button in Auto's place: Spin is Strike, never STOP, in a Manual fight) while a Strike is pending: the round ends
   // at once, everything closes, Spin is Spin again
-  await page.keyboard.press('s');
+  await page.click('#auto-btn');
   await settled(page, 1);
   // a Spin click or Space within 600 ms of the end of a round that used Manual Battle does nothing
   const lock = await page.evaluate(async () => {
@@ -1318,7 +1318,7 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
   b = await battleOf(page);
   sb = await spinBtn(page);
   h = await hook(page);
-  check('4. Skip (S) while held ends the round: the dialog closed, nothing pending, Spin reads Spin and is enabled',
+  check('4. SKIP while held ends the round: the dialog closed, nothing pending, Spin reads Spin and is enabled',
     !b.playing && !b.held && b.phase === 'none' && !(await dialogShown(page)) && sb.name === S.spin && sb.price === S.spinCost(coins(BET)) && !sb.disabled
     && !(await disabled(page, '#auto-btn')) && h.seenCount === 1, JSON.stringify({ b, sb }));
   check('4. the skipped round paid what it was decided to', await balanceText(page) === coins(START - BET + h.spin.payout)
@@ -1350,7 +1350,7 @@ await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page 
     auto.held === 0 && auto.choosing === 0 && auto.dialog === 0 && JSON.stringify(h.spin.events) === JSON.stringify(BOSS_ROUND.events) && h.sounds.includes('bossFall'),
     JSON.stringify(auto));
   await page.waitForFunction(() => !window.__legion.playing && !window.__legion.busy);
-  if ((await hook(page)).auto) await page.click('#auto-btn'); // (Auto stops on a Feature Spin round by itself)
+  if ((await hook(page)).auto) await page.click('#spin-btn'); // (Auto stops on a Feature Spin round by itself)
 }, PORTRAIT, { autoBattle: false });
 
 await group('Manual Battle: a reload mid-fight, the tab hidden, the 10 s default', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
@@ -1507,31 +1507,31 @@ const brightness = ([R, G, B]) => R + G + B;
 for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
   const sz = `${size.width}x${size.height}`;
   await group(`spin ${sz}`, 'mode=local', async ({ page }) => {
-    // A nudge (down, and up): column 3's top cell shows a blank until 1300 ms, then slides onto the final Infantry.
+    // A nudge (down, and up): column 3's top cell shows a blank until TL.spin.nudge[0] (1500 ms), then slides onto the final Infantry.
     for (const [dir, board] of [['down', SPIN.nudge], ['up', SPIN.nudgeUp]]) {
       const nudge = reelsBeat(board);
       const held = await drawSpin(page, spinState(), nudge, TL.spin.nudge[0] - 1);
       const landed = await drawSpin(page, spinState(), nudge, beatMs(nudge));
-      check(`spin ${sz}: a nudge ${dir}: column 3 stops one cell off (its top cell not yet the final Infantry at 1299 ms)`,
+      check(`spin ${sz}: a nudge ${dir}: column 3 stops one cell off (its top cell not yet the final Infantry at 1499 ms)`,
         cellDiff(held.cells[2], held.cells[0]) > 8, `diff ${cellDiff(held.cells[2], held.cells[0]).toFixed(1)}`);
       check(`spin ${sz}: a nudge ${dir}: at the beat's end it has landed on the final cells (column 3's top is column 1's Infantry)`,
         cellDiff(landed.cells[2], landed.cells[0]) < 1 && cellDiff(landed.cells[8], landed.cells[7]) > 8,
         `diff ${cellDiff(landed.cells[2], landed.cells[0]).toFixed(1)}`);
       await page.screenshot({ path: `shots/spin-nudge-${dir}-${sz}.png` });
     }
-    // A near miss: at 1500 ms column 3 spins in its purple frame and the scene's edges are darkened; at 3000 ms the
+    // A near miss: at 1700 ms column 3 spins in its purple frame and the scene's edges are darkened; at 3200 ms the
     // frame and vignette are gone, the two crystals grey, and NO FEATURE shows.
     const near = reelsBeat(SPIN.near);
     const frameAt = [{ x: 47, y: 31 }]; // column 3's window edge, half way down
-    const before = await drawSpin(page, spinState(), near, 940, frameAt);
-    const mid = await drawSpin(page, spinState(), near, 1500, frameAt);
+    const before = await drawSpin(page, spinState(), near, 1140, frameAt);
+    const mid = await drawSpin(page, spinState(), near, 1700, frameAt);
     await page.screenshot({ path: `shots/spin-nearmiss-1500-${sz}.png` });
-    const late = await drawSpin(page, spinState(), near, 3000, frameAt);
+    const late = await drawSpin(page, spinState(), near, 3200, frameAt);
     await page.screenshot({ path: `shots/spin-nearmiss-3000-${sz}.png` });
-    check(`spin ${sz}: a near miss at 1500 ms: column 3 framed in purple, the edges darker, no banner yet`,
+    check(`spin ${sz}: a near miss at 1700 ms: column 3 framed in purple, the edges darker, no banner yet`,
       purplish(mid.px[0]) && !purplish(before.px[0]) && brightness(mid.corner) < brightness(before.corner) && !mid.texts.includes(S.noFeature),
       JSON.stringify({ frame: mid.px[0], was: before.px[0], corner: [before.corner, mid.corner] }));
-    check(`spin ${sz}: a near miss at 3000 ms: "${S.noFeature}", the frame and vignette gone, the crystals grey`,
+    check(`spin ${sz}: a near miss at 3200 ms: "${S.noFeature}", the frame and vignette gone, the crystals grey`,
       late.texts.includes(S.noFeature) && !purplish(late.px[0]) && brightness(late.corner) === brightness(before.corner)
       && cellDiff(late.cells[0], before.cells[0]) > 8,
       JSON.stringify({ texts: late.texts, frame: late.px[0], corner: late.corner, crystal: cellDiff(late.cells[0], before.cells[0]) }));
@@ -1543,8 +1543,8 @@ for (const size of [PORTRAIT, { width: 320, height: 568 }, LANDSCAPE]) {
     check(`spin ${sz}: a crystal win at its banner: "${S.featureTier(1)}", its crystal cells framed in purple, the others not`,
       r7.texts.includes(S.featureTier(1)) && purplish(r7.px[0]) && !purplish(r7.px[1]), JSON.stringify({ texts: r7.texts, px: r7.px }));
     // Pure: the same frame (mid-spin, a shake on, the strip running) drawn twice is the same, pixel for pixel.
-    const a = await drawSpin(page, spinState(SPIN.empty), near, 960);
-    const b = await drawSpin(page, spinState(SPIN.empty), near, 960);
+    const a = await drawSpin(page, spinState(SPIN.empty), near, 1160);
+    const b = await drawSpin(page, spinState(SPIN.empty), near, 1160);
     check(`spin ${sz}: the same frame drawn twice is pixel-identical`, a.hash === b.hash, `${a.hash} ${b.hash}`);
     // An empty spin at its end: no dim left (its board as the still board draws it).
     const empty = await drawSpin(page, spinState(), reelsBeat(SPIN.empty), beatMs(reelsBeat(SPIN.empty)));
@@ -1746,8 +1746,8 @@ for (const size of [PORTRAIT, LANDSCAPE]) {
     const held = await shot(page, 'nudge-before', spinState(), nudge, TL.spin.nudge[0] - 1);
     const slid = await shot(page, 'nudge-after', spinState(), nudge, beatMs(nudge));
     const near = reelsBeat(SPIN.near);
-    await shot(page, 'nearmiss-framed', spinState(), near, 1500);
-    const grey = await shot(page, 'nearmiss-grey', spinState(), near, 3000);
+    await shot(page, 'nearmiss-framed', spinState(), near, 1700);
+    const grey = await shot(page, 'nearmiss-grey', spinState(), near, 3200);
     const r7 = await shot(page, 'r7-banner', spinState(), reelsBeat(SPIN.crystals), featureBannerMs(readBoard(SPIN.crystals)) + 200);
     const landings = {};
     for (const [name, o] of [['l1', SHOT_L1], ['l2', SUMMON.l2], ['l3', SUMMON.l3]]) {
@@ -2020,7 +2020,7 @@ for (const [touch, hold] of [[false, 60], [true, 60], [false, 900]]) {
 }
 await group('tap guard: STOP after the wheel', `force=${BOSS_ROUND.force}&speed=1`, async ({ page }) => {
   await pressSpin(page);
-  await page.waitForFunction(() => window.__legion.overlay, null, { timeout: 60_000 * PACE });
+  await page.waitForFunction(() => window.__legion.overlay, null, { timeout: 60_000 });
   const n = await page.evaluate(() => window.__legion.index);
   await tapSpin(page, false, 60); // the result plate
   await page.waitForTimeout(GUARD_TAP);
@@ -2040,7 +2040,7 @@ await group('tap guard: STOP after the wheel', `force=${BOSS_ROUND.force}&speed=
 });
 await group('tap guard: S is never guarded', `force=${BOSS_ROUND.force}&speed=1`, async ({ page }) => {
   await pressSpin(page);
-  await page.waitForFunction(() => window.__legion.overlay, null, { timeout: 60_000 * PACE });
+  await page.waitForFunction(() => window.__legion.overlay, null, { timeout: 60_000 });
   await tapSpin(page, false, 60);
   await tapSpin(page, false, 60);
   const gone = !(await overlayShown(page));
@@ -2110,10 +2110,10 @@ await group('big win: Auto goes on after it, the overlay hidden', `force=${BIG_R
   check('big win (Auto): the overlay shows on spin 1', await overlayShown(page));
   await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing, null, { timeout: 60_000 });
   const h = await hook(page);
-  check('big win (Auto): after onDone the next spin started by itself (Stop · 9), the overlay hidden',
-    h.playing && (await save(page)).spins.length === 2 && await text(page, '#auto-btn') === S.autoStop(9) && !(await overlayShown(page))
+  check('big win (Auto): after onDone the next spin started by itself (Auto · 9), the overlay hidden',
+    h.playing && (await save(page)).spins.length === 2 && await text(page, '#spin-btn .act-price') === S.autoLeft(9) && !(await overlayShown(page))
       && !(await page.evaluate(() => window.__legion.overlay)), JSON.stringify({ n: (await save(page)).spins.length, auto: await text(page, '#auto-btn') }));
-  await page.click('#auto-btn'); // stop Auto
+  await page.click('#spin-btn'); // stop Auto
   await pressStop(page);
   await settled(page, 2);
 });
@@ -2178,16 +2178,16 @@ await group('speed 4×: only the battle is sped up (Task 4b)', `force=${BIG_ROUN
 });
 
 // ---------- Part 3 Task 8: the enhancement wheel, then the power-up with the controls working ----------
-// The Boss round's first soldier: the overlay shows the wheel (it takes the taps), then lets go at its end (3400 beat ms)
-// so STOP, Auto and speed take real clicks, and a tap on the battle window jumps the power-up on to READY (7325).
-const POWER_AT = BOSS_BEATS.findIndex((e) => e.e === 'summon' && e.power?.full === true);
+// The Boss round's first soldier: the overlay shows the wheel (it takes the taps), then lets go at its end (6300 ms)
+// so STOP, Auto and speed take real clicks, and a tap on the battle window jumps the power-up on to READY.
+const POWER_AT = BOSS_BEATS.findIndex((e) => e.e === 'empower');
 const POWER_MS = beatMs(BOSS_BEATS[POWER_AT]);
 const POWER_PLAN = powerPlan(BOSS_BEATS[POWER_AT]);
 /** Waits until the power beat plays at `ms` beat ms or later. */
 const powerAt = (page, ms) => page.waitForFunction(([n, t]) => {
   const L = window.__legion;
-  return L.playing && L.index === n && L.frame[1]?.e === 'summon' && L.frame[2] >= t;
-}, [POWER_AT, ms / POWER_MS], { timeout: 60_000 * PACE });
+  return L.playing && L.index === n && L.frame[1]?.e === 'empower' && L.frame[2] >= t;
+}, [POWER_AT, ms / POWER_MS], { timeout: 60_000 });
 /** The battle window's centre in page px (the scene's layout). */
 const battleCentre = (page) => page.evaluate(() => {
   const r = document.getElementById('scene').getBoundingClientRect();
@@ -2196,12 +2196,12 @@ const battleCentre = (page) => page.evaluate(() => {
 });
 const powerMs = (page) => page.evaluate((full) => { const L = window.__legion; return { index: L.index, ms: L.frame[2] * full, playing: L.playing }; }, POWER_MS);
 await group('power-up: the overlay lets go after the wheel; speed works, a tap on the battle jumps to READY, STOP ends the round', `force=${BOSS_ROUND.force}&speed=2`, async ({ page }) => {
-  check(`power-up: the Boss round's first soldier has the full wheel (beat ${POWER_AT}, ${POWER_MS} beat ms)`, POWER_AT > 0 && POWER_MS === 8725 && POWER_PLAN.wheel.end === 3400 && POWER_PLAN.ready === 7325, `${POWER_AT} ${POWER_MS}`);
+  check(`power-up: the Boss round's wheel comes once its whole legion has risen (beat ${POWER_AT}, ${POWER_MS} beat ms)`, POWER_AT > 0 && POWER_MS === POWER_PLAN.end && POWER_PLAN.wheel.end === 6300 && BOSS_BEATS.slice(0, POWER_AT).filter((e) => e.e === 'summon').length === BOSS_BEATS.find((e) => e.e === 'legion').count, `${POWER_AT} ${POWER_MS}`);
   await pressSpin(page);
   await powerAt(page, 1500);
   check('power-up: over the wheel the overlay shows (and takes the taps)', await overlayShown(page) && await page.evaluate(() => window.__legion.overlay));
-  await powerAt(page, 3650);
-  check('power-up: after the wheel (3400) the overlay is hidden and takes no taps', !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)));
+  await powerAt(page, 6500);
+  check('power-up: after the wheel (6300) the overlay is hidden and takes no taps', !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)));
   // The speed button takes a real click: 2× → 4×, and the beat plays on (the full one stays 1×).
   await page.click('#speed-btn');
   const sp = await powerMs(page);
@@ -2212,9 +2212,9 @@ await group('power-up: the overlay lets go after the wheel; speed works, a tap o
   await page.evaluate(() => window.__texts.clear());
   await page.mouse.click(c.x, c.y);
   const j = await powerMs(page);
-  // READY pops from nothing at 7325 itself, so its words are first drawn a frame later.
+  // READY pops from nothing at its own moment, so its words are first drawn a frame later.
   await page.waitForFunction((str) => window.__texts.has(str), S.readyForBattle, { timeout: 1000 }).catch(() => {});
-  check('power-up: a tap on the battle window jumps to READY (7325 beat ms) and READY FOR BATTLE is drawn', j.index === POWER_AT && j.ms >= POWER_PLAN.ready - 1e-6 && j.ms < POWER_PLAN.ready + 800
+  check('power-up: a tap on the battle window jumps to READY and READY FOR BATTLE is drawn', j.index === POWER_AT && j.ms >= POWER_PLAN.ready - 1e-6 && j.ms < POWER_PLAN.ready + 800
     && (await drawnTexts(page)).includes(S.readyForBattle) && !(await overlayShown(page)), JSON.stringify(j));
   // STOP takes a real click: the round folds to its end, seen once.
   await page.click('#spin-btn.stop:not(.settling)');
@@ -2309,8 +2309,8 @@ for (const [what, how] of [['big win', 'stop'], ['MAX WIN', 's']]) {
     const h = await hook(page);
     check(`${what}: the next round starts with the overlay hidden; seen once for the first`,
       h.playing && h.seenCount === 1 && (await save(page)).spins.length === 2 && !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay))
-        && (capped || await text(page, '#auto-btn') === S.autoStop(9)), JSON.stringify({ n: (await save(page)).spins.length, seen: h.seenCount, auto: await text(page, '#auto-btn') }));
-    if (!capped) await page.click('#auto-btn'); // stop Auto
+        && (capped || await text(page, '#spin-btn .act-price') === S.autoLeft(9)), JSON.stringify({ n: (await save(page)).spins.length, seen: h.seenCount, auto: await text(page, '#auto-btn') }));
+    if (!capped) await page.click('#spin-btn'); // stop Auto
     await pressStop(page);
     await settled(page, 2);
   });
@@ -2509,7 +2509,7 @@ const powerN = (b) => b.findIndex((x) => x.power?.full === true);
 const tokenWord = (kind, p) => (kind === 'atk' ? S.atkMult(p.atk) : kind === 'hp' ? S.hpMult(p.hp) : S.legionToken(p.legion));
 /** A power-up token at rest, dropped in and about to fly: its word on its chip's colour, right of the soldier's middle. */
 const tokenShot = (kind, color, { phase = kind, round = 'legendary', is = () => true } = {}) => ({ screen: 'power', phase, round,
-  at: (b) => { const n = powerN(b), p = powerPlan(b[n]); return { n, ms: p.tokens.find((tk) => tk.kind === kind).at + TL.power.enter / p.pace }; },
+  at: (b) => { const n = powerN(b), p = powerPlan(b[n]); return { n, ms: p.tokens.find((tk) => tk.kind === kind).at + p.enter }; },
   see: async ({ page, f, ev }) => {
     const str = tokenWord(kind, ev.power), b = boxOf(f, str);
     const fill = b ? (await p3Pixels(page, 'scene', b.x0 - 0.15 * b.px, centreOf(b).y, 1, 1))[0][0] : [0, 0, 0];
@@ -2620,7 +2620,7 @@ const P3_SHOTS = [
       && missingOf(f, [`${S.wheelTag.atk} ${ev.soldier.atk}`, S.soldierPower]).length === 0 && [hp, hp.replace(/[ ,]/g, '')].some((x) => boxOf(f, x)), JSON.stringify(b)]; // beside the panel: its ATK alone, its HP closed up where it must
   } },
   // a later soldier has the power-up the first one's wheel won: no wheel, its tokens at once
-  { screen: 'power', phase: 'shared', round: 'legendary', at: (b) => { const n = b.findIndex((x) => x.power?.shared === true); return { n, ms: TL.power.enter - 20 }; }, see: async ({ page, f, n, ev, beats, ms }) => {
+  { screen: 'power', phase: 'shared', round: 'legendary', at: (b) => { const n = b.findIndex((x) => x.power?.shared === true); return { n, ms: TL.power.short.enter - 20 }; }, see: async ({ page, f, n, ev, beats, ms }) => {
     const first = beats[powerN(beats)].power;
     const start = await p3Draw(page, n, 50, ev);
     await p3Draw(page, n, ms, ev);

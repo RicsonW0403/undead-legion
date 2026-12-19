@@ -24,8 +24,8 @@ describe('the kill reward: the streak multiplies it, its chests play, then it go
     expect(beatMs({ ...plain, ahead: chests() })).toBe(1380)
     expect(beatMs({ ...kill, ahead: chests() })).toBe(1810)
     // straight before the Giant TOTAL's bump is over first; a stage banner still has its 1900
-    expect(beatMs({ ...plain, ahead: { ...chests(), boss: true } })).toBe(1680)
-    expect(beatMs({ ...kill, ahead: { ...chests(), boss: true } })).toBe(2110)
+    expect(beatMs({ ...plain, ahead: { ...chests(), boss: true } })).toBe(1630)
+    expect(beatMs({ ...kill, ahead: { ...chests(), boss: true } })).toBe(2060)
     expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1900)
   })
   it('a kill that drops a chest keeps its reward: the chest comes after the rate is up (and multiplied)', () => {
@@ -48,7 +48,7 @@ describe('the kill reward: the streak multiplies it, its chests play, then it go
     expect(beatMs(annotate([mon(), plain, { e: 'heal', amount: 20, soldierHp: 120 }, mon()])[2])).toBe(1010)
     // a chest straight before the Giant (its beat may be held for a choice): TOTAL's bump is over first
     const last = annotate([mon(), plain, { e: 'heal', amount: 20, soldierHp: 120 }, { e: 'boss', tier: 1, hp: 9, counter: 1 }])[2]
-    expect(beatMs(last)).toBe(1310)
+    expect(beatMs(last)).toBe(1260)
   })
   it('the state holds the reward over its chests, grows it by the gold, and lets it go with the last one', () => {
     const script = annotate([mon(), kill, { e: 'heal', amount: 20, soldierHp: 120 }, { e: 'gold', mult: 500, extra: 50_000, total: 72_500 }, mon()])
@@ -107,7 +107,7 @@ describe('a Feature chest\'s or the War Horn\'s soldier is spun up on the reels 
         expect(beats[i + 3].recruit).toBeUndefined() // no empty spin after it
       })
       // taking the cosmetic spins out leaves annotate's own beats
-      expect(beats.filter((b: any) => !b.recruit)).toEqual(annotate(events))
+      expect(beats.filter((b: any) => !b.recruit && b.e !== 'empower').map((b: any) => b.e)).toEqual(annotate(events).map((b: any) => b.e))
     }
     expect(chests).toBeGreaterThan(20)
     expect(horns).toBeGreaterThan(0)
@@ -258,13 +258,13 @@ describe('chest round trip on real engine scripts', () => {
   })
 })
 
-describe('PACE: a round plays 50 % slower in real time (owner, 2026-12-17)', () => {
-  it('realMs: beat ms × PACE / speed; beat ms stay the design\'s units', () => {
-    expect(PACE).toBe(1.5)
-    expect(realMs(1000, 1)).toBe(1500)
-    expect(realMs(1000, 2)).toBe(750)
-    expect(realMs(1000, 4)).toBe(375)
-    expect(realMs(1000)).toBe(1500)
+describe('PACE: beat ms are real ms at 1× (the owner\'s timing document, 2026-12-19)', () => {
+  it('realMs: beat ms × PACE / speed; the document\'s ms', () => {
+    expect(PACE).toBe(1)
+    expect(realMs(1000, 1)).toBe(1000)
+    expect(realMs(1000, 2)).toBe(500)
+    expect(realMs(1000, 4)).toBe(250)
+    expect(realMs(1000)).toBe(1000)
     expect(realMs(0, 4)).toBe(0)
     expect(beatMs({ e: 'kill' })).toBe(1380) // beat ms: the popup's hold
   })
@@ -420,8 +420,8 @@ describe('streak and Feature Spin beat lengths', () => {
     s = apply(s, { e: 'summon', world: 'normal', soldier: sold(9), queued: false })
     expect(s.streak).toBe(0)
   })
-  it('enterFeature lasts 2000 / 2600 / 3200 ms for tiers 1 / 2 / 3', () => {
-    expect([1, 2, 3].map((tier) => beatMs({ e: 'enterFeature', tier }))).toEqual([2000, 2600, 3200])
+  it('enterFeature lasts 2000 / 2150 / 2300 ms (150 more a lamp) for tiers 1 / 2 / 3', () => {
+    expect([1, 2, 3].map((tier) => beatMs({ e: 'enterFeature', tier }))).toEqual([2000, 2150, 2300])
   })
 })
 
@@ -521,15 +521,15 @@ describe('V7.2 events', () => {
     expect(s.legion).toBeNull()
   })
   it('every new event has its beat length', () => {
-    expect(BEAT_MS).toMatchObject({ legion: 1400, boss: 1800, horn: 1100, bossHit: 600, bossCounter: 640, revive: 1300, bossFall: 2400 })
+    expect(BEAT_MS).toMatchObject({ legion: 1400, boss: 3100, horn: 1100, bossHit: 300, bossCounter: 300, revive: 1300, bossFall: 2600 })
     for (const e of ['legion', 'boss', 'horn', 'bossHit', 'bossCounter', 'revive', 'bossFall']) expect(beatMs({ e })).toBe(BEAT_MS[e])
   })
-  it('an exitFeature lasts its Feature result once annotated (6200 failed, 8882 cleared, with no big win); un-annotated or V6.1, 1400', () => {
+  it('an exitFeature lasts its Feature result once annotated (6200 failed, 8350 cleared, with no big win); un-annotated or V6.1, 1400', () => {
     const failed = { e: 'exitFeature', cleared: false, kills: 12, quota: 35, bossHp: null, bossMaxHp: null }
     expect(beatMs(failed)).toBe(1400) // no failure banner to hold any more: the result screen has its length
     expect(beatMs(annotate([failed])[0])).toBe(6200)
     expect(beatMs({ e: 'exitFeature', cleared: true, kills: 35, quota: 35, bossHp: 0, bossMaxHp: 26_090 })).toBe(1400)
-    expect(beatMs(annotate([{ e: 'exitFeature', cleared: true, kills: 35, quota: 35, bossHp: 0, bossMaxHp: 26_090 }])[0])).toBe(8882)
+    expect(beatMs(annotate([{ e: 'exitFeature', cleared: true, kills: 35, quota: 35, bossHp: 0, bossMaxHp: 26_090 }])[0])).toBe(8350)
     expect(beatMs({ e: 'exitFeature' })).toBe(1400)
     expect(BEAT_MS.exitFeature).toBe(1400)
   })
@@ -559,11 +559,11 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
   const enterFeature = { e: 'enterFeature', tier: 1 }
 
   it('beat lengths: the compressed table', () => {
-    expect(BEAT_MS).toMatchObject({ monster: 550, hit: 600, counter: 640, kill: 1380, heal: 700, gold: 800, featureChest: 900,
-      fall: 1100, bossHit: 600, bossCounter: 640 })
-    expect(beatMs({ e: 'hit', dmg: 9, crit: false, monsterHp: 0 })).toBe(390)
-    expect(beatMs({ e: 'hit', dmg: 9, crit: true, monsterHp: 0 })).toBe(430)
-    expect(beatMs({ e: 'bossHit', dmg: 9, crit: true, bossHp: 5 })).toBe(620) // 600 + bossCritStop 60 − stop 40
+    expect(BEAT_MS).toMatchObject({ monster: 550, hit: 300, counter: 300, kill: 1380, heal: 700, gold: 800, featureChest: 900,
+      fall: 1100, bossHit: 300, bossCounter: 300 })
+    expect(beatMs({ e: 'hit', dmg: 9, crit: false, monsterHp: 0 })).toBe(260)
+    expect(beatMs({ e: 'hit', dmg: 9, crit: true, monsterHp: 0 })).toBe(280)
+    expect(beatMs({ e: 'bossHit', dmg: 9, crit: true, bossHp: 5 })).toBe(320) // 300 + bossCritStop 60 − stop 40
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 }
     expect(beatMs({ ...kill, ahead: { chests: ['heal'], stage: null } })).toBe(930)
     expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1900)
@@ -577,7 +577,7 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(beatMs({ e: 'featureChest', world: 'normal' })).toBe(1400)
     expect(beatMs({ e: 'hit' })).toBe(BEAT_MS.hit)
   })
-  it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 33 s (real ms, the beats the player plays)', () => {
+  it('pace: the 90th percentile of seeds 1–2000 at 1× is at most 21 s (real ms, the beats the player plays)', () => {
     const ms: number[] = []
     for (let seed = 1; seed <= 2000; seed++) {
       const ev = playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000) }).events!
@@ -585,7 +585,7 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
       ms.push(t.length ? t.at(-1)!.at + t.at(-1)!.ms : 0)
     }
     ms.sort((a, b) => a - b)
-    expect(ms[Math.floor(0.9 * 1999)]).toBeLessThanOrEqual(33_000)
+    expect(ms[Math.floor(0.9 * 1999)]).toBeLessThanOrEqual(21_000)
   }, 60_000)
   it('annotate: a kill knows its chests in order and a stage rise; the first chest is marked dropped; idempotent; no mutation', () => {
     const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2)])
@@ -598,13 +598,13 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(annotate([summon, monster(1), hitKill, kill, featureChest, enterFeature])[3].ahead).toEqual({ chests: ['feature'], stage: null })
     expect(annotate([summon, monster(2), hitKill, kill, monster(2)])[3].ahead).toEqual({ chests: [], stage: null })
   })
-  it('annotate (R8): a kill straight before the Lord gets ahead.boss and lasts 1680 ms, so its pay is in before the held boss beat', () => {
+  it('annotate (R8): a kill straight before the Lord gets ahead.boss and lasts 1630 ms, so its pay is in before the held boss beat', () => {
     const boss = { e: 'boss', tier: 1, hp: 4_320, counter: 300 }
     const ev = deepFreeze([summon, monster(1), hitKill, kill, boss])
     const a = annotate(ev)
     expect(a[3].ahead).toEqual({ chests: [], stage: null, boss: true })
     expect(annotate(a)).toEqual(a)
-    expect(beatMs(a[3])).toBe(1680)
+    expect(beatMs(a[3])).toBe(1630)
     expect(stateAt(a, 3).payIn).toBeNull()
     // a chest between them: the kill is not the one before the Lord
     expect(annotate([summon, monster(1), hitKill, kill, heal, boss])[3].ahead).toEqual({ chests: ['heal'], stage: null })
@@ -650,11 +650,11 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(at([boss()])).not.toHaveProperty('banner')
     expect(at([boss(3)], { ...RULES, boss: { ...RULES.boss, prize: [] } })).not.toHaveProperty('banner')
   })
-  it('the banners\' timing (Task 6): a stage\'s from 300 to its kill\'s end (1900), the boss\'s over 0–1600 of its 1800 ms; beats no longer', () => {
+  it('the banners\' timing (Task 6): a stage\'s from 300 to its kill\'s end (1900), the boss\'s over 0–1900 of its 3100 ms; beats no longer', () => {
     expect(TL.kill.stage).toEqual([300, 1900])
-    expect(TL.banner).toEqual({ sweep: 300, boss: [0, 1600], shake: 600 })
+    expect(TL.banner).toEqual({ sweep: 300, boss: [0, 1900], shake: 600 })
     expect(beatMs({ ...kill, ahead: { chests: [], stage: 4, stageInfo: { stage: 4, tier: 4 } } })).toBe(TL.kill.stage[1])
-    expect(beatMs({ e: 'boss', tier: 3, hp: 1, counter: 1, banner: { reward: 1_101, treasureMax: 5 } })).toBe(1800)
+    expect(beatMs({ e: 'boss', tier: 3, hp: 1, counter: 1, banner: { reward: 1_101, treasureMax: 5 } })).toBe(3100)
   })
   it('annotate (R9): the chests between a stage kill and its monster carry the stage ahead; idempotent; no mutation', () => {
     const ev = deepFreeze([summon, monster(1), hitKill, kill, heal, gold, monster(2), hitKill, kill, heal, monster(2)])
@@ -664,36 +664,36 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(annotate(a)).toEqual(a)
     expect(ev[4]).not.toHaveProperty('stageAhead')
   })
-  it('beatClock: a crit freezes 220–300; reduced motion runs straight through; contact is at 220 either way', () => {
+  it('beatClock: a crit freezes 120–180; reduced motion runs straight through; contact is at 120 either way', () => {
     const crit = { e: 'hit', dmg: 50, crit: true, monsterHp: 0 }
     // ms / beatMs round trips are not exact in floating point: sample inside a segment, or use toBeCloseTo
-    const c = beatClock(crit, 260 / 430, false)
-    expect(c.ms).toBeCloseTo(260); expect(c.anim).toBe(220)
-    expect(beatClock(crit, 340 / 430, false).anim).toBeCloseTo(260)
-    expect(beatClock(crit, 260 / 430, true).anim).toBeCloseTo(260)
-    for (const reduced of [false, true]) expect(beatClock(crit, 220 / 430, reduced).anim).toBeCloseTo(220)
+    const c = beatClock(crit, 150 / 280, false)
+    expect(c.ms).toBeCloseTo(150); expect(c.anim).toBe(120)
+    expect(beatClock(crit, 240 / 280, false).anim).toBeCloseTo(180)
+    expect(beatClock(crit, 150 / 280, true).anim).toBeCloseTo(150)
+    for (const reduced of [false, true]) expect(beatClock(crit, 120 / 280, reduced).anim).toBeCloseTo(120)
     expect(beatClock({ e: 'fall', soldier: 1 }, 200 / 1100, false).anim).toBeCloseTo(100)
   })
-  it('the Lord\'s trail: set at bossHit, aged by later beats, merged by a second hit, gone after a counter', () => {
+  it('the Lord\'s trail: set at bossHit, aged by later beats, merged by a second hit, aged by a counter', () => {
     let s = { ...initialState(), soldier: sold(1), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
     s = apply(s, { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 25_090 })
-    expect(s.bossTrail).toEqual({ from: 26_090, age: 380 })
-    const top = giantTrail(26_090, 25_090, 380 + 220)
-    expect(apply(s, { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 24_090 }).bossTrail).toEqual({ from: top, age: 380 })
-    expect(apply(s, { e: 'bossCounter', dmg: 600, soldierHp: 10 }).bossTrail).toBeNull()
+    expect(s.bossTrail).toEqual({ from: 26_090, age: 180 })
+    const top = giantTrail(26_090, 25_090, 180 + 120)
+    expect(apply(s, { e: 'bossHit', dmg: 1_000, crit: false, bossHp: 24_090 }).bossTrail).toEqual({ from: top, age: 180 })
+    expect(apply(s, { e: 'bossCounter', dmg: 600, soldierHp: 10 }).bossTrail).toEqual({ from: 26_090, age: 480 })
     for (const e of [{ e: 'boss', tier: 1, hp: 4_320, counter: 300 }, { e: 'exitFeature' }]) expect(apply(s, e).bossTrail).toBeNull()
   })
-  it('the Armored Giant (Task 5): a 60 ms crit stop (620 ms beat), and its ghost holds 400 ms then drains over 500 ms with ease-in', () => {
+  it('the Armored Giant (Task 5): a 60 ms crit stop (320 ms beat), and its ghost holds 400 ms then drains over 500 ms with ease-in', () => {
     expect(TRAIL.boss).toEqual({ hold: 400, drain: 500 })
     expect(TL.hit.bossCritStop).toBe(60)
-    expect(TL.hit.critStop).toBe(80) // a monster's crit keeps its stop
+    expect(TL.hit.critStop).toBe(60)
     const crit = { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }
-    expect(beatMs(crit)).toBe(620)
-    expect(beatMs({ ...crit, crit: false })).toBe(600)
-    expect(beatWarps(crit)).toEqual([{ at: 220, len: 60, rate: 0 }])
-    expect(beatWarps({ e: 'hit', dmg: 50, crit: true, monsterHp: 0 })).toEqual([{ at: 220, len: 80, rate: 0 }])
-    expect(beatClock(crit, 250 / 620, false).anim).toBe(220) // frozen at contact for 60 ms
-    expect(beatClock(crit, 300 / 620, false).anim).toBeCloseTo(240)
+    expect(beatMs(crit)).toBe(320)
+    expect(beatMs({ ...crit, crit: false })).toBe(300)
+    expect(beatWarps(crit)).toEqual([{ at: 120, len: 60, rate: 0 }])
+    expect(beatWarps({ e: 'hit', dmg: 50, crit: true, monsterHp: 0 })).toEqual([{ at: 120, len: 60, rate: 0 }])
+    expect(beatClock(crit, 150 / 320, false).anim).toBe(120) // frozen at contact for 60 ms
+    expect(beatClock(crit, 200 / 320, false).anim).toBeCloseTo(140)
     // the ghost: 1,000 HP lost
     expect(giantTrail(2_000, 1_000, 0)).toBe(2_000)
     expect(giantTrail(2_000, 1_000, 400)).toBe(2_000)
@@ -703,8 +703,25 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     // carried into the next beat while it drains: gone 900 ms after contact
     let s = { ...initialState(), soldier: sold(1), boss: { hp: 26_090, maxHp: 26_090, counter: 600 } }
     s = apply(s, crit)
-    expect(s.bossTrail).toEqual({ from: 26_090, age: 400 })
-    expect(apply(s, { e: 'bossCounter', dmg: 600, soldierHp: 10 }).bossTrail).toBeNull()
+    expect(s.bossTrail).toEqual({ from: 26_090, age: 200 })
+    const counter = { e: 'bossCounter', dmg: 600, soldierHp: 10 }
+    expect(apply(apply(s, counter), counter).bossTrail).toEqual({ from: 26_090, age: 800 })
+    expect(apply(apply(apply(s, counter), counter), counter).bossTrail).toBeNull()
+  })
+  it('marks: a damage number outlives its short beat: 900 ms from contact (a crit 1100), replaced by the next, gone with the fighter it is over', () => {
+    expect(TL.marks).toEqual({ dmg: 900, crit: 1100 })
+    let s: any = { ...initialState(), soldier: { ...sold(1), maxHp: 100 }, monster: { tier: 1, config: 0, hp: 50, maxHp: 50, pay: 1 } }
+    expect(s.marks).toEqual({ foe: null, sol: null })
+    s = apply(s, { e: 'hit', dmg: 10, crit: false, monsterHp: 40 })
+    expect(s.marks).toEqual({ foe: { dmg: 10, crit: false, age: 180 }, sol: null })
+    s = apply(s, { e: 'counter', dmg: 40, soldierHp: 60 })
+    expect(s.marks).toEqual({ foe: { dmg: 10, crit: false, age: 480 }, sol: { dmg: 40, crit: false, age: 180 } })
+    const again = apply(s, { e: 'hit', dmg: 11, crit: false, monsterHp: 29 })
+    expect(again.marks).toEqual({ foe: { dmg: 11, crit: false, age: 180 }, sol: { dmg: 40, crit: false, age: 480 } })
+    expect(apply(s, { e: 'hit', dmg: 40, crit: true, monsterHp: 0 }).marks.foe).toBeNull() // the kill beat carries it (struck)
+    expect(apply(s, { e: 'fall', soldier: 1 }).marks).toEqual({ foe: null, sol: null }) // 480 + 1100 > 900
+    expect(apply(s, { e: 'takeover', soldier: 1 }).marks.foe).toBeNull()
+    expect(apply(s, { e: 'end', total: 0 }).marks).toEqual({ foe: null, sol: null })
   })
   it('annotate (Task 5): the boss beat carries the Giant\'s tier for its bar\'s title, the Feature Spin\'s when the event has none', () => {
     const boss = { e: 'boss', tier: 2, hp: 9_890, counter: 450 }
@@ -800,21 +817,21 @@ describe('reading the board and the spin and summon beats', () => {
     expect(readBoard([3, 3, 4, 0, 0, 5, 2, 1, 4])).toMatchObject({ nearMiss: true, soldierMiss: false })
   })
   it('spinStops: column 3 stops 1200 ms late in a near miss, crystal or soldier', () => {
-    expect(spinStops(readBoard([0, 1, 2, 3, 4, 5, 2, 0, 1]))).toEqual([750, 950, 1150])
-    expect(spinStops(readBoard([0, 0, 4, 1, 2, 5, 1, 2, 4]))).toEqual([750, 950, 2350])
-    expect(spinStops(readBoard([3, 3, 0, 1, 4, 5, 2, 0, 1]))).toEqual([750, 950, 2350])
+    expect(spinStops(readBoard([0, 1, 2, 3, 4, 5, 2, 0, 1]))).toEqual([950, 1150, 1350])
+    expect(spinStops(readBoard([0, 0, 4, 1, 2, 5, 1, 2, 4]))).toEqual([950, 1150, 2550])
+    expect(spinStops(readBoard([3, 3, 0, 1, 4, 5, 2, 0, 1]))).toEqual([950, 1150, 2550])
   })
   it('readBoard: junk gives no win', () => {
     for (const v of [null, [1, 2], [0, 0, 0, 0, 0, 0, 0, 0, 9]])
       expect(readBoard(v as any)).toEqual({ win: null, level: 0, tier: 0, order: [], nudge: null, nearMiss: false, soldierMiss: false, missLines: [] })
   })
   it('reels beat lengths', () => {
-    expect(beatMs({ e: 'reels', cells: [0, 1, 2, 3, 4, 5, 2, 0, 1] })).toBe(1550)
-    expect(beatMs({ e: 'reels', cells: [3, 3, 0, 1, 4, 5, 2, 0, 1] })).toBe(3270)
-    expect(beatMs({ e: 'reels', cells: [0, 0, 4, 1, 2, 5, 1, 2, 4] })).toBe(3270) // a soldier near miss: as a crystal one
-    expect(beatMs({ e: 'reels', cells: [0, 1, 0, 1, 0, 2, 0, 4, 5] })).toBe(1570)
-    expect(beatMs({ e: 'reels', cells: [0, 1, 2, 0, 4, 5, 0, 1, 2] })).toBe(1270)
-    expect(beatMs({ e: 'reels', cells: [3, 1, 3, 0, 4, 3, 2, 0, 1] })).toBe(1270 + 240 + 700 + 900)
+    expect(beatMs({ e: 'reels', cells: [0, 1, 2, 3, 4, 5, 2, 0, 1] })).toBe(1750)
+    expect(beatMs({ e: 'reels', cells: [3, 3, 0, 1, 4, 5, 2, 0, 1] })).toBe(3470)
+    expect(beatMs({ e: 'reels', cells: [0, 0, 4, 1, 2, 5, 1, 2, 4] })).toBe(3470) // a soldier near miss: as a crystal one
+    expect(beatMs({ e: 'reels', cells: [0, 1, 0, 1, 0, 2, 0, 4, 5] })).toBe(1770)
+    expect(beatMs({ e: 'reels', cells: [0, 1, 2, 0, 4, 5, 0, 1, 2] })).toBe(1470)
+    expect(beatMs({ e: 'reels', cells: [3, 1, 3, 0, 4, 3, 2, 0, 1] })).toBe(1470 + 240 + 700 + 900)
   })
   it('a normal summon gets its winning cells; a Feature Spin summon does not', () => {
     let found = false
@@ -872,24 +889,26 @@ describe('reading the board and the spin and summon beats', () => {
     expect(beatMs({ e: 'takeover', soldier: 2 })).toBe(1000)
     // a power-up's march is its walk: the beat is no longer
     const power = { full: true, tier: 1, atk: 2, hp: 2, legion: null, table: {} }
-    for (const b of [{ e: 'summon', world: 'feature', queued: false, soldier: sold(1), power }, { e: 'takeover', soldier: 1, power: { ...power, full: false } }]) {
+    for (const b of [{ e: 'empower', world: 'feature', soldier: sold(1), power }, { e: 'takeover', soldier: 1, power: { ...power, full: false } }]) {
       const plan = powerPlan(b)!
       expect(walkOf(b)).toMatchObject({ from: plan.march[0], to: plan.march[1] })
       expect(beatMs(b)).toBe(plan.end)
     }
+    // the first of an opening legion waits for the others: its summon walks nobody in
+    expect(walkOf({ e: 'summon', world: 'feature', queued: false, waits: true, soldier: sold(1) })).toBeNull()
     // nobody walks in: a queued soldier or a Reinforcement (they walk to the queue), a Revival, the Giant, a fight's beats
     for (const b of [{ e: 'summon', world: 'feature', queued: true, soldier: sold(1) }, { e: 'revive', soldier: sold(1) }, { e: 'boss', tier: 1, hp: 1 },
       { e: 'hit', dmg: 1, monsterHp: 1 }, { e: 'kill' }, { e: 'summon' }, null, undefined]) expect(walkOf(b)).toBeNull()
     expect(beatMs({ e: 'summon', world: 'feature', queued: true, soldier: sold(1) })).toBe(BEAT_MS.summon)
     // its footfalls: evenly spaced, about 125 ms apart, inside the walk
     expect(walkOf(monster)!.steps).toEqual([612.5, 737.5, 862.5, 987.5])
-    const march = walkOf({ e: 'summon', world: 'feature', queued: false, soldier: sold(1), power })!
-    expect(march.steps).toHaveLength(5) // 600 beat ms at about 125 a step, as the short one's over the same way
+    const march = walkOf({ e: 'empower', world: 'feature', soldier: sold(1), power })!
+    expect(march.steps).toHaveLength(10) // 1200 ms at about 125 a step
     expect(march.steps[0]).toBeGreaterThan(march.from)
     expect(march.steps.at(-1)!).toBeLessThan(march.to)
   })
   it("featureBannerMs: a crystal win's banner, its last crystal framed and bumped twice", () => {
-    expect(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1]))).toBe(1270 + 240 + 700)
+    expect(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1]))).toBe(1470 + 240 + 700)
     expect(beatMs({ e: 'reels', cells: [3, 1, 3, 0, 4, 3, 2, 0, 1] })).toBe(featureBannerMs(readBoard([3, 1, 3, 0, 4, 3, 2, 0, 1])) + 900)
   })
 })
@@ -902,15 +921,14 @@ describe('the big win (decision 18)', () => {
     expect([9.99, 10, 49.99, 50, 200, 999, 1000, 4000].map(bigWinTier)).toEqual([-1, 0, 0, 1, 2, 2, 3, 3])
     expect(BIG_TIERS.map((t: any) => t.title)).toEqual(['BIG WIN', 'MEGA WIN', 'EPIC WIN', 'LEGENDARY'])
   })
-  it('bigWinPlan: min(9 s, 2.5 s + 2 s · log10 win), a 1.5 s hold; the same plan at every speed (it always plays at 1×)', () => {
-    expect(bigWinPlan(0, 381.62, 1).count).toBe(Math.round(Math.min(9000, 2500 + 2000 * Math.log10(381.62))))
-    expect(bigWinPlan(0, 1e6, 1).count).toBe(9000)
-    expect(bigWinPlan(0, 20, 1).hold).toBe(1500)
-    expect(bigWinPlan(0, 20, 2)).toEqual(bigWinPlan(0, 20, 1))
-    expect(bigWinPlan(0, 20, 4)).toEqual(bigWinPlan(0, 20, 1)) // no 4× short cut: the big win counts in full
-    // counting on from an earlier big win: the formula's difference, at least 1.5 s
-    expect(bigWinPlan(60, 250, 1).count).toBe(Math.max(1500, Math.round(2000 * Math.log10(250 / 60))))
-    expect(bigWinPlan(12, 4000, 1).count).toBe(Math.round(9000 - 2500 - 2000 * Math.log10(12)))
+  it('bigWinPlan: 3 / 5 / 7 / 9 s by the tier it reaches, then 1.5 / 1.8 / 2 / 2.5 s on the number; the same plan at every speed (it always plays at 1×)', () => {
+    expect([20, 60, 381.62, 1e6].map((x) => bigWinPlan(0, x))).toEqual([{ count: 3000, hold: 1500, len: 4500 }, { count: 5000, hold: 1800, len: 6800 },
+      { count: 7000, hold: 2000, len: 9000 }, { count: 9000, hold: 2500, len: 11_500 }])
+    for (const speed of [2, 4]) expect(bigWinPlan(0, 20, speed)).toEqual(bigWinPlan(0, 20, 1)) // no 4× short cut: the big win counts in full
+    // counting on from an earlier big win: the difference of the two, at least 1.5 s
+    expect(bigWinPlan(60, 250, 1).count).toBe(2000)
+    expect(bigWinPlan(12, 4000, 1).count).toBe(6000)
+    expect(bigWinPlan(12, 13, 1).count).toBe(1500)
   })
   it('bigWinValue eases out (1 − (1 − k)^2.2) from `from` to `to`', () => {
     const p = bigWinPlan(0, 100, 1)
@@ -1011,22 +1029,22 @@ it('plays one matching spin per legion soldier, then a blank, and one for a late
 
 describe('MAX WIN (a capped round)', () => {
   const capped = { e: 'end', total: 5000 * PAY_UNIT, normal: 0, feature: 0, capped: true, spent: PAY_UNIT }
-  it('a capped end beat is MAX WIN: 10 s, its count racing to the cap in 1.6 s', () => {
+  it('a capped end beat is MAX WIN: a 3.5 s opening and 10 s on it, its count racing to the cap in 1.6 s', () => {
     const [a] = annotate([{ e: 'end', total: 5000 * PAY_UNIT, normal: 0, feature: 0, capped: true, spent: PAY_UNIT }])
     expect(a.max).toEqual({ to: 5000 })
-    expect(beatMs(a, 1)).toBe(10000)
-    expect(MAXWIN.count).toEqual([1380, 2980])
-    expect(tapMarks(a, 1)).toEqual([2980, 10000])
+    expect(beatMs(a, 1)).toBe(13_500)
+    expect(MAXWIN.count).toEqual([1900, 3500])
+    expect(tapMarks(a, 1)).toEqual([3500, 13_500])
   })
-  it('the same 10 s and marks at every speed (no 4× short cut), and never a big win', () => {
+  it('the same length and marks at every speed (no 4× short cut), and never a big win', () => {
     const [a] = annotate([capped])
     expect(a.big).toBeUndefined()
     for (const speed of [2, 4]) {
-      expect(beatMs(a, speed)).toBe(10000)
-      expect(tapMarks(a, speed)).toEqual([2980, 10000])
+      expect(beatMs(a, speed)).toBe(13_500)
+      expect(tapMarks(a, speed)).toEqual([3500, 13_500])
     }
-    expect(timeline([a], 2)[0].ms).toBe(realMs(10000, 1)) // 15000 real ms: MAX WIN always plays at 1×
-    expect(beatClock(a, 0.5, false, 4).ms).toBe(5000)
+    expect(timeline([a], 2)[0].ms).toBe(realMs(13_500, 1)) // MAX WIN always plays at 1×
+    expect(beatClock(a, 0.5, false, 4).ms).toBe(6750)
     // the cap's multiplier, whatever it is (a round capped under other rules)
     expect(annotate([{ ...capped, total: 2300 * PAY_UNIT }])[0].max).toEqual({ to: 2300 })
   })
@@ -1038,13 +1056,13 @@ describe('MAX WIN (a capped round)', () => {
     expect(annotate(annotate([capped]))).toEqual(annotate([capped]))
     expect(annotate([{ ...capped, total: 0 }])[0].max).toBeUndefined()
   })
-  it('the count: round(to · (1 − (1 − k)³)) over 1380–2980 beat ms, then the cap', () => {
+  it('the count: round(to · (1 − (1 − k)³)) over 1900–3500 beat ms, then the cap', () => {
     expect(maxWinValue(5000, 0)).toBe(0)
-    expect(maxWinValue(5000, 1380)).toBe(0)
-    expect(maxWinValue(5000, 2180)).toBe(Math.round(5000 * (1 - 0.5 ** 3))) // 4375
-    expect(maxWinValue(5000, 2980)).toBe(5000)
+    expect(maxWinValue(5000, 1900)).toBe(0)
+    expect(maxWinValue(5000, 2700)).toBe(Math.round(5000 * (1 - 0.5 ** 3))) // 4375
+    expect(maxWinValue(5000, 3500)).toBe(5000)
     expect(maxWinValue(5000, 9999)).toBe(5000)
-    expect(maxWinValue(2500.5, 2980)).toBe(2500.5) // the cap itself at the end, never rounded off
+    expect(maxWinValue(2500.5, 3500)).toBe(2500.5) // the cap itself at the end, never rounded off
   })
   it('the lightning: a 60 ms step has bolts about 18 % of the time, seeded by the beat (the same every call)', () => {
     const [a] = annotate([capped])
@@ -1102,32 +1120,32 @@ describe('the Feature result (Part 3 Task 3)', () => {
     // annotating twice changes nothing
     expect(annotate(a)).toEqual(a)
   })
-  it('the result timeline (beat ms from its start): rows 500 / 850 / 1200, the flip to 3132, BOSS TOTAL, TOTAL WIN, COLLECT, the end', () => {
-    expect(RESULT.cleared).toEqual({ title: 500, rows: [500, 850, 1200], flip: [1200, 3132], boss: 3532, total: [3882, 5682], collect: 5882, end: 8882 })
+  it('the result timeline (beat ms from its start): rows 500 / 850 / 1200, the flip to 2600, BOSS TOTAL, TOTAL WIN, COLLECT, the end', () => {
+    expect(RESULT.cleared).toEqual({ title: 500, rows: [500, 850, 1200], flip: [1200, 2600], boss: 3000, total: [3350, 5150], collect: 5350, end: 8350 })
     expect(RESULT.failed).toEqual({ title: 500, rows: [500, 850], total: [1200, 3000], collect: 3200, end: 6200 })
-    // 14 flip steps, step i lasting 60 + 12·i ms, from 1200 to 3132
+    // 14 flip steps, step i lasting 48 + 8·i ms, from 1200 to 2600
     const steps = treasureSteps()
     expect(steps.length).toBe(14)
     expect(steps[0]).toBe(1200)
-    steps.forEach((at: number, i: number) => expect((steps[i + 1] ?? 3132) - at).toBe(60 + 12 * i))
-    expect(sum(Array.from({ length: 14 }, (_, i) => 60 + 12 * i))).toBe(1932)
+    steps.forEach((at: number, i: number) => expect((steps[i + 1] ?? 2600) - at).toBe(48 + 8 * i))
+    expect(sum(Array.from({ length: 14 }, (_, i) => 48 + 8 * i))).toBe(1400)
     // the flip cycles ×1, ×1.5, ×2, ×3, ×5 and settles on the real treasure
     expect(steps.map((ms: number) => treasureShown(200, ms + 1))).toEqual([100, 150, 200, 300, 500, 100, 150, 200, 300, 500, 100, 150, 200, 300])
     expect(treasureShown(200, 1199)).toBeNull()
-    expect(treasureShown(200, 3132)).toBe(200)
+    expect(treasureShown(200, 2600)).toBe(200)
     expect(treasureShown(150, 9000)).toBe(150)
     // TOTAL WIN counts 1800 ms, 1 − (1 − k)^2.5
     const r = { cleared: true, win: 2275.4 }
-    expect(resultCount(r, 3881)).toBe(0)
-    expect(resultCount(r, 3882 + 900)).toBeCloseTo(2275.4 * (1 - 0.5 ** 2.5), 6)
-    expect(resultCount(r, 5682)).toBe(2275.4)
+    expect(resultCount(r, 3349)).toBe(0)
+    expect(resultCount(r, 3350 + 900)).toBeCloseTo(2275.4 * (1 - 0.5 ** 2.5), 6)
+    expect(resultCount(r, 5150)).toBe(2275.4)
     expect(resultCount({ cleared: false, win: 12.3 }, 3000)).toBe(12.3)
     expect(resultCount({ cleared: false, win: 12.3 }, 2100)).toBeCloseTo(12.3 * (1 - 0.5 ** 2.5), 6)
   })
   it('tap marks: the big win\'s, then the result\'s TOTAL WIN end and its end', () => {
     const e = exitOf(annotate(featureRound()))
     const p = bigWinPlan(0, 2275.4, 1)
-    expect(tapMarks(e, 1)).toEqual([p.count, p.len, p.len + 5682, p.len + 8882])
+    expect(tapMarks(e, 1)).toEqual([p.count, p.len, p.len + 5150, p.len + 8350])
     expect(tapMarks(e, 4)).toEqual(tapMarks(e, 1)) // the result and its big win always play at 1×
     const failed = exitOf(annotate(featureRound({ cleared: false, bossHp: 3_210, kills: 3 })))
     expect(failed.result.big).toBeNull()
@@ -1198,6 +1216,8 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     monster,
   ]
   const events = (): any[] => [...opening(), { e: 'counter', dmg: 2_304, soldierHp: 0 }, { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }]
+  /** The `empower` beat playbackBeats makes of annotate's waiting first summon. */
+  const emp = (b: any) => ({ e: 'empower', world: 'feature', soldier: b.soldier, power: b.power })
   const TIER3 = [[4, 110_000], [6, 350_000], [8, 300_000], [10, 150_000], [12, 90_000]]
 
   it('the first Feature Spin soldier gets the full wheel and power-up; later ones a short one', () => {
@@ -1206,28 +1226,35 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     const short = a[7]
     expect(full.power).toEqual({ full: true, tier: 3, atk: 8, hp: 6, legion: 1.2, table: TIER3 })
     expect(short.power).toEqual({ full: false, tier: 3, atk: 6, hp: 4, legion: 1.2, table: TIER3 })
-    // full, all of it at twice the design's speed (the owner, 2026-12-18: 8725 beat ms, about 13 s real): wheel 0–3400
-    // (outer 350–2150, inner 350–2750, result plate 2925), power-up 3400–8725
-    const p = powerPlan(full)
-    expect(p).toMatchObject({ full: true, rate: 2, pace: 2, wheel: { pop: 225, start: 350, outer: 2150, inner: 2750, plate: 2925, end: 3400, stud: 60 } })
-    // each token 550 ms from its entry to its arrival (it drops in over 275 and flies over 275), its roll, a 225 ms wait
+    // full (the owner's timing document): wheel 0–6300 (outer 3600, inner 4800, result plate 5100), power-up 6300–14050
+    expect(full.waits).toBe(true)
+    expect(beatMs(full)).toBe(BEAT_MS.summon) // it rises with the others; its power-up is the empower beat's
+    const p = powerPlan(emp(full))
+    expect(p).toMatchObject({ full: true, rate: 1, pace: 1, enter: 275, fly: 275, wheel: { pop: 450, start: 0, outer: 3600, inner: 4800, plate: 5100, end: 6300, stud: 120 } })
+    // each token 550 ms from its entry to its arrival (it drops in over 275 and flies over 275), its roll, a 450 ms wait
     expect(p.tokens).toEqual([
-      { kind: 'atk', at: 3800, arrive: 4350, roll: [4350, 4750] },
-      { kind: 'hp', at: 4975, arrive: 5525, roll: [5525, 5975] },
-      { kind: 'legion', at: 6200, arrive: 6750, roll: [6750, 7100] },
+      { kind: 'atk', at: 6300, arrive: 6850, roll: [6850, 7650] },
+      { kind: 'hp', at: 8100, arrive: 8650, roll: [8650, 9550] },
+      { kind: 'legion', at: 10_000, arrive: 10_550, roll: [10_550, 11_250] },
     ])
-    expect(p).toMatchObject({ ready: 7325, march: [8125, 8725], end: 8725 })
-    expect(beatMs(full)).toBe(8725)
-    expect(tapMarks(full)).toEqual([2925, 3400, 7325, 8725])
-    expect(realMs(beatMs(full), 1)).toBe(13_087.5)
-    // short: wheel at double speed 0–3400, power-up 3400–5700 (three tokens together, rolls 600, march 600)
+    expect(p).toMatchObject({ ready: 11_250, march: [12_850, 14_050], end: 14_050 })
+    expect(beatMs(emp(full))).toBe(14_050)
+    expect(tapMarks(emp(full))).toEqual([5100, 6300, 11_250, 14_050])
+    // an older round's short one: its wheel at double speed 0–3150, then three tokens together, rolls 600, march 600
     const q = powerPlan(short)
-    expect(q).toMatchObject({ full: false, rate: 2, pace: 1, wheel: { pop: 225, start: 350, outer: 2150, inner: 2750, plate: 2925, end: 3400, stud: 60 } })
+    expect(q).toMatchObject({ full: false, rate: 2, pace: 1, wheel: { pop: 225, start: 0, outer: 1800, inner: 2400, plate: 2550, end: 3150, stud: 60 } })
     expect(q.tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp', 'legion'])
-    for (const k of q.tokens) expect(k).toMatchObject({ at: 3400, arrive: 4500, roll: [4500, 5100] })
-    expect(q).toMatchObject({ ready: null, march: [5100, 5700], end: 5700 })
-    expect(beatMs(short)).toBe(5700)
-    expect(tapMarks(short)).toEqual([3400, 5700])
+    for (const k of q.tokens) expect(k).toMatchObject({ at: 3150, arrive: 4250, roll: [4250, 4850] })
+    expect(q).toMatchObject({ ready: null, march: [4850, 5450], end: 5450 })
+    expect(beatMs(short)).toBe(5450)
+    expect(tapMarks(short)).toEqual([3150, 5450])
+    // the beats the player plays: the whole legion rises, the empty spin, then the wheel, then the fight
+    const played = playbackBeats(events())
+    expect(played.slice(0, 8).map((b: any) => b.e)).toEqual(['enterFeature', 'legion', 'reels', 'summon', 'reels', 'summon', 'reels', 'empower'])
+    expect(played[3]).not.toHaveProperty('power')
+    expect(played[7]).toEqual(emp(full))
+    const states = played.map((_: any, i: number) => stateAt(played, i))
+    expect(states.slice(3, 9).map((x: any) => x.waiting)).toEqual([true, true, true, true, false, false])
     // un-annotated, the beats keep their old lengths and have no marks
     expect(beatMs(events()[2])).toBe(BEAT_MS.summon + TL.walk.soldier)
     expect(beatMs(events()[7])).toBe(BEAT_MS.takeover + TL.walk.soldier)
@@ -1256,7 +1283,7 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     for (let seed = 1; seed <= 60; seed++) {
       const beats = playbackBeats(playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000), buy: 2 }).events!)
       const powered = beats.filter((b: any) => b.power)
-      expect(powered.filter((b: any) => !b.power.shared).map((b: any) => b.e)).toEqual(['summon'])
+      expect(powered.filter((b: any) => !b.power.shared).map((b: any) => b.e)).toEqual(['empower'])
       expect(powered.slice(1).every((b: any) => b.power.shared === true)).toBe(true)
     }
   })
@@ -1264,11 +1291,11 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
   it('without Legion Strength (×1, a Reinforcement or a strength of 100) there is no LEGION token and no legion step', () => {
     const a = annotate(opening(2, 100))
     expect(a[2].power.legion).toBeNull()
-    const p = powerPlan(a[2])
+    const p = powerPlan(emp(a[2]))
     expect(p.tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp'])
-    expect(p).toMatchObject({ ready: 3400 + 2800, end: 3400 + 2800 + 1400 })
-    expect(tapMarks(a[2])).toEqual([2925, 3400, 6200, 7600])
-    // a Reinforcement taking over (strength 100): the short one, two tokens, the same 5700 ms
+    expect(p).toMatchObject({ ready: 10_000, end: 12_800 })
+    expect(tapMarks(emp(a[2]))).toEqual([5100, 6300, 10_000, 12_800])
+    // a Reinforcement taking over (strength 100): the short one, two tokens, the same 5450 ms
     const reinforcement = { ...second, id: 3, strength: 100 }
     const ev = [...events(), { e: 'featureChest', world: 'feature' }, { e: 'summon', world: 'feature', soldier: reinforcement, queued: true },
       { e: 'counter', dmg: 2_000, soldierHp: 0 }, { e: 'fall', soldier: 2 }, { e: 'takeover', soldier: 3 }]
@@ -1276,7 +1303,7 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(b[9].power).toBeUndefined() // its summon: no wheel (it is revealed as it takes over)
     expect(b[12].power).toMatchObject({ full: false, legion: null })
     expect(powerPlan(b[12]).tokens.map((k: any) => k.kind)).toEqual(['atk', 'hp'])
-    expect(beatMs(b[12])).toBe(5700)
+    expect(beatMs(b[12])).toBe(5450)
   })
 
   it('none for a queued opening soldier, a revived soldier, a V6.1 Feature Spin (no legion) or the normal world; on the real beats, never a recruit spin', () => {
@@ -1295,9 +1322,9 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
       { e: 'summon', world: 'feature', soldier: hero(2, { strength: undefined }), queued: true }, { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
     expect(v61.some((x: any) => 'power' in x)).toBe(false)
     expect(annotate([{ e: 'summon', world: 'normal', soldier: sold(1), queued: false }])[0]).not.toHaveProperty('power')
-    // playbackBeats: the recruit spins carry none; the wheel is on the summon itself
+    // playbackBeats: the recruit spins carry none; the wheel is the empower beat's
     const beats = playbackBeats(events())
-    expect(beats.filter((b: any) => b.power).map((b: any) => b.e)).toEqual(['summon', 'takeover'])
+    expect(beats.filter((b: any) => b.power).map((b: any) => b.e)).toEqual(['empower', 'takeover'])
     expect(beats.filter((b: any) => b.recruit).every((b: any) => !('power' in b))).toBe(true)
     // idempotent; a stale power is replaced or dropped; the input is not changed
     expect(annotate(a)).toEqual(a)
@@ -1316,11 +1343,11 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(tableOf(2, rules, { atkMult: 800, hpMult: 600 })).toEqual([[3, 1_000_000], [6, 1_000_000], [8, 1_000_000]])
   })
 
-  it('after the wheel a tap on the battle window jumps: to READY (7325) and the end (8725), the short one to its end (5700)', () => {
+  it('after the wheel a tap on the battle window jumps: to READY (11250) and the end (14050), the short one to its end (5450)', () => {
     const a = annotate(events())
-    const full = a[2], short = a[7]
+    const full = emp(a[2]), short = a[7]
     // the overlay takes the taps over the wheel; from its end the battle window does, to the beat's end
-    for (const [b, wheel, end] of [[full, 3400, 8725], [short, 3400, 5700]] as const) {
+    for (const [b, wheel, end] of [[full, 6300, 14_050], [short, 3150, 5450]] as const) {
       expect(tapsBattle(b, wheel - 1), `${b.e}`).toBe(false)
       expect(tapsBattle(b, wheel), `${b.e}`).toBe(true)
       expect(tapsBattle(b, end - 1), `${b.e}`).toBe(true)
@@ -1328,57 +1355,58 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     }
     // the marks a battle tap can reach (player.jump: the next mark after now)
     const next = (b: any, ms: number) => tapMarks(b).find((m: number) => m > ms)
-    expect([next(full, 3400), next(full, 4500), next(full, 7325)]).toEqual([7325, 7325, 8725])
-    expect([next(short, 3400), next(short, 5000)]).toEqual([5700, 5700])
+    expect([next(full, 6300), next(full, 9000), next(full, 11_250)]).toEqual([11_250, 11_250, 14_050])
+    expect([next(short, 3150), next(short, 5000)]).toEqual([5450, 5450])
     expect(tapMarks(short, 4)).toEqual(tapMarks(short, 1))
     // any other beat: never
     for (const ev of [events()[2], events()[7], { e: 'hit', dmg: 1, crit: false, monsterHp: 2 }, null]) expect(tapsBattle(ev, 100)).toBe(false)
   })
 
-  it('speed: the full power-up rides the opening summon at 1×; the short one plays at the takeover\'s (battle) speed', () => {
+  it('speed: the full power-up always plays at 1×; the short one plays at the takeover\'s (battle) speed', () => {
     const a = annotate(events())
-    expect(beatSpeed(a[2], 4)).toBe(1)
+    expect(beatSpeed(emp(a[2]), 4)).toBe(1)
     expect(beatSpeed(a[7], 4)).toBe(4)
-    const t = timeline(a, 4)
-    expect(t[2].ms).toBe(8725 * PACE)
-    expect(t[7].ms).toBe((5700 * PACE) / 4)
-    expect(tapMarks(a[7], 4)).toEqual([3400, 5700])
+    const t = timeline([emp(a[2]), a[7]], 4)
+    expect(t[0].ms).toBe(14_050 * PACE)
+    expect(t[1].ms).toBe((5450 * PACE) / 4)
+    expect(tapMarks(a[7], 4)).toEqual([3150, 5450])
   })
 
   it('the numbers roll from the base to the boosted value, then by the legion, ending on the soldier\'s own ATK and HP', () => {
-    const [full] = annotate(events()).filter((x: any) => x.e === 'summon' && x.power)
+    const full = emp(annotate(events())[2])
     const stats = powerStats(full.power, full.soldier)
     expect(stats).toEqual({ atk: [110, 880, 1_056], hp: [320, 1_920, 2_304] })
     const p = powerPlan(full)
     const at = (ms: number) => powerShown(p, stats, ms)
     expect(at(0)).toMatchObject({ atk: 110, hp: 320, scale: 1, aura: null, arrived: 0 })
-    expect(at(4350)).toMatchObject({ atk: 110, arrived: 1, aura: 'atk' })
-    expect(at(4350 + 200).atk).toBeGreaterThan(110)
-    expect(at(4350 + 200).atk).toBeLessThan(880)
-    expect(at(4750)).toMatchObject({ atk: 880, hp: 320 })
-    expect(at(5525 + 225).hp).toBeGreaterThan(320)
-    expect(at(5975)).toMatchObject({ hp: 1_920, arrived: 2, aura: 'hp' })
-    expect(at(7100)).toMatchObject({ atk: 1_056, hp: 2_304, arrived: 3, aura: 'legion' })
-    expect(at(7325)).toMatchObject({ aura: 'ready' })
-    expect(at(7325).scale).toBeCloseTo(1.2, 6)
-    expect(at(8125)).toMatchObject({ aura: null })
-    expect(at(8725)).toMatchObject({ atk: 1_056, hp: 2_304, scale: 1 })
-    // scales 1.08, 1.14, 1.2 as each token arrives, grown over 175 ms; back to 1 over the march's first 150
-    expect(at(4350 + 170).scale).toBeLessThan(1.08)
-    expect(at(4350 + 175).scale).toBeCloseTo(1.08, 6)
-    expect(at(5525 + 175).scale).toBeCloseTo(1.14, 6)
-    expect(at(8125 + 145).scale).toBeGreaterThan(1)
-    expect(at(8125 + 150).scale).toBeCloseTo(1, 6)
+    expect(at(6850)).toMatchObject({ atk: 110, arrived: 1, aura: 'atk' })
+    expect(at(6850 + 400).atk).toBeGreaterThan(110)
+    expect(at(6850 + 400).atk).toBeLessThan(880)
+    expect(at(7650)).toMatchObject({ atk: 880, hp: 320 })
+    expect(at(8650 + 450).hp).toBeGreaterThan(320)
+    expect(at(9550)).toMatchObject({ hp: 1_920, arrived: 2, aura: 'hp' })
+    expect(at(11_249)).toMatchObject({ arrived: 3, aura: 'legion' })
+    expect(at(11_250)).toMatchObject({ atk: 1_056, hp: 2_304 })
+    expect(at(11_250)).toMatchObject({ aura: 'ready' })
+    expect(at(11_250).scale).toBeCloseTo(1.2, 6)
+    expect(at(12_850)).toMatchObject({ aura: null })
+    expect(at(14_050)).toMatchObject({ atk: 1_056, hp: 2_304, scale: 1 })
+    // scales 1.08, 1.14, 1.2 as each token arrives, grown over 350 ms; back to 1 over the march's first 300
+    expect(at(6850 + 340).scale).toBeLessThan(1.08)
+    expect(at(6850 + 350).scale).toBeCloseTo(1.08, 6)
+    expect(at(8650 + 350).scale).toBeCloseTo(1.14, 6)
+    expect(at(12_850 + 290).scale).toBeGreaterThan(1)
+    expect(at(12_850 + 300).scale).toBeCloseTo(1, 6)
     // the short one: all at once, over 600 ms
     const short = annotate(events())[7]
     const s2 = powerStats(short.power, second)
     expect(s2).toEqual({ atk: [110, 660, 792], hp: [320, 1_280, 1_536] })
     const q = powerPlan(short)
-    expect(powerShown(q, s2, 4500)).toMatchObject({ atk: 110, hp: 320, arrived: 3 })
-    expect(powerShown(q, s2, 5100)).toMatchObject({ atk: 792, hp: 1_536 })
-    expect(powerShown(q, s2, 4500 + 345).scale).toBeLessThan(1.2) // its own speed: grown over 350 ms, back over 300
-    expect(powerShown(q, s2, 4500 + 350).scale).toBeCloseTo(1.2, 6)
-    expect(powerShown(q, s2, 5100 + 295).scale).toBeGreaterThan(1)
+    expect(powerShown(q, s2, 4250)).toMatchObject({ atk: 110, hp: 320, arrived: 3 })
+    expect(powerShown(q, s2, 4850)).toMatchObject({ atk: 792, hp: 1_536 })
+    expect(powerShown(q, s2, 4250 + 345).scale).toBeLessThan(1.2) // its own speed: grown over 350 ms, back over 300
+    expect(powerShown(q, s2, 4250 + 350).scale).toBeCloseTo(1.2, 6)
+    expect(powerShown(q, s2, 4850 + 295).scale).toBeGreaterThan(1)
   })
 
   it('a LEGION token below ×1 is plain: the numbers roll down, and it brings no aura or growth, full and short', () => {
@@ -1389,10 +1417,10 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
       { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
     const { shared, ...older } = a[5].power // (as each soldier drew its own: with its own wheel)
     expect(shared).toBe(true)
-    for (const b of [a[2], { ...a[5], power: older }]) {
+    for (const b of [emp(a[2]), { ...a[5], power: older }]) {
       const p = powerPlan(b)
       expect(p.tokens.map((k: any) => [k.kind, k.plain === true]), b.e).toEqual([['atk', false], ['hp', false], ['legion', true]])
-      expect(p.end, 'no longer and no shorter').toBe(b.e === 'summon' ? 8725 : 5700)
+      expect(p.end, 'no longer and no shorter').toBe(b.e === 'empower' ? 14_050 : 5450)
       const stats = powerStats(b.power, hero(1, weak))
       expect(stats).toEqual({ atk: [110, 880, 766], hp: [320, 1_920, 1_670] })
       const legion = p.tokens[2]
@@ -1400,7 +1428,7 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
       const done = powerShown(p, stats, legion.roll[1] - 1) // (the short one marches off as its rolls end)
       expect(done, b.e).toMatchObject({ arrived: 3, aura: 'hp' })
       expect(done.scale, b.e).toBeCloseTo(1.14, 6) // two tokens' growth
-      if (b.e === 'summon') {
+      if (b.e === 'empower') {
         const before = powerShown(p, stats, legion.arrive - 1), mid = powerShown(p, stats, legion.arrive + 100)
         expect(before).toMatchObject({ atk: 880, hp: 1_920, aura: 'hp' })
         expect(mid.atk).toBeLessThan(880)
@@ -1410,7 +1438,7 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
       }
     }
     // above ×1 nothing is plain
-    for (const b of annotate(events()).filter((x: any) => x.power)) expect(powerPlan(b).tokens.some((k: any) => k.plain)).toBe(false)
+    for (const b of playbackBeats(events()).filter((x: any) => x.power)) expect(powerPlan(b).tokens.some((k: any) => k.plain)).toBe(false)
   })
 
   it('the rolls start from the rules\' own base stats for every soldier, multiplier and Legion Strength the default rules can draw', () => {

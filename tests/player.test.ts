@@ -63,10 +63,10 @@ function rig(opts: { holdBefore?: (i: number, ev: any) => boolean; whileHeld?: (
 const real = (ev: any, speed = 1) => realMs(beatMs(ev), beatSpeed(ev, speed))
 
 describe('createPlayer', () => {
-  it('plays each beat PACE times as long in real time: a horn beat (1100 beat ms) ends after 1650 ms at 1×, 412.5 at 4×', () => {
+  it('plays each beat its beat ms in real time: a horn beat (1100) ends after 1100 ms at 1×, 275 at 4×', () => {
     const ev = [{ e: 'horn' }, { e: 'end', total: 0, normal: 0, feature: 0, capped: false }] as unknown as RoundEvent[]
     expect(beatMs(ev[0])).toBe(1100)
-    for (const [speed, ms] of [[1, 1650], [2, 825], [4, 412.5]]) {
+    for (const [speed, ms] of [[1, 1100], [2, 550], [4, 275]]) {
       const r = rig()
       r.player.play(ev, speed)
       r.frame(ms - 0.5)
@@ -588,7 +588,7 @@ describe('Skip or STOP in the middle of an overlay (Review Focus 3)', () => {
       const [count] = tapMarks(ev, 2)
       expect(count).toBeGreaterThan(0)
       // half-way through the count, the button at 2× (the summon and the end's screen play at 1×)
-      r.frame(realMs(beatMs(summon)) + realMs(count / 2))
+      r.frame(realMs(beatMs(summon)) + realMs(count * 0.8))
       expect(r.player.beat).toBe(1)
       const [state, beat, t, speed] = renders.at(-1)
       expect(beat.e).toBe('end')
@@ -629,8 +629,8 @@ describe('Skip or STOP in the middle of an overlay (Review Focus 3)', () => {
     { e: 'end', total: 22_754_000, normal: 0, feature: 22_754_000, capped: false, spent: PAY_UNIT }]
   /** [what, the beat's event, the screen, ms into the beat (from its tap marks)]. */
   const screens: [string, string, string, (marks: number[]) => number][] = [
-    ['the full wheel', 'summon', 'wheel', ([plate]) => plate / 2],
-    ["the wheel's result plate", 'summon', 'wheel', ([plate, wheelEnd]) => (plate + wheelEnd) / 2],
+    ['the full wheel', 'empower', 'wheel', ([plate]) => plate / 2],
+    ["the wheel's result plate", 'empower', 'wheel', ([plate, wheelEnd]) => (plate + wheelEnd) / 2],
     ["the Feature result's big win", 'exitFeature', 'bigWin', ([count]) => count / 2],
     ["the Feature result's TOTAL WIN", 'exitFeature', 'result', ([, , total]) => total - 200],
   ]
