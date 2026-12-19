@@ -67,7 +67,7 @@ Three sources set what "finished" means:
     owner may tune them.)
 11. **Summons need 3 in a line** (added 2026-12-14). A soldier result is shown with at least three of its symbol in a
     line (a row, a column or a diagonal); with a line in place, every other copy of that symbol on the board counts
-    toward the level as today (3–5 level 1, 6–8 level 2, 9 level 3). Crystals still count anywhere (Feature Spin is not
+    toward the level as today (3–5 level 1, 6–8 level 2, 9 level 3). *(Since 2026-12-19 a Feature Spin's crystals make a line too, by the layout alone: the odds are the same.)* Crystals still count anywhere (Feature Spin is not
     a summon). The result is drawn first and the board laid out after it, as now, so the odds and the RTP do not
     change; the server's board layout and the board check change, and a board showing 3+ of a soldier symbol with no
     line is not a valid board.

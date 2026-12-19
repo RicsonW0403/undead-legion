@@ -65,9 +65,10 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   The lever's tap target is at least 44×44 px (in landscape, with wall between it and the window). On a small phone
   (320×568) the crest stands one scale smaller to leave a band for the result line, and the Auto / Manual Battle dialog
   covers the battle window, not the reels. Banners sit in the window's sky above the fighters' labels.
-- **The spin and the summon.** The reels beat is a lever pull, then the columns stopping one by one (750, 950 and 1150
-  ms, each with a small overshoot). A soldier win always shows a **line** of its symbol; sometimes reel 3 stops a cell
-  off and slides into it (the **nudge**). Two crystals with a third column still to stop make a near miss: column 3
+- **The spin and the summon.** The reels beat is a lever pull, then the columns stopping one by one (950, 1150 and 1350
+  ms, each with a small overshoot). A soldier win and a Feature Spin always show a **line** of their symbol (the result
+  is drawn first, so the line changes no odds); sometimes reel 3 stops a cell
+  off and slides into it (the **nudge**). Two crystals on a row or diagonal of the first two columns make a near miss: column 3
   runs slow in a purple frame and ends on "NO FEATURE"; three or more crystals frame in purple and show the Feature
   Spin tier. The same soldier in the first two columns of a row or diagonal, on a losing board, is a soldier near miss,
   played as the crystal one in gold: the two soldiers glow, column 3 runs slow in a gold frame, then they grey out (no

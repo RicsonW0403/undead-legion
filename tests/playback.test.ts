@@ -797,8 +797,11 @@ describe('reading the board and the spin and summon beats', () => {
     expect(readBoard([3, 3, 3, 3, 1, 2, 4, 5, 0])).toMatchObject({ win: 3, tier: 2, order: [0, 1, 2, 3] })
     expect(readBoard([3, 3, 3, 3, 3, 0, 1, 2, 4])).toMatchObject({ win: 3, tier: 3, order: [0, 1, 2, 3, 4] })
   })
-  it('readBoard: near miss only on a blank with one crystal in each of the first two columns', () => {
+  it('readBoard: near miss only on a blank whose first two columns show two crystals on a row or a diagonal (column 3 could make their line)', () => {
     expect(readBoard([3, 3, 0, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(true)
+    expect(readBoard([3, 0, 1, 1, 3, 5, 2, 0, 4]).nearMiss).toBe(true) // a diagonal
+    expect(readBoard([3, 0, 1, 1, 4, 5, 2, 3, 0]).nearMiss).toBe(false) // one each, but on no line
+    expect(readBoard([1, 3, 0, 3, 4, 5, 2, 0, 1]).nearMiss).toBe(false)
     expect(readBoard([3, 0, 3, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(false)
     expect(readBoard([3, 3, 3, 1, 4, 5, 2, 0, 1]).nearMiss).toBe(false)
   })

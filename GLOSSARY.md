@@ -39,7 +39,7 @@ Reel 3 stopping a cell off and sliding into a line.
 _Avoid_: shift, tease
 
 **Near miss**:
-A losing spin where the first two reels show part of a bigger result and reel 3 runs slow before it misses. A crystal near miss is one crystal in each of the first two reels; a soldier near miss is the same soldier in the first two reels of a row or diagonal.
+A losing spin where the first two reels show part of a bigger result and reel 3 runs slow before it misses. A crystal near miss is two crystals in the first two reels of a row or diagonal; a soldier near miss is the same soldier in the first two reels of a row or diagonal.
 _Avoid_: tease, almost-win
 
 ## Grades

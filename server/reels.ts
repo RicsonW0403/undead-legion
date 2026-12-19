@@ -1,8 +1,8 @@
 // The Undead Legion reels (design R13): a 3x3 grid laid out after the round's result is drawn. The result's
 // symbol shows 3-5 (L1), 6-8 (L2) or 9 (L3) times, Feature Spin tier T shows T + 2 crystals, and every other
-// symbol shows at most twice. Every draw is labelled 'reel'. A soldier board (decision 11) always shows at least one
-// full line (row, column or diagonal) of its symbol; the layout picks the line first, then fills the other six cells.
-// Crystals count anywhere.
+// symbol shows at most twice. Every draw is labelled 'reel'. A winning board, a soldier's (decision 11) or a Feature
+// Spin's (the owner, 2026-12-19), always shows at least one full line (row, column or diagonal) of its symbol; the layout
+// picks the line first, then fills the other six cells. The result is drawn before the layout, so the line changes no odds.
 import type { Draw } from './legion-rules.ts'
 
 export const SYMBOLS = ['infantry', 'heavyArmour', 'knight', 'crystal', 'skull', 'tombstone'] as const
@@ -36,12 +36,12 @@ export function layoutReels(result: ReelResult, draw: Draw): number[] {
     main = CRYSTAL
     count = result.tier + 2
   }
-  const soldier = result.kind === 'soldier'
+  const won = main >= 0
   const cells: number[] = []
   const shown = [0, 0, 0, 0, 0, 0]
-  const line = soldier ? draw(8, 'reel') : -1
-  for (let i = 0; i < (soldier ? count - 3 : count); i++) { cells.push(main); shown[main]++ }
-  while (cells.length < (soldier ? 6 : 9)) {
+  const line = won ? draw(8, 'reel') : -1
+  for (let i = 0; i < (won ? count - 3 : count); i++) { cells.push(main); shown[main]++ }
+  while (cells.length < (won ? 6 : 9)) {
     const open: number[] = []
     for (let s = 0; s < SYMBOLS.length; s++) if (s !== main && shown[s] < 2) open.push(s)
     const s = open[draw(open.length, 'reel')]
@@ -54,7 +54,7 @@ export function layoutReels(result: ReelResult, draw: Draw): number[] {
     cells[i] = cells[j]
     cells[j] = t
   }
-  if (!soldier) return cells
+  if (!won) return cells
   const board: number[] = new Array(9).fill(-1)
   for (const c of LINES[line]) board[c] = main
   let k = 0
@@ -76,11 +76,11 @@ export function readReels(cells: number[]): ReelResult {
   if (wins.length === 0) return { kind: 'blank' }
   const s = wins[0]
   const n = shown[s]
+  if (linesOf(cells, s).length === 0) throw bad()
   if (s === CRYSTAL) {
     if (n > 5) throw bad()
     return { kind: 'feature', tier: (n - 2) as 1 | 2 | 3 }
   }
   if (s > CRYSTAL) throw bad()
-  if (linesOf(cells, s).length === 0) throw bad()
   return { kind: 'soldier', type: s as 0 | 1 | 2, level: n <= 5 ? 1 : n <= 8 ? 2 : 3 }
 }

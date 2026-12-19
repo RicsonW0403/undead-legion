@@ -406,7 +406,7 @@ describe('the opening summon (R6)', () => {
 describe('spinFx', () => {
   const EMPTY = [4, 5, 0, 1, 4, 2, 5, 0, 1] // two of each at most, no crystal
   const NEAR = [3, 4, 0, 1, 3, 2, 5, 0, 1] // a crystal in each of the first two columns
-  const CRYSTALS = [3, 4, 3, 1, 3, 2, 5, 0, 1] // three crystals: tier 1, no line (cells 0, 2, 4)
+  const CRYSTALS = [3, 4, 3, 1, 3, 2, 5, 0, 1] // three crystals with no line (cells 0, 2, 4), as a round from before 2026-12-19 can show: still tier 1
   const WIN = [0, 1, 2, 0, 4, 5, 0, 2, 1] // a column of Infantry: no nudge
   const SOLDIER_MISS = [0, 0, 4, 1, 2, 5, 1, 2, 4] // row 0: two Infantry in the first two columns, then a blank
   const reels = (cells: number[]) => ({ e: 'reels', world: 'normal', cells })

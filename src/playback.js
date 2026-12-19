@@ -73,8 +73,8 @@ const hasRowDiag = (cells, sym) => linesOf(cells, sym).some((l) => ROW_DIAG.incl
  * What a board shows, for any value (a stored board with no line is read as it stands). `order` is the winning cells:
  * the first line's cells, then the other copies row-major. `nudge` (a soldier win with a row or diagonal line) is column 3
  * as shown before it slides one cell into place: 'down' [c5, c8, x] or 'up' [x, c2, c5], whichever leaves no row or
- * diagonal line of the win, x being a Skull (a Tombstone if the board already shows two). `nearMiss`: no win, one crystal
- * in each of the first two columns. `soldierMiss` (a soldier near miss, staged as the crystal one): no win and no crystal
+ * diagonal line of the win, x being a Skull (a Tombstone if the board already shows two). `nearMiss`: no win, and
+ * the first two columns show a crystal each on a row or a diagonal, so column 3 could have made the Feature Spin's line. `soldierMiss` (a soldier near miss, staged as the crystal one): no win and no crystal
  * near miss, and the first two columns show the same soldier (Infantry, Heavy Armour or Knight) on a row or a diagonal,
  * so column 3 could have made the line; `missLines` are those lines' cells in column order.
  */
@@ -84,9 +84,8 @@ export function readBoard(cells) {
   for (const c of cells) shown[c]++;
   const wins = [0, 1, 2, 3].filter((sym) => shown[sym] >= 3);
   if (wins.length !== 1 || shown[4] >= 3 || shown[5] >= 3) {
-    const crystals = (col) => [0, 1, 2].filter((r) => cells[r * 3 + col] === 3).length;
     const loss = wins.length === 0 && shown[4] < 3 && shown[5] < 3;
-    const miss = loss && crystals(0) === 1 && crystals(1) === 1;
+    const miss = loss && PAIR_LINES.some(([a, b]) => cells[a] === 3 && cells[b] === 3);
     const missLines = loss && !miss ? PAIR_LINES.filter(([a, b]) => cells[a] <= 2 && cells[a] === cells[b]) : [];
     return { ...EMPTY_READ, order: [], nearMiss: miss, soldierMiss: missLines.length > 0, missLines };
   }

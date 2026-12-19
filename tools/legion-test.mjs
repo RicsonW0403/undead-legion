@@ -1467,8 +1467,8 @@ await group('V6.1 replay', 'speed=4', async ({ page }) => {
 const SPIN = {
   nudge: [0, 0, 0, 1, 2, 4, 5, 1, 2], // a row of Infantry: column 3 stops one cell off (a blank on top) and slides down
   nudgeUp: [0, 0, 0, 1, 2, 0, 1, 2, 3], // a row of Infantry: sliding down would leave a line, so column 3 slides up
-  near: [3, 4, 0, 1, 3, 2, 5, 0, 1], // a crystal in each of the first two columns
-  crystals: [3, 4, 3, 1, 3, 2, 5, 0, 1], // three crystals: Feature Spin tier 1
+  near: [3, 4, 0, 1, 3, 2, 5, 0, 1], // two crystals on a diagonal, no third
+  crystals: [3, 4, 0, 1, 3, 2, 5, 0, 3], // three crystals on a diagonal: Feature Spin tier 1
   empty: [4, 5, 0, 1, 4, 2, 5, 0, 1],
 };
 const spinState = (reels = null) => ({ world: 'normal', reels, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
