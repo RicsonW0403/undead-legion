@@ -32,12 +32,14 @@ export function beatCues(ev, before, { i, speed }) {
   };
   // The enhancement wheel and the power-up (Part 3 Task 8, powerPlan): a tick on each stud step while a ring turns, a
   // thunk as each ring stops, a whoosh as each token drops in (over its drop), a chime as each arrives (a step higher
-  // for each; none for a plain one, below ×1), and the fanfare with READY FOR BATTLE.
+  // for each; none for a plain one, below ×1), and the fanfare with READY FOR BATTLE. No wheel's for a shared power-up.
   const power = (plan) => {
     const W = plan.wheel;
-    for (let ms = W.start; ms < W.inner; ms += W.stud) add('wheelTick', ms);
-    note('wheelStop', W.outer, { ring: 0 });
-    note('wheelStop', W.inner, { ring: 1 });
+    if (!plan.shared) {
+      for (let ms = W.start; ms < W.inner; ms += W.stud) add('wheelTick', ms);
+      note('wheelStop', W.outer, { ring: 0 });
+      note('wheelStop', W.inner, { ring: 1 });
+    }
     plan.tokens.forEach((tk) => add('tokenIn', tk.at, { sec: s(TL.power.enter / plan.pace) }));
     plan.tokens.forEach((tk, k) => { if (!tk.plain) note('powerUp', tk.arrive, { k }); });
     if (plan.ready != null) note('readyFanfare', plan.ready);

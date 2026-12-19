@@ -15,9 +15,9 @@ describe('RULES', () => {
     expect(RULES.opening.blank).toBe(772_100); expect(RULES.critPpm).toBe(80_000); expect(RULES.chests.featurePpm).toEqual({ normal: 1_085, feature: 6_000 })
   })
 
-  it('is V7.2: schema 3, 5,000× cap, prices 95/248/512, the new Feature Spin pays', () => {
+  it('is V7.2: schema 3, 5,000× cap, prices 95/248/524, the new Feature Spin pays', () => {
     expect(RULES.schema).toBe(3); expect(RULES.maxWin).toBe(500_000)
-    expect(RULES.buyFeature.price).toEqual([95, 248, 512])
+    expect(RULES.buyFeature.price).toEqual([95, 248, 524])
     expect(RULES.monsters.feature.map((m) => m.pay)).toEqual([27, 41, 67, 70, 81, 97, 108, 113, 121, 124, 162, 172, 186, 194, 207, 216, 230, 243, 257, 270, 280, 294, 307, 318, 332])
     expect(RULES.featureSoldiers.count).toEqual([[700000, 250000, 50000, 0], [200000, 450000, 300000, 50000], [50000, 250000, 450000, 250000]])
     expect(RULES.featureSoldiers.strength).toEqual([[113, 84, 71, 100], [141, 105, 88, 76], [163, 120, 99, 87]])
@@ -31,7 +31,7 @@ describe('RULES', () => {
 
   it('matches the spec JSON', () => {
     expect(RULES).toEqual(spec.rules)
-    expect(spec.notes.targets).toEqual({ rtpTotal: 94.81, rtpNormal: 66.4, rtpFeature: 28.4, buyMean: [90.0, 235.0, 484.5], buyRtp: [94.7, 94.7, 94.6], clear: [17.8, 19.1, 19.4] })
+    expect(spec.notes.targets).toEqual({ rtpTotal: 94.81, rtpNormal: 66.4, rtpFeature: 28.4, buyMean: [89.0, 233.7, 495.6], buyRtp: [93.6, 94.2, 94.6], clear: [17.7, 19.5, 20.3] })
   })
 
   it('ppm tables sum to 1,000,000', () => {
@@ -272,13 +272,13 @@ describe('V6.1 tables: the PDF\'s redundant columns', () => {
   it('V6.1: per-kill heal odds 11.25 / 7.50 / 3.50 / 2.00 / 0.75%', () => {
     expect(RULES.chests.heal.map((h) => RULES.chests.healPpm * h.weight / PPM / 10_000)).toEqual([11.25, 7.5, 3.5, 2, 0.75])
   })
-  it('V6.1: boosts by tier, streak, crit 8%, protection 2 / 5, prices 95 / 248 / 512', () => {
+  it('V6.1: boosts by tier, streak, crit 8%, protection 2 / 5, prices 95 / 248 / 524', () => {
     expect(RULES.featureSoldiers.multValues).toEqual([200, 400, 600, 800, 1000, 1200])
     expect(RULES.featureSoldiers.multWeights).toEqual([[600000, 250000, 100000, 50000, 0, 0], [260000, 400000, 220000, 90000, 30000, 0], [0, 110000, 350000, 300000, 150000, 90000]])
     expect(RULES.streak).toEqual([100, 100, 110, 125, 150, 200])
     expect(RULES.critPpm).toBe(80_000)
     expect(RULES.protectedKills).toEqual({ normal: 2, feature: 5 })
-    expect(RULES.buyFeature).toEqual({ enabled: true, price: [95, 248, 512] })
+    expect(RULES.buyFeature).toEqual({ enabled: true, price: [95, 248, 524] })
     expect(RULES.featureTierFromChest).toEqual([650_000, 270_000, 80_000])
     expect(RULES.chests.featurePpm).toEqual({ normal: 1_085, feature: 6_000 })
   })

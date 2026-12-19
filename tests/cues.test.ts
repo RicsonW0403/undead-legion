@@ -450,11 +450,13 @@ describe('the Feature result\'s sounds', () => {
 })
 
 describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
+  /** A later soldier's beat as in a round older than the shared power-up (2026-12-19), when each drew its own: with its own wheel. */
+  const own = (b: any) => { if (!b.power?.shared) return b; const { shared: _, ...power } = b.power; return { ...b, power } }
   const hero = (id: number, extra: object = {}) =>
     ({ id, type: 1, level: 1, hp: 2_304, atk: 1_056, hpMult: 1_200, atkMult: 800, strength: 120, revived: false, ...extra })
   const a = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 120 },
     { e: 'summon', world: 'feature', soldier: hero(1), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2), queued: true },
-    { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }]).map(own)
   const full = a[2]
   const cuesOf = (i: number, speed = 1) => beatCues(a[i], stateAt(a, i - 1), { i, speed })
   /** The real-time `at`s of each `name` cue, in beat ms at `speed`. */
@@ -498,10 +500,20 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     cuesOf(5, 4).forEach((x: any, k: number) => expect(x.args[0].at).toBeCloseTo(cuesOf(5, 1)[k].args[0].at / 4, 9))
   })
 
+  it('a later soldier with the first one\'s power-up: no wheel sounds, its tokens at once', () => {
+    const b = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 120 },
+      { e: 'summon', world: 'feature', soldier: hero(1), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2), queued: true },
+      { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+    const c = beatCues(b[5], stateAt(b, 4), { i: 5, speed: 1 })
+    expect(names(c).filter((n: string) => n.startsWith('wheel'))).toEqual([])
+    expect(beatMsOf(c, 'tokenIn')).toEqual([0, 0, 0])
+    expect(beatMsOf(c, 'powerUp')).toEqual([1100, 1100, 1100])
+  })
+
   it('a LEGION token below ×1 whooshes in but has no chime, full and short', () => {
     const b = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 87 },
       { e: 'summon', world: 'feature', soldier: hero(1, { strength: 87 }), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2, { strength: 87 }), queued: true },
-      { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
+      { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }]).map(own)
     const of = (i: number) => beatCues(b[i], stateAt(b, i - 1), { i, speed: 1 })
     expect(beatMsOf(of(2), 'tokenIn')).toEqual([3800, 4975, 6200])
     expect(beatMsOf(of(2), 'powerUp')).toEqual([4350, 5525])

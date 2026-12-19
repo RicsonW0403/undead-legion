@@ -54,9 +54,11 @@ interface Soldier { view: SoldierView; hp: number; kills: number; summonHp: numb
 interface Foe { hp: number; pay: number }
 /**
  * One world's state. `kills` drives its stage and protection (R4, R5). A Feature Spin world is in Conquest or the Boss fight; `bossHp` is the
- * Undead Lord's HP once it has appeared, else null. The normal world stays in 'conquest' and never meets the Lord.
+ * Undead Lord's HP once it has appeared, else null; `boost` is its soldiers' shared power-up (null in the normal world). The normal world stays in 'conquest' and never meets the Lord.
  */
-interface WorldState { kind: World; tier: 1 | 2 | 3; kills: number; soldier: Soldier | null; queue: Soldier[]; monster: Foe | null; phase: 'conquest' | 'boss'; bossHp: number | null }
+interface WorldState { kind: World; tier: 1 | 2 | 3; kills: number; soldier: Soldier | null; queue: Soldier[]; monster: Foe | null; phase: 'conquest' | 'boss'; bossHp: number | null; boost: Boost | null }
+/** A Feature Spin's one power-up, in hundredths: every soldier in it has these multipliers (the owner, 2026-12-19). */
+interface Boost { hpMult: number; atkMult: number }
 
 /**
  * Reading (n), PROVISIONAL until the reference JS settles it: in Conquest a purple chest rolls only on kills before the quota is
@@ -143,7 +145,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   if (opening.kind === 'soldier') {
     const base = rules.soldiers[opening.type]
     const view: SoldierView = { id: nextId++, type: opening.type, level: opening.level, hp: base.hp, atk: base.atk[opening.level - 1], hpMult: 100, atkMult: 100, strength: 100, revived: false }
-    stack.push({ kind: 'normal', tier: 1, kills: 0, soldier: { view, hp: view.hp, kills: 0, summonHp: view.hp }, queue: [], monster: null, phase: 'conquest', bossHp: null })
+    stack.push({ kind: 'normal', tier: 1, kills: 0, soldier: { view, hp: view.hp, kills: 0, summonHp: view.hp }, queue: [], monster: null, phase: 'conquest', bossHp: null, boost: null })
     emit({ e: 'summon', world: 'normal', soldier: view, queued: false })
   } else if (opening.kind === 'feature') {
     enterFeatureFromOpening(opening.tier)
@@ -224,7 +226,7 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
   function bossTurn(w: WorldState, soldier: Soldier): void {
     if (draw(PPM, 'horn') < rules.boss.hornPpm) {
       emit({ e: 'horn' })
-      w.queue.push(summonFeatureSoldier(true, w.tier, 100))
+      w.queue.push(summonFeatureSoldier(true, w.boost!, 100))
       horns++
     }
     const crit = draw(PPM, 'bossCrit') < rules.critPpm
@@ -299,12 +301,12 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     if (w.kind === 'normal') {
       enterFeature((pickWeighted(rules.featureTierFromChest, draw(PPM, 'featureTier')) + 1) as 1 | 2 | 3)
     } else {
-      w.queue.push(summonFeatureSoldier(true, w.tier, 100))
+      w.queue.push(summonFeatureSoldier(true, w.boost!, 100))
       reinforcements++
     }
   }
 
-  /** R4: a fresh Feature Spin world (kills 0) of tier T on top of the stack: N soldiers drawn from the tier's count, each with its Legion Strength, the first fighting. */
+  /** R4: a fresh Feature Spin world (kills 0) of tier T on top of the stack: N soldiers drawn from the tier's count, then the one power-up they all share, then the soldiers, each with its Legion Strength, the first fighting. */
   function enterFeature(tier: 1 | 2 | 3): void {
     featureEntries++
     emit({ e: 'enterFeature', tier })
@@ -312,21 +314,24 @@ export function playRound(rules: Rules, draw: Draw, opts: { record?: boolean; re
     const strength = rules.featureSoldiers.strength[tier - 1][count - 1]
     emit({ e: 'legion', tier, count, strength })
     features.push({ tier, count, cleared: false })
+    const { multValues, multWeights } = rules.featureSoldiers
+    const boost: Boost = {
+      hpMult: multValues[pickWeighted(multWeights[tier - 1], draw(PPM, 'hpMult'))],
+      atkMult: multValues[pickWeighted(multWeights[tier - 1], draw(PPM, 'atkMult'))],
+    }
     const soldiers: Soldier[] = []
-    for (let i = 0; i < count; i++) soldiers.push(summonFeatureSoldier(i > 0, tier, strength))
-    stack.push({ kind: 'feature', tier, kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null, phase: 'conquest', bossHp: null })
+    for (let i = 0; i < count; i++) soldiers.push(summonFeatureSoldier(i > 0, boost, strength))
+    stack.push({ kind: 'feature', tier, kills: 0, soldier: soldiers.shift()!, queue: soldiers, monster: null, phase: 'conquest', bossHp: null, boost })
   }
 
   /**
-   * R3: a Feature Spin soldier drawn as type, level, HP multiplier, attack multiplier. Attack has a floor before Legion
+   * R3: a Feature Spin soldier drawn as type and level, with the Feature Spin's shared HP and attack multipliers. Attack has a floor before Legion
    * Strength (reading r); an opening soldier takes `strength` (100 for a Reinforcement), rounded half up.
    */
-  function summonFeatureSoldier(queued: boolean, tier: 1 | 2 | 3, strength: number): Soldier {
+  function summonFeatureSoldier(queued: boolean, { hpMult, atkMult }: Boost, strength: number): Soldier {
     const fs = rules.featureSoldiers
     const type = pickWeighted(fs.type, draw(PPM, 'soldierType')) as 0 | 1 | 2
     const level = (pickWeighted(fs.level, draw(PPM, 'soldierLevel')) + 1) as 1 | 2 | 3
-    const hpMult = fs.multValues[pickWeighted(fs.multWeights[tier - 1], draw(PPM, 'hpMult'))]
-    const atkMult = fs.multValues[pickWeighted(fs.multWeights[tier - 1], draw(PPM, 'atkMult'))]
     const base = rules.soldiers[type]
     // Exact: checkRules keeps the multipliers whole multiples of 100 (reading g).
     let hp = base.hp * hpMult / 100

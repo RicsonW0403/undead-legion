@@ -1235,6 +1235,32 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     expect(powerPlan(events()[2])).toBeNull()
   })
 
+  it('later soldiers share the power-up the first one\'s wheel won: no wheel of their own, only its tokens (2300 ms); an older round\'s soldiers keep theirs', () => {
+    const same = { ...second, hpMult: 600, atkMult: 800 }
+    const ev = events().map((x) => (x.e === 'summon' && x.queued ? { ...x, soldier: { ...same, strength: 120 } } : x))
+    const a = annotate(deepFreeze(ev))
+    expect(a[2].power.shared).toBeUndefined()
+    expect(a[7].power).toMatchObject({ full: false, shared: true, atk: 8, hp: 6, legion: 1.2 })
+    const p = powerPlan(a[7])
+    for (const k of p.tokens) expect(k).toMatchObject({ at: 0, arrive: 1100, roll: [1100, 1700] })
+    expect(p).toMatchObject({ shared: true, march: [1700, 2300], end: 2300 })
+    expect(p.wheel.end).toBe(0)
+    expect(beatMs(a[7])).toBe(2300)
+    expect(tapMarks(a[7])).toEqual([2300])
+    expect(tapsBattle(a[7], 0)).toBe(true)
+    expect(annotate(a)).toEqual(a)
+    expect(stateAt(a, 3).boost).toEqual({ hpMult: 600, atkMult: 800 })
+    expect(stateAt(a, 0).boost).toBeNull()
+    expect(annotate(events())[7].power.shared).toBeUndefined() // its own ×6 / ×4: its own wheel
+    // real rounds: one wheel per Feature Spin
+    for (let seed = 1; seed <= 60; seed++) {
+      const beats = playbackBeats(playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000), buy: 2 }).events!)
+      const powered = beats.filter((b: any) => b.power)
+      expect(powered.filter((b: any) => !b.power.shared).map((b: any) => b.e)).toEqual(['summon'])
+      expect(powered.slice(1).every((b: any) => b.power.shared === true)).toBe(true)
+    }
+  })
+
   it('without Legion Strength (×1, a Reinforcement or a strength of 100) there is no LEGION token and no legion step', () => {
     const a = annotate(opening(2, 100))
     expect(a[2].power.legion).toBeNull()
@@ -1361,7 +1387,9 @@ describe('the enhancement wheel and the power-up (Part 3 Task 8)', () => {
     const a = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 2, strength: 87 },
       { e: 'summon', world: 'feature', soldier: hero(1, weak), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2, weak), queued: true },
       { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
-    for (const b of [a[2], a[5]]) {
+    const { shared, ...older } = a[5].power // (as each soldier drew its own: with its own wheel)
+    expect(shared).toBe(true)
+    for (const b of [a[2], { ...a[5], power: older }]) {
       const p = powerPlan(b)
       expect(p.tokens.map((k: any) => [k.kind, k.plain === true]), b.e).toEqual([['atk', false], ['hp', false], ['legion', true]])
       expect(p.end, 'no longer and no shorter').toBe(b.e === 'summon' ? 8725 : 5700)

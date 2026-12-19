@@ -3757,8 +3757,8 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
     })
   })
 
-  it('a takeover\'s power-up: the "?" of the soldier next in the queue stays off its HP number and bar', () => {
-    const hero = (id: number) => sol({ id, type: 2, level: 2, hp: 2_304, atk: 1_056, hpMult: 600, atkMult: 800, strength: 120, revived: false })
+  it('a takeover\'s power-up in an older round (each soldier its own boost): the "?" of the soldier next in the queue stays off its HP number and bar', () => {
+    const hero = (id: number, hpMult = id === 1 ? 600 : 400) => sol({ id, type: 2, level: 2, hp: 2_304, atk: 1_056, hpMult, atkMult: 800, strength: 120, revived: false })
     const a = annotate([{ e: 'enterFeature', tier: 3 }, { e: 'legion', tier: 3, count: 3, strength: 120 },
       ...[1, 2, 3].map((id) => ({ e: 'summon', world: 'feature', soldier: hero(id), queued: id > 1 })), { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }])
     const plan = powerPlan(a[6])
@@ -3774,6 +3774,12 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
         })
         const marks = boxes((x) => x === S.boostHidden)
         expect(marks.length, tag).toBeGreaterThan(0)
+        // with the shared power-up there is nothing to hide: no "?"
+        if (size === SIZES[0] && dpr === 1) {
+          const all = annotate(a.map((x: any) => (x.e === 'summon' ? { ...x, soldier: hero(x.soldier.id, 600) } : x)))
+          const now = frame(stateAt(all, 5), all[6], ms, size, dpr, true).calls
+          expect(now.some(([k, x]) => k === 'fillText' && x[0] === S.boostHidden), `${ms}`).toBe(false)
+        }
         for (const m of marks) for (const b of [...boxes((x) => /^[\d,]+ ?\//.test(x)), ...barRects(calls, '#4CFF7A').map(([x, y, w, h]) => [x, y, x + w, y + h])]) {
           expect(m[0] < b[2] && b[0] < m[2] && m[1] < b[3] && b[1] < m[3], `${tag} ${ms}: ${m} on ${b}`).toBe(false)
         }

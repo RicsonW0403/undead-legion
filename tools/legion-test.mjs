@@ -2619,6 +2619,19 @@ const P3_SHOTS = [
     return [`"${S.readyForBattle}" in its gold border, the soldier at its own ATK and HP`, !!b && edge.some((p) => isRgb(p, '#ffd04a'))
       && missingOf(f, [`${S.wheelTag.atk} ${ev.soldier.atk}`, S.soldierPower]).length === 0 && [hp, hp.replace(/[ ,]/g, '')].some((x) => boxOf(f, x)), JSON.stringify(b)]; // beside the panel: its ATK alone, its HP closed up where it must
   } },
+  // a later soldier has the power-up the first one's wheel won: no wheel, its tokens at once
+  { screen: 'power', phase: 'shared', round: 'legendary', at: (b) => { const n = b.findIndex((x) => x.power?.shared === true); return { n, ms: TL.power.enter - 20 }; }, see: async ({ page, f, n, ev, beats, ms }) => {
+    const first = beats[powerN(beats)].power;
+    const start = await p3Draw(page, n, 50, ev);
+    await p3Draw(page, n, ms, ev);
+    return [`the next soldier takes over with the same ${S.atkMult(first.atk)} and ${S.hpMult(first.hp)}, with no wheel`,
+      !start.overlay && !f.overlay && missingOf(f, [S.atkMult(first.atk), S.hpMult(first.hp)]).length === 0, JSON.stringify({ start: start.overlay, power: ev.power })];
+  } },
+  // a purple chest's soldier is spun up on the reels, in the middle of the battle
+  { screen: 'recruit', phase: 'chest', round: 'legendary', at: (b) => { const n = b.findIndex((x) => x.recruit && x.reinforcement); return { n, ms: beatMs(b[n]) - 10 }; }, see: ({ ev, beats, n }) => {
+    const read = readBoard(ev.cells), { soldier } = beats[n + 1];
+    return ['the reels, spun by the chest before them, land on the soldier who then joins', beats[n - 1].e === 'featureChest' && read.win === soldier.type && read.level === soldier.level, JSON.stringify({ read, soldier })];
+  } },
   { screen: 'walk', phase: 'monster', round: 'big', at: (b) => { const n = firstMonster(b), w = walkOf(b[n]); return { n, ms: (w.from + w.to) / 2 }; }, see: async ({ page, f, n, ev, ms }) => {
     const w = walkOf(ev);
     const [from, to] = [await p3Draw(page, n, w.from, ev), await p3Draw(page, n, w.to, ev)].map((x) => centreOf(creature(x, 'monster')).x);

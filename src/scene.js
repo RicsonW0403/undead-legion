@@ -57,7 +57,7 @@
 import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
-import { BEAT_MS, BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, chestOpens, featureBannerMs, giantTrail, powerPlan, powerShown, powerStats, readBoard, rewardPlan, spinStops, summonMoments, walkOf } from './playback.js';
+import { BEAT_MS, BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, chestOpens, featureBannerMs, giantTrail, powerPlan, powerShown, powerStats, readBoard, rewardPlan, sameBoost, spinStops, summonMoments, walkOf } from './playback.js';
 import { overlayAt } from './overlay.js';
 import { drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
@@ -1061,6 +1061,7 @@ function normalize(raw) {
     legion: isObj(s.legion) ? s.legion : null,
     coffins: Math.max(0, Math.trunc(num(s.coffins))),
     bossTrail: isObj(s.bossTrail) ? s.bossTrail : null,
+    boost: isObj(s.boost) ? s.boost : null,
     held: isObj(s.held) ? s.held : null,
     payIn: isObj(s.payIn) ? s.payIn : null,
   };
@@ -2331,15 +2332,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     return false;
   }
 
-  /** The queue behind the soldier; `hidden` (a V7.2 Feature Spin) marks each soldier whose boosts are still hidden with "?". */
-  function drawQueue(queue, { slots, alphas, hidden = false } = {}) {
+  /** The queue behind the soldier; `hidden` (a V7.2 Feature Spin) marks each soldier whose boosts are still hidden with "?": one whose
+   *  power-up is not the Feature Spin's own (`boost`), so only in a round older than the shared power-up. */
+  function drawQueue(queue, { slots, alphas, hidden = false, boost = null } = {}) {
     for (let k = queue.length - 1; k >= 0; k--) {
       const slot = slots ? slots[k] : k;
       if (slot === null || slot > QUEUE_SHOWN - 1 + 0.999) continue;
       const a = 0.7 * clamp01(QUEUE_SHOWN - slot) * (alphas ? alphas[k] : 1);
       const at = queueAt(slot);
       drawSoldier(queue[k], at, { alpha: a, labels: 0 });
-      if (hidden && !queue[k].revived) {
+      if (hidden && !queue[k].revived && !sameBoost(boost, queue[k])) {
         // Drawn once the front soldier is (queueMarks), so its picture never covers a mark; at the alpha it has now.
         const sol = queue[k], ga = ctx.globalAlpha;
         const mark = () => hiddenMark(sol, at, a / 0.7);
@@ -2752,15 +2754,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       // the queue through the wheel and powers up there first (its march is its walk).
       const m = easeInOut(span(ms, walking.from, walking.to));
       if (k >= 0 && power && ms < power.wheel.end) {
-        drawQueue(st.queue, { hidden: legion });
+        drawQueue(st.queue, { hidden: legion, boost: st.boost });
         drawQueueCount(st.queue.length);
       } else if (k >= 0 && power) {
-        drawQueue(st.queue, { slots: st.queue.map((_, j) => (j === k ? null : j > k ? j - m : j)), hidden: legion });
+        drawQueue(st.queue, { slots: st.queue.map((_, j) => (j === k ? null : j > k ? j - m : j)), hidden: legion, boost: st.boost });
         drawQueueCount(st.queue.length - 1);
         powerUp(st, b, power, ms, st.queue[k], queueAt(Math.min(k, QUEUE_SHOWN)));
       } else if (k >= 0) {
         const slots = st.queue.map((_, j) => (j === k ? null : j > k ? j - m : j));
-        drawQueue(st.queue, { slots, hidden: legion });
+        drawQueue(st.queue, { slots, hidden: legion, boost: st.boost });
         drawQueueCount(st.queue.length - 1);
         const next = st.queue[k];
         const to = meetAt('soldier', next);
@@ -2768,12 +2770,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         drawSoldier(next, to, { walk: w.dx, dy: w.dy, alpha: lerp(0.7, 1, w.k), labels: span(t, 0.8, 1) });
         if (legion && !st.queue[k].revived) entryReveal(st.queue[k], st, t, 0.35); // it enters the fight: its boosts are revealed (a revived soldier's were shown at its summon)
       } else {
-        drawQueue(st.queue, { hidden: legion });
+        drawQueue(st.queue, { hidden: legion, boost: st.boost });
         drawQueueCount(st.queue.length);
       }
     } else {
       faded(worldFade, () => {
-        drawQueue(st.queue, { hidden: legion });
+        drawQueue(st.queue, { hidden: legion, boost: st.boost });
         drawQueueCount(st.queue.length + ((e === 'summon' && b.queued) || e === 'revive' ? 1 : 0));
       });
     }
@@ -3673,7 +3675,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const x = snap(lerp(at.x, queueTo.x, m));
         drawSoldier(b.soldier, at, { rise, dx: x - at.x, dy: -walkBob(t, m > 0 && m < 1), alpha: lerp(1, queueAlpha, m),
           labels: (1 - span(t, 0.5, 0.6)) * span(t, 0.35, 0.45), typeOnly: true });
-        if (m >= 1 && queueAlpha > 0) hiddenMark(b.soldier, queueTo);
+        if (m >= 1 && queueAlpha > 0 && !sameBoost(st.boost, b.soldier)) hiddenMark(b.soldier, queueTo);
       }
       return;
     }
@@ -3682,7 +3684,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const from = Math.max(L.laneX, queueAt(QUEUE_SHOWN + 1).x);
     const x = snap(lerp(from, queueTo.x, m));
     drawSoldier(b.soldier, queueTo, { dx: x - queueTo.x, dy: -walkBob(t, m < 1), alpha: span(t, 0, 0.2) * (m < 1 ? 0.8 : Math.max(queueAlpha, 1 - span(t, 0.85, 1))), labels: 0 });
-    if (queueAlpha > 0) hiddenMark(b.soldier, queueTo, span(t, 0.7, 0.85));
+    if (queueAlpha > 0 && !sameBoost(st.boost, b.soldier)) hiddenMark(b.soldier, queueTo, span(t, 0.7, 0.85));
   }
 
   /**

@@ -164,7 +164,9 @@ const powerKinds = (power) => (power.legion != null ? ['atk', 'hp', 'legion'] : 
 const plainToken = (power, kind) => (kind === 'legion' && power.legion < 1 ? { plain: true } : {});
 /**
  * The wheel and the power-up of a beat with `power` (annotate's: the first Feature Spin soldier's summon, full, or a
- * later fighter's takeover, short), in beat ms from the beat's start; null for any other beat. { full, rate (the
+ * later fighter's takeover, short), in beat ms from the beat's start; null for any other beat. A later fighter has the
+ * power-up the first one's wheel won (`shared`; the owner, 2026-12-19): no wheel (its moments are all 0), only the short
+ * one's tokens, 2300 ms. { full, shared, rate (the
  * wheel's speed, × the design's: 2 for both), pace (the power-up's: 2, or 1 for the short one; a duration of TL.power or
  * of the scene's effects takes 1 / pace of its ms), wheel (TL.power.wheel's moments at `rate`), tokens [{ kind, at (it
  * appears), arrive, roll [from, to], plain (only on one below ×1: plainToken) }], ready (READY FOR BATTLE's start; null
@@ -178,13 +180,14 @@ export function powerPlan(ev) {
   const full = ev.power.full === true;
   const rate = full ? P.full.rate : P.short.rate;
   const pace = full ? P.full.rate : 1;
-  const wheel = Object.fromEntries(Object.entries(P.wheel).map(([k, v]) => [k, v / rate]));
+  const shared = ev.power.shared === true;
+  const wheel = Object.fromEntries(Object.entries(P.wheel).map(([k, v]) => [k, shared ? 0 : v / rate]));
   const token = P.enter + P.fly; // from its drop to its arrival
   if (!full) {
     const at = wheel.end;
     const roll = [at + token, at + token + P.short.roll];
     const march = [roll[1], roll[1] + P.short.march];
-    return { full, rate, pace, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll], ...plainToken(ev.power, kind) })), ready: null, march, end: march[1] };
+    return { full, shared, rate, pace, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll], ...plainToken(ev.power, kind) })), ready: null, march, end: march[1] };
   }
   let t = wheel.end + P.lead / pace;
   const tokens = powerKinds(ev.power).map((kind) => {
@@ -195,7 +198,7 @@ export function powerPlan(ev) {
     return { kind, at, arrive, roll, ...plainToken(ev.power, kind) };
   });
   const march = [t + P.ready.hold / pace, t + (P.ready.hold + P.march) / pace];
-  return { full, rate, pace, wheel, tokens, ready: t, march, end: march[1] };
+  return { full, shared, rate, pace, wheel, tokens, ready: t, march, end: march[1] };
 }
 /**
  * Whether a tap on the battle window jumps beat `ev` (src/main.js) at beat ms `ms`: a power-up's, from its wheel's end
@@ -584,7 +587,7 @@ export function resultCount(r, ms) {
  */
 export function tapMarks(ev, speed = 1) {
   const power = powerPlan(ev);
-  if (power) return power.full ? [power.wheel.plate, power.wheel.end, power.ready, power.end] : [power.wheel.end, power.end];
+  if (power) return power.full ? [power.wheel.plate, power.wheel.end, power.ready, power.end] : power.shared ? [power.end] : [power.wheel.end, power.end];
   if (ev?.e === 'end' && isMax(ev.max)) return [MAXWIN.count[1], MAXWIN.len];
   const bigMarks = (big) => {
     const p = bigWinPlan(big.from, big.to);
@@ -612,7 +615,8 @@ export const BIG_BOOST = 1000;
  * bring the normal soldier back on exitFeature). `reels` stays the opening's; `featureReels` is the last Feature Spin
  * soldier's reels, shown in the reel box while Feature Spin plays (null before the first and after leaving).
  * `legion` is { count, strength } while a Feature Spin with coffins plays and `coffins` the ones still closed; `boss`
- * is { hp, maxHp, counter } while the Undead Lord is on the lane.
+ * is { hp, maxHp, counter } while the Undead Lord is on the lane. `boost` { hpMult, atkMult } is the power-up a V7.2
+ * Feature Spin's first soldier won, which the others share.
  *
  * What outlives a beat: `bossTrail` { from, age } is the Lord's health-bar trail (age: 1× ms since its contact, as of the
  * end of the last applied beat); `held` is a kill's reward waiting for its chests (from the kill to the last chest's
@@ -626,7 +630,7 @@ export const BIG_BOOST = 1000;
 export function initialState() {
   return { world: 'normal', reels: null, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
     streak: 0, streakMult: 100, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0, bossTrail: null,
-    held: null, payIn: null };
+    boost: null, held: null, payIn: null };
 }
 
 const TRAIL_END = TRAIL.boss.hold + TRAIL.boss.drain;
@@ -674,7 +678,10 @@ function fold(state, ev) {
       // A Feature Spin summon opens a coffin while any are closed (a War Horn Reinforcement comes after they are all open).
       const coffins = state.world === 'feature' && state.coffins > 0 ? state.coffins - 1 : state.coffins;
       const soldier = withMax(ev.soldier);
-      return ev.queued ? { ...state, coffins, queue: [...state.queue, soldier] } : { ...state, coffins, soldier, streak: 0, streakMult: 100 };
+      // The Feature Spin's power-up: its first soldier's.
+      const boost = state.boost ?? (state.world === 'feature' && state.legion && Number.isFinite(soldier.hpMult) && Number.isFinite(soldier.atkMult)
+        ? { hpMult: soldier.hpMult, atkMult: soldier.atkMult } : null);
+      return ev.queued ? { ...state, coffins, boost, queue: [...state.queue, soldier] } : { ...state, coffins, boost, soldier, streak: 0, streakMult: 100 };
     }
     case 'boss':
       return { ...state, monster: null, boss: { hp: ev.hp, maxHp: ev.hp, counter: ev.counter }, bossTrail: null };
@@ -721,7 +728,7 @@ function fold(state, ev) {
         : state.paused;
       return { ...state, paused,
         world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, streak: 0, streakMult: 100, monster: null,
-        boss: null, legion: null, coffins: 0, bossTrail: null };
+        boss: null, legion: null, coffins: 0, bossTrail: null, boost: null };
     }
     case 'fall':
       return { ...state, soldier: null };
@@ -732,9 +739,9 @@ function fold(state, ev) {
       return { ...state, soldier, streak: keptStreak ?? 0, streakMult: keptMult ?? 100, queue: state.queue.filter((_, k) => k !== at) };
     }
     case 'exitFeature': {
-      if (state.paused.length === 0) return { ...state, soldier: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null };
+      if (state.paused.length === 0) return { ...state, soldier: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null, boost: null };
       const p = state.paused[state.paused.length - 1];
-      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null,
+      return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null, boost: null,
         soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage, streak: p.streak ?? 0, streakMult: p.streakMult ?? 100 };
     }
     default: // anything unknown
@@ -761,7 +768,7 @@ function fold(state, ev) {
  * `from` is the highest such big win's `to`. The boss beat has `tier` (its Giant's, for the bar's title): one without it
  * gets the Feature Spin's; and `banner` (bossBanner): the reward and the highest Treasure its banner quotes. A V7.2
  * Feature Spin's first opening soldier (its summon, queued false, as the legion's coffins open) and each later fighter
- * that takes over (not a revived one) get `power` (powerOf): the enhancement wheel and the power-up, full and short
+ * that takes over (not a revived one) get `power` (powerOf): the enhancement wheel and the power-up, full and short (without a wheel when it is the first one's: `shared`)
  * (Part 3 Task 8). Every other event is the same object. `rules`: the round's rules (null for the defaults), for the
  * banners that quote them.
  */
@@ -805,7 +812,10 @@ export function annotate(events, rules = RULES) {
       stageUp = null;
       const { power: _, ...rest } = ev;
       const taker = was.world === 'feature' && was.legion != null ? was.queue.find((q) => q.id === ev.soldier) : null;
+      // One with the power-up the Feature Spin's first wheel won (every one since 2026-12-19) has no wheel of its own
+      // (`shared`); in an older round each soldier drew its own.
       const power = taker && taker.revived !== true ? powerOf(false, was, taker, rules) : null;
+      if (power && sameBoost(was.boost, taker)) power.shared = true;
       out.push(power ? { ...rest, power } : 'power' in ev ? rest : ev);
     } else if (ev?.e === 'kill') {
       const { boss, ...ahead } = { chests: chestsAfter(events, i), stage: stageAhead(events, i, s.stage), boss: events[i + 1]?.e === 'boss' };
@@ -884,6 +894,8 @@ function featureResult(ev, feature, total, celebrate, flips) {
   return result;
 }
 
+/** Whether soldier `sol` has the power-up `boost` (state.boost). */
+export const sameBoost = (boost, sol) => boost != null && sol?.hpMult === boost.hpMult && sol?.atkMult === boost.atkMult;
 /**
  * A Feature Spin soldier's wheel and power-up (annotate): { full, tier, atk, hp (its multipliers: atkMult and hpMult
  * / 100), legion (its Legion Strength / 100, null at ×1), table (wheelTable) }; null without a tier or multipliers.

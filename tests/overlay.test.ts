@@ -612,12 +612,14 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
   const deg = (r: number) => (r * 180) / Math.PI
   const hero = (id: number, extra: object = {}) =>
     ({ id, type: 1, level: 1, hp: 2_304, atk: 1_056, hpMult: 600, atkMult: 800, strength: 120, revived: false, ...extra })
+  /** A later soldier's beat as in a round older than the shared power-up (2026-12-19), when each drew its own: with its own wheel. */
+  const own = (b: any) => { if (!b.power?.shared) return b; const { shared: _, ...power } = b.power; return { ...b, power } }
   /** A Feature Spin of `tier` opening with soldier 1 (`extra`), then soldier 2 taking over: [full summon, short takeover]. */
   const wheels = (tier: number, extra: object = {}, rules?: any) => {
     const a = annotate([{ e: 'enterFeature', tier }, { e: 'legion', tier, count: 2, strength: 120 },
       { e: 'summon', world: 'feature', soldier: hero(1, extra), queued: false }, { e: 'summon', world: 'feature', soldier: hero(2, extra), queued: true },
       { e: 'fall', soldier: 1 }, { e: 'takeover', soldier: 2 }], rules)
-    return [a[2], a[5]]
+    return [a[2], own(a[5])]
   }
   const [full, short] = wheels(3)
   const at = (beat: any, ms: number, speed = 1) => overlayAt(st, beat, ms / beatMs(beat, speed), speed)
@@ -757,6 +759,9 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
       expect(at(short, ms, speed), `${ms} at ${speed}×`).toBeNull()
       expect(callsAt(short, ms, { speed }).active, `${ms} at ${speed}×`).toBe(false)
     }
+    // a later soldier with the first one's power-up: no wheel at all
+    const shared = { ...short, power: { ...short.power, shared: true } }
+    for (const ms of [0, 500, 2000]) expect(callsAt(shared, ms).active, `${ms}`).toBe(false)
     expect(overlayAt(st, full, 1, 1)).toBeNull()
     // the overlay that showed the wheel clears and hides as the wheel ends
     const calls: Call[] = []

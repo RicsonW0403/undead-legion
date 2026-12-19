@@ -10,7 +10,7 @@ The rules are V7.2's: V6.1 plus Conquest and a Boss fight against the Armored Gi
 (`docs/superpowers/specs/2026-12-12-undead-legion-v72-design.md`) extends the V6.1 design
 (`docs/superpowers/specs/2026-12-11-undead-legion-v61-design.md`) and the first design
 (`docs/superpowers/specs/2026-12-10-undead-legion-design.md`); every table is in `spec/undead-legion-settings.json`;
-the measured return is in `docs/rtp/2026-12-12-v7.2.md`; deploying is `docs/deploy.md`.
+the measured return is in `docs/rtp/2026-12-19-shared-power-up.md`; deploying is `docs/deploy.md`.
 
 ```
 npm install
@@ -95,9 +95,10 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 - **Feature Spin** has two phases. It is entered from the reels, a purple chest or a buy, at tier 1, 2 or 3.
   - **Conquest.** The tier's table (`featureSoldiers.count`) draws 1 to 4 opening soldiers; each opening soldier takes
     **Legion Strength** (`featureSoldiers.strength`, by tier and count; a lone soldier is stronger than each of four),
-    then a Boost (×2 to ×12, from the tier's own row of weights) and an attack floor (`minAtk`). The soldiers fight the
+    and an attack floor (`minAtk`). One **Boost** (HP and ATK, each ×2 to ×12, from the tier's own row of weights) is drawn
+    as the Feature Spin starts and shared by every soldier in it, Reinforcements too (the owner, 2026-12-19). The soldiers fight the
     Feature Spin monsters (the same undead, in hell) in turn: a soldier who falls leaves its wounded monster to the next.
-    A purple chest adds a Reinforcement (a Boost, no Legion Strength) to the back of the queue:
+    A purple chest adds a Reinforcement (the shared Boost, no Legion Strength) to the back of the queue:
     the reels spin and land on the soldier who joins (the spin only shows the soldier already drawn). When the kills reach the
     tier's quota (15 / 25 / 35, `boss.quota`) the Boss fight starts.
   - **Boss fight.** The soldiers trade blows with the **Armored Giant** (HP 4,320 / 9,890 / 26,090; it strikes back for
@@ -111,7 +112,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   - When Feature Spin ends the normal world resumes with a fresh monster if it came from a purple chest; a round that
     opened on Feature Spin ends there.
 - **Buy Feature.** The Buy Feature button (in the bottom panel beside Spin, showing the cheapest tier's cost) opens a
-  dialog with three cards: Feature Spin tier 1, 2 or 3 for **95×, 248× or 512×** the bet. Each card has the tier's
+  dialog with three cards: Feature Spin tier 1, 2 or 3 for **95×, 248× or 524×** the bet. Each card has the tier's
   Armored Giant, SOLDIERS (how many it can bring), KILLS TO BOSS, BOSS REWARD (the Clear Prize) and a price button with
   the cost in coins, all from the live rules; the card under the pointer or the keyboard grows to 1.05× and glows, and
   its price breathes. Under them a note says that most buys win back less than their price. A buy skips the opening
@@ -242,8 +243,9 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
   aura and a chime, but a LEGION token below ×1, which makes the soldier weaker, is plain grey: the numbers roll down
   and that is all. The full one takes about 13 s real (11.4 s without a LEGION token), always at 1×: `TL.power` holds
   the design's times, and it plays them all twice as fast (`TL.power.full.rate`). Each later soldier that takes over
-  gets a short one at the battle's speed (about 8.6 s real at 1×): the same wheel, then every token at once; a revived
-  soldier gets none. The wheel takes the taps on the whole page (a tap jumps to its result, then to its end); after it
+  has the same boost, so there is no second wheel: its tokens fly in at once, at the battle's speed (about 3.5 s real at
+  1×); a revived soldier gets none. (In a round from before 2026-12-19, watched from History, each soldier had its own
+  boost: a "?" over it in the queue, and a short wheel as it took over.) The wheel takes the taps on the whole page (a tap jumps to its result, then to its end); after it
   every button works, and a tap on the battle window skips ahead (to READY FOR BATTLE, then to the end).
 - **The Feature result** closes a Feature Spin, full screen. "BOSS DEFEATED": MONSTERS SLAIN, BOSS REWARD (the Clear
   Prize), GIANT'S TREASURE (flipping through the Treasure's values to the one drawn) and BOSS TOTAL come one by one;
@@ -323,8 +325,8 @@ Blank: 77.21%. A soldier opening is 22.70% of spins and a Feature Spin opening 0
 | 4 | 400 to 500 / 0.80 to 0.91 | 600 to 750 / 2.16 to 2.70 |
 | 5 | 520 to 615 / 0.93 to 1.03 | 780 to 923 / 2.80 to 3.32 |
 
-Feature Spin soldiers draw their type (60 / 30 / 10%) and level (60 / 30 / 10%) independently; the HP and attack
-boost comes from the tier's row:
+Feature Spin soldiers draw their type (60 / 30 / 10%) and level (60 / 30 / 10%) independently; the one HP and
+attack boost they share comes from the tier's row:
 
 | Feature Spin tier | ×2 | ×4 | ×6 | ×8 | ×10 | ×12 |
 |---|---|---|---|---|---|---|
@@ -337,24 +339,24 @@ their own tier (24.53%).
 
 ### RTP
 
-The V7.2 targets are **94.81%** total, **66.40%** normal and **28.40%** Feature Spin, and each Buy Feature returns
-under 95% of its price. Measured with `node tools/simulate.mjs 100000000 1` and, per tier,
-`node tools/simulate.mjs 10000000 1 --buy=T` (seed 1; the report is `docs/rtp/2026-12-12-v7.2.md`):
+The sheet's V7.2 targets are **94.81%** total, **66.40%** normal and **28.40%** Feature Spin, and each Buy Feature
+returns under 95% of its price. The shared power-up (2026-12-19) is the owner's change to the sheet, and raised the tier 3
+price from 512× to 524×. Measured with `node tools/simulate.mjs 100000000 1 --caps=500000` and, per tier,
+`node tools/simulate.mjs 10000000 1 --buy=T` (seed 1; the report is `docs/rtp/2026-12-19-shared-power-up.md`, the sheet's
+own rules are in `docs/rtp/2026-12-12-v7.2.md`):
 
-| | measured (± 1 se) | V7.2 |
+| | measured (± 1 se) | V7.2 sheet |
 |---|---|---|
-| total | 94.63% ± 0.15% | 94.81% |
+| total | 94.61% ± 0.15% | 94.81% |
 | normal | 66.41% ± 0.03% | 66.40% |
-| Feature Spin | 28.22% ± 0.14% | 28.40% |
-| Buy tier 1 / 2 / 3 mean (prices 95× / 248× / 512×) | 89.903× / 234.914× / 484.025× | see the report |
-| Buy tier 1 / 2 / 3 RTP | 94.635% / 94.723% / 94.536% | 94.7 / 94.7 / 94.6% |
+| Feature Spin | 28.20% ± 0.14% | 28.40% |
+| Buy tier 1 / 2 / 3 mean (prices 95× / 248× / 524×) | 88.961× / 233.657× / 495.642× | 90.0 / 235.0 / 484.5× |
+| Buy tier 1 / 2 / 3 RTP | 93.643% / 94.217% / 94.588% | 94.7 / 94.7 / 94.6% (at 512×) |
 
-- **The parameters were not tuned.** Every table is the sheet's; the figures are reported as measured. The report
-  lists two buy means (tiers 1 and 3) just beyond 2 se of the sheet's, which it traces to the sheet's own sampling
-  error; nothing was changed for it. The 5,000× cap was reached by 33 rounds in the 100M spins (none reached
-  10,000×); 0.19% of bought tier 3 rounds reached it.
-- **Cash RTP.** Money is rounded down once per round, so at the smallest bet (1 coin) the return is 94.57% (the
-  simulator prints it): the rounding costs 0.06 points, less at bigger bets.
+- **Only the tier 3 price was changed for the return.** Every table is the sheet's. The 5,000× cap was reached by 29
+  rounds in the 100M spins; 0.20% of bought tier 3 rounds reached it.
+- **Cash RTP.** Money is rounded down once per round, so at the smallest bet (1 coin) the return is 94.56% (the
+  simulator prints it): the rounding costs 0.05 points, less at bigger bets.
 - **Not for real money.** The source says real-money use needs an independent maths and compliance review. This game
   is for demo coins and the games site's play coins only, and its figures have had no such review.
 
