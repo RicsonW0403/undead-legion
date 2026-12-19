@@ -914,23 +914,23 @@ function wheelTable(rules, tier, drawn) {
 
 /**
  * The beats as the player plays them: annotate's, with the recruitment spins put in. In a V7.2 Feature Spin the reels
- * spin up each opening soldier, then come up empty; and a purple chest's soldier (the owner, 2026-12-19) is spun up
- * too, right after its chest, at the battle's speed (`reinforcement`). These cosmetic draws never consume game RNG: the
+ * spin up each opening soldier, then come up empty; and a purple chest's or the War Horn's soldier (the owner,
+ * 2026-12-19) is spun up too, right after the chest or the horn, at the battle's speed (`reinforcement`). These cosmetic draws never consume game RNG: the
  * soldier is the round's own. annotate stays one-to-one for tools that address the original event indexes.
  */
 export function playbackBeats(events, rules) {
   const beats = [];
   let remaining = 0;
-  let chest = false; // the beat before was a Feature chest
+  let called = false; // the beat before was a Feature chest or the War Horn: a soldier comes
   for (const ev of annotate(events, rules)) {
-    const fromChest = chest;
-    chest = ev?.e === 'featureChest';
+    const reinforced = called;
+    called = ev?.e === 'featureChest' || ev?.e === 'horn';
     const spins = (seed, more = {}) => {
       const draw = seededDraw(seed);
       return result => ({ e: 'reels', world: 'feature', recruit: true, ...more, cells: layoutReels(result, draw) });
     };
     if (ev?.e === 'legion') remaining = ev.count;
-    else if (fromChest && ev?.e === 'summon' && ev.reinforcement === true) {
+    else if (reinforced && ev?.e === 'summon' && ev.reinforcement === true) {
       const { id, type, level } = ev.soldier;
       beats.push(spins(id * 7919 + level * 101 + type, { reinforcement: true })({ kind: 'soldier', type, level }));
     } else if (remaining > 0 && ev?.e === 'summon' && ev.world === 'feature') {

@@ -134,8 +134,8 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
       multiplies it; the reward then waits while the kill's chests drop and play their effects; a gold chest's rate flies
       to it and multiplies it too; only then does it fly to TOTAL. The gold chest's multiplier is no longer shown before
       it opens. Plain kills keep their timing and the round stays within the 33 s limit (p90 at 1×).
-      Also 2026-12-19: a purple chest in Feature Spin spins the reels for its soldier, as the opening legion's are, at the
-      battle's speed; it lands on the soldier the round drew, with no empty spin after it. A War Horn's still walks in.
+      Also 2026-12-19: a purple chest in Feature Spin and the War Horn spin the reels for their soldier, as the opening legion's are, at the
+      battle's speed; it lands on the soldier the round drew, with no empty spin after it.
     - **Feature result:** "BOSS DEFEATED", then rows 0.35 s apart: MONSTERS SLAIN · n, BOSS REWARD, GIANT'S TREASURE
       (flipping ×? → its value; this is now the treasure reveal), BOSS TOTAL. Then TOTAL WIN rolls up, and COLLECT
       breathes, ending on a tap or after 3 s. The Giant's fall still plays before it, but the "Armored Giant falls!" and
