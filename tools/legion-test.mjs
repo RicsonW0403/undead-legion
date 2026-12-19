@@ -2627,10 +2627,10 @@ const P3_SHOTS = [
     return [`the next soldier takes over with the same ${S.atkMult(first.atk)} and ${S.hpMult(first.hp)}, with no wheel`,
       !start.overlay && !f.overlay && missingOf(f, [S.atkMult(first.atk), S.hpMult(first.hp)]).length === 0, JSON.stringify({ start: start.overlay, power: ev.power })];
   } },
-  // a purple chest's soldier is spun up on the reels, in the middle of the battle
-  { screen: 'recruit', phase: 'chest', round: 'legendary', at: (b) => { const n = b.findIndex((x) => x.recruit && x.reinforcement); return { n, ms: beatMs(b[n]) - 10 }; }, see: ({ ev, beats, n }) => {
+  // a Reinforcement (a purple chest's or the War Horn's) is spun up on the reels, in the middle of the battle
+  { screen: 'recruit', phase: 'reinforcement', round: 'legendary', at: (b) => { const n = b.findIndex((x) => x.recruit && x.reinforcement); return { n, ms: beatMs(b[n]) - 10 }; }, see: ({ ev, beats, n }) => {
     const read = readBoard(ev.cells), { soldier } = beats[n + 1];
-    return ['the reels, spun by the chest before them, land on the soldier who then joins', beats[n - 1].e === 'featureChest' && read.win === soldier.type && read.level === soldier.level, JSON.stringify({ read, soldier })];
+    return [`the reels, spun by the ${beats[n - 1].e} before them, land on the soldier who then joins`, ['featureChest', 'horn'].includes(beats[n - 1].e) && read.win === soldier.type && read.level === soldier.level, JSON.stringify({ read, soldier })];
   } },
   { screen: 'walk', phase: 'monster', round: 'big', at: (b) => { const n = firstMonster(b), w = walkOf(b[n]); return { n, ms: (w.from + w.to) / 2 }; }, see: async ({ page, f, n, ev, ms }) => {
     const w = walkOf(ev);
