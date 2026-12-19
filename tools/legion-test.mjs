@@ -2560,7 +2560,8 @@ const P3_SHOTS = [
     const rest = boxOf(await p3Draw(page, n, POPUP.bump[1] - POPUP.bump[0] + 50, ev), total);
     await p3Draw(page, n, ms, ev);
     const b = boxOf(f, total), grown = b && rest ? b.px / rest.px : NaN;
-    return [`TOTAL is the new ${total}, bumped to ${grown.toFixed(2)}×`, grown > 1.07 && grown < 1.16 && Math.abs(b.x1 - rest.x1) <= 3, JSON.stringify({ b, rest })];
+    return [`TOTAL is the new ${total}, bumped to ${grown.toFixed(2)}×`, grown > 1.07 && grown < 1.16 && Math.abs(rest.x1 - b.x1 - 0.38 * (b.px - rest.px)) <= 1.5, // its frame grows inward from the right edge, its padding (0.38 of the letters) too
+      JSON.stringify({ b, rest })];
   } },
   { screen: 'giant', phase: 'hit', round: 'legendary', at: (b) => ({ n: bossHitAt3(b, false), ms: TL.hit.contact + 180 }), see: async ({ page, f, ev, before }) => {
     const missing = missingOf(f, [S.giantBar(before.featureTier), S.lordHp(ev.bossHp, before.boss.maxHp), S.lordDamage(ev.dmg)]);
@@ -2594,10 +2595,10 @@ const P3_SHOTS = [
   // the LEGION token: plain grey below ×1 (the soldier gets weaker), purple above it
   tokenShot('legion', '#a89fb8', { is: (p) => p.legion < 1 }), tokenShot('legion', '#b46aff', { phase: 'legion-up', round: 'legionUp', is: (p) => p.legion > 1 }),
   { screen: 'power', phase: 'ready', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).ready + 300 }; }, see: async ({ page, f, ev }) => {
-    const b = boxOf(f, S.readyForBattle);
+    const b = boxOf(f, S.readyForBattle), hp = S.lordHp(ev.soldier.hp, ev.soldier.hp);
     const edge = b ? (await p3Pixels(page, 'scene', b.x0 - b.px, centreOf(b).y, b.px, 1))[0] : [];
     return [`"${S.readyForBattle}" in its gold border, the soldier at its own ATK and HP`, !!b && edge.some((p) => isRgb(p, '#ffd04a'))
-      && missingOf(f, [S.soldierLine(ev.soldier.type, ev.soldier.level, String(ev.soldier.atk)), S.lordHp(ev.soldier.hp, ev.soldier.hp)]).length === 0, JSON.stringify(b)];
+      && missingOf(f, [`${S.wheelTag.atk} ${ev.soldier.atk}`, S.soldierPower]).length === 0 && [hp, hp.replace(/[ ,]/g, '')].some((x) => boxOf(f, x)), JSON.stringify(b)]; // beside the panel: its ATK alone, its HP closed up where it must
   } },
   { screen: 'walk', phase: 'monster', round: 'big', at: (b) => { const n = firstMonster(b), w = walkOf(b[n]); return { n, ms: (w.from + w.to) / 2 }; }, see: async ({ page, f, n, ev, ms }) => {
     const w = walkOf(ev);
