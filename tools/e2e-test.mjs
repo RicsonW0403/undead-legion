@@ -93,10 +93,11 @@ try {
 <div id="bar">HUB</div><iframe id="game" style="width:390px;height:760px;border:0"></iframe>
 <script>
   window.__msgs = [];
+  window.__starts = []; // hub:loading and hub:ready, kept apart from the round's messages
   window.__other = [];
   const frame = document.getElementById('game');
   addEventListener('message', e => {
-    if (e.origin === ${JSON.stringify(gameOrigin)} && e.source === frame.contentWindow) window.__msgs.push(e.data);
+    if (e.origin === ${JSON.stringify(gameOrigin)} && e.source === frame.contentWindow) (/^hub:(loading|ready)$/.test(e.data?.type) ? window.__starts : window.__msgs).push(e.data);
     else window.__other.push({ origin: e.origin, data: e.data });
   });
   window.openGame = url => { frame.src = url; };
