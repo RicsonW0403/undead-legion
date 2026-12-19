@@ -47,7 +47,7 @@ export const TL = {
   power: {
     wheel: { pop: 450, start: 700, outer: 4300, inner: 5500, flash: 350, plate: 5850, platePop: 400, end: 6800, stud: 120, blink: 90 },
     turns: [6, 7], lead: 800, enter: 550, fly: 550, roll: { atk: 800, hp: 900, legion: 700 }, wait: 450,
-    scale: [1, 1.08, 1.14, 1.2], grow: 350, shrink: 300, bar: { hp: 1.9, legion: 2.2 }, ready: { pop: 450, hold: 1600 }, march: 1200,
+    scale: [1, 1.08, 1.14, 1.2], grow: 350, shrink: 300, ready: { pop: 450, hold: 1600 }, march: 1200,
     short: { rate: 2, roll: 600, march: 600 },
   },
 };
@@ -213,7 +213,7 @@ export function powerStats(power, sol) {
 }
 /**
  * What the power-up `plan` (powerPlan) shows `ms` beat ms into its beat, the numbers from `stats` (powerStats): { atk,
- * hp (the label's numbers, rolling 1 − (1 − k)³), bar (the HP bar's width, × a fighter's), scale (the soldier's), aura
+ * hp (the label's numbers, rolling 1 − (1 − k)³), scale (the soldier's), aura
  * (the last token in: 'atk' | 'hp' | 'legion', 'ready' from READY, null before the first and from the march), arrived
  * (how many tokens are in) }. Rolls that share their time (the short one's) run as one.
  */
@@ -243,16 +243,13 @@ export function powerShown(plan, stats, ms) {
   const atk = Math.round(run(stats.atk[0], stages({ atk: stats.atk[1], legion: stats.atk[2] })));
   const hp = Math.round(run(stats.hp[0], stages({ hp: stats.hp[1], legion: stats.hp[2] })));
   const marching = ms >= plan.march[0];
-  const back = k01((ms - plan.march[0]) / (plan.march[1] - plan.march[0]));
-  const wide = run(1, stages({ hp: P.bar.hp, legion: P.bar.legion }));
-  const bar = marching ? wide + (1 - wide) * back : wide;
   const inSoFar = plan.tokens.filter((tk) => ms >= tk.arrive);
   const arrived = inSoFar.length;
   let scale = 1;
   inSoFar.forEach((tk, n) => { scale += (P.scale[Math.min(n + 1, P.scale.length - 1)] - scale) * k01((ms - tk.arrive) / P.grow); });
   if (marching) scale += (1 - scale) * k01((ms - plan.march[0]) / P.shrink);
   const aura = marching || !arrived ? null : plan.ready != null && ms >= plan.ready ? 'ready' : inSoFar.at(-1).kind;
-  return { atk, hp, bar, scale, aura, arrived };
+  return { atk, hp, scale, aura, arrived };
 }
 
 /**

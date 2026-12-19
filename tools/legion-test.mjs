@@ -34,7 +34,7 @@
 // - the hit feel (FX Part 1), at 390×844 and 844×390: forced rounds (tools/force-round.mjs counter, crit, chest,
 //   stage, feature, woundedHeal, boss) held on one beat with ?beat=, then drawn at a ms into it with
 //   __legion.show(n, ms / beatMs(playbackBeats(events)[n])) and checked on that frame's canvas texts: a hit's −n, the crit's
-//   "Critical! One hit!", the counter's −n, the kill's reward, the stage banner and the boss banner (their three lines,
+//   "CRIT!", the counter's −n, the kill's reward, the stage banner and the boss banner (their three lines,
 //   Part 3 Task 6), each chest's flight (heal, gold,
 //   Feature) and landing, the white trail (the monster's new HP, as "hp / max") and a heal's pale-green gain on a wounded
 //   soldier (the healed HP over its summon HP); at 320×568 the type lines over both heads. Shots: shots/fx-<name>-<size>.png.
@@ -1086,7 +1086,7 @@ const hpMax = (f, first) => Math.max(1, first ?? f.maxHp ?? f.hp ?? 1);
 /** Each shot: the round (a tools/force-round.mjs shape), the beat and the ms into it (1×), and the texts the canvas must draw then. */
 const FX_SHOTS = [
   { name: 'hit', shape: 'counter', at: (b) => ({ n: struckAt(b), ms: 300 }), texts: (ev) => [S.damage(ev.dmg)] },
-  { name: 'crit', shape: 'crit', at: (b) => ({ n: normalCrit(b), ms: 320 }), texts: () => [S.critKill] },
+  { name: 'crit', shape: 'crit', at: (b) => ({ n: normalCrit(b), ms: 320 }), texts: () => [S.critShout] },
   { name: 'counter', shape: 'counter', at: (b) => ({ n: firstAt(b, (x) => x.e === 'counter'), ms: 340 }), texts: (ev) => [S.damage(ev.dmg)] },
   { name: 'kill', shape: 'chest', at: (b) => ({ n: firstAt(b, (x) => x.e === 'kill'), ms: 250 }), texts: (ev) => [S.reward(mult(ev.pay))] },
   // the stage banner at its hold (in over 300–600 ms), and the boss banner at its (0–300 in)

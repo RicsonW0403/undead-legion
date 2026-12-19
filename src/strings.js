@@ -100,7 +100,6 @@ Object.assign(S, {
 });
 Object.assign(S, {
   // FX Part 1: the hit feel's words over the fighters (B3, B4, K4–K6).
-  critKill: 'Critical! One hit!',
   /** A hit on the Armored Giant: "−24,829" (a crit's too, under its "CRIT!"). */
   lordDamage: (n) => `−${grouped(n)}`,
 });
@@ -133,6 +132,9 @@ Object.assign(S, {
   wheelPlate: (atk, hp) => `${S.atkMult(atk)}${S.wheelGap}${S.hpMult(hp)}`,
   /** The Legion Strength token (a number: 1.2): "LEGION ×1.20". */
   legionToken: (x) => `LEGION ${strengthX(Math.round(x * 100))}`,
+  soldierPower: 'SOLDIER POWER-UP',
+  powerFactor: x => `Both stats ${strengthX(Math.round(x * 100))}`,
+  powerStep: (i, kind) => `STEP ${i} · ${kind.toUpperCase()}`,
   readyForBattle: 'READY FOR BATTLE',
 });
 /** A multiplier without trailing zeros, grouped: 1.69 → "×1.69", 1.3 → "×1.3", 1234.5 → "×1,234.5". */

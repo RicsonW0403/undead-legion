@@ -25,8 +25,8 @@
 // V7.2 Feature Spin (a `legion` beat sets state.legion; a V6.1 script has none and plays as it did): each winning spin
 // raises its soldier with its type line only. Queued soldiers show "?" for their boosts, which are revealed when the
 // soldier enters the fight (the first opening summon, each takeover): annotated, by its power-up (Part 3 Task 8,
-// powerUp: after the overlay's enhancement wheel the ATK, HP and LEGION tokens fly into it, its numbers roll, its HP
-// bar stretches, READY FOR BATTLE, and it marches to the middle), else by popups beside it. Reinforcements walk to the
+// powerUp: after the overlay's enhancement wheel the ATK, HP and LEGION tokens fly into it, its numbers roll,
+// READY FOR BATTLE, and it marches to the middle), else by popups beside it. Reinforcements walk to the
 // back of the queue with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back.
 // The Undead Lord (the Armored Giant, twice a monster's height) fills the lane right of the middle, where it rises;
 // its bar spans the window's top (Part 3 Task 5: "ARMORED GIANT · TIER n" and its HP,
@@ -206,6 +206,9 @@ export function computeLayout(W, H, dpr, lineRoom = 0) {
   L.laneX = win.x + FRAME * s;
   L.laneW = win.w - 2 * FRAME * s;
   L.laneBottom = win.y + win.h - FRAME * s;
+  // Use spare sky for the prominent total without reducing the fighters' minimum room.
+  const spareSky = Math.max(0, win.h - winH(s));
+  L.hudH += Math.min(Math.floor(spareSky * 0.25), Math.max(0, Math.round(L.laneW * 0.066) - L.hudH));
   const inside = L.laneBottom - L.laneTop - L.hudH;
   const ground = below(s) + Math.round(clamp((inside - laneH(s)) * (landscape ? 0.45 : 0.3), 0, (landscape ? 40 : 24) * s));
   L.py = L.laneBottom - ground - (PLATFORM_H + 2) * s; // platform tops
@@ -752,14 +755,14 @@ const VIGNETTE_MS = 250; // B4: the counter's red vignette
 /**
  * The Armored Giant's bar and its hits (Part 3 Task 5, the demo's `boss`): the track and its rings, the red fill with
  * its stripes (28 of 32 red) and its light and dark rows, the pale ghost; the fill drops over `drop` ms from contact.
- * A crit: "CRIT!" turned `tilt` degrees over its white number, both from the stop's end; the slash (`slashMs` from
+ * A crit: "CRIT!" level over its white number, both from the stop's end; the slash (`slashMs` from
  * contact); the red flash over the window under the words (`flash`: from the stop's end, `peak` alpha easing out).
  */
 const GIANT = {
   ring: '#8a2020', border: '#07040a', track: '#2a0608', glow: 'rgba(255, 40, 30, .3)',
   fill: '#ff3a2a', stripe: '#c8201a', light: '#ff8a6a', dark: '#8a1010', ghost: '#fff3b0',
   title: '#ff3a2a', hp: '#efe6d2', crit: '#ff2a1a', number: '#ffffff', outline: '#07040a', slash: ['#ffffff', '#ffd04a'],
-  drop: 120, tilt: -8, slashMs: 220, flash: { ms: 260, peak: 0.95, rgb: '255, 58, 42' },
+  drop: 120, slashMs: 220, flash: { ms: 260, peak: 0.95, rgb: '255, 58, 42' },
 };
 const FALL_GRAY = 0.65; // B9: the window desaturated to 35 %
 
@@ -1228,7 +1231,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    */
   function risingTo(lines, ceil, rise = 40) {
     const { h, last } = stackOf(lines);
-    const drop = clamp(L.py + PLATFORM_H * L.s - (ceil + h), 0, Math.round(rise * L.sp));
+    const drop = clamp(L.py + PLATFORM_H * L.s - (ceil + h), Math.round(20 * L.sp), Math.round(rise * L.sp));
     return ceil + drop + h - last / 2;
   }
   /**
@@ -1236,27 +1239,19 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * `stroke` where not the default face), the last centred at (x, y), `age` ms after they appeared. Each pops to its
    * `pop` scale and back over the first 120 ms; together they rise `rise` spec px over `life` ms (ease-out) and fade
    * over its last quarter. Each line stays between `left` and `right` (device px; the lane, by default) where it fits,
-   * and the stack's top no higher than `ceil` (under the stats bar, by default: the stack moves down whole). `tilt`
-   * (degrees) turns the stack about its centre; its top then keeps under `ceil` by the rise of its widest line's end.
+   * and the stack's top no higher than `ceil` (under the stats bar by default).
    */
-  function floatLines(lines, x, y, age, { life = 800, rise = 40, left = null, right = null, ceil = null, tilt = 0 } = {}) {
+  function floatLines(lines, x, y, age, { life = 800, rise = 40, left = null, right = null, ceil = null } = {}) {
     if (!(age >= 0 && age < life) || !lines.length) return;
     const gap = lineGap();
     const { rows, h, last } = stackOf(lines);
-    const turn = (tilt * Math.PI) / 180;
-    const widest = () => Math.max(...rows.map(r => textWidth(r.str, Math.round(r.size * Math.max(1, r.pop ?? 1)), r.weight, r.family)));
-    const lift = turn ? Math.ceil((widest() / 2) * Math.abs(Math.sin(turn))) : 0;
-    let top = y + last / 2 - Math.round(easeOut(age / life) * rise * L.sp) - h;
-    top = Math.max(top, (ceil ?? L.laneTop + L.hudH + gap) + lift);
+    const ceiling = ceil ?? L.laneTop + L.hudH + gap;
+    const start = Math.max(ceiling, y + last / 2 - h);
+    const travel = Math.min(rise * L.sp, start - ceiling);
+    let top = start - easeOut(age / life) * travel;
     faded(1 - span(age, life * 0.75, life), () => {
-      if (turn) {
-        const cy = top + h / 2;
-        ctx.translate(x, cy);
-        ctx.rotate(turn);
-        ctx.translate(-x, -cy);
-      }
       for (const r of rows) {
-        const px = age < 120 ? Math.round(r.size * (1 + ((r.pop ?? 1) - 1) * Math.sin((Math.PI * age) / 120))) : r.size;
+        const px = !reduced() && age < 120 ? Math.round(r.size * (1 + ((r.pop ?? 1) - 1) * Math.sin((Math.PI * age) / 120))) : r.size;
         // Between `left` and `right` where it fits there, else anywhere in the lane (the lane wins: never clipped).
         const half = textWidth(r.str, px, r.weight, r.family) / 2;
         const laneLo = L.laneX + L.pad + half;
@@ -2008,7 +2003,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function drawLabels(box, side, { bar, number, type }) {
     const B = labelBlock(L);
     const size = typeSize ?? B.typeSize;
-    const room = side === 'left' ? soldierRoom() : side === 'right' ? monsterRoom() : L.laneW - 2 * midGap();
+    const room = bar?.compactAtk ? L.laneW * 0.25 : side === 'left' ? soldierRoom() : side === 'right' ? monsterRoom() : L.laneW - 2 * midGap();
     let hpSize = L.font;
     if (number != null) {
       if (textWidth(number, hpSize) > room) number = number.replaceAll(' ', '').replaceAll(',', '');
@@ -2052,10 +2047,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * The soldier's labels: its bar (fill `hp`, with `trail` or `gain`; `barW` wide, a fighter's by default), the HP
+   * The soldier's labels: its bar (fill `hp`, with `trail` or `gain`), the HP
    * shown (the gain while it shows), and "type · ATK n". A soldier appearing on its platform shows its type alone.
    */
-  function drawSoldierLabels(sol, box, { hp = sol.hp, trail = null, gain = null, typeOnly = false, barW } = {}) {
+  function drawSoldierLabels(sol, box, { hp = sol.hp, trail = null, gain = null, typeOnly = false, compactAtk = false } = {}) {
     const side = mid(box) < L.meetX ? 'left' : 'lane';
     if (typeOnly) {
       drawLabels(box, side, { bar: null, number: null, type: S.soldierLine(sol.type, levelOf(sol)) });
@@ -2066,14 +2061,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const max = Math.max(1, num(sol.initialHp, num(sol.maxHp, num(sol.hp, 1))));
     // A line too long for its room even at the least size drops its ATK.
     const full = S.soldierLine(sol.type, levelOf(sol), shownHp(sol.atk));
-    let type = full;
+    let type = compactAtk ? `${S.wheelTag.atk} ${shownHp(sol.atk)}` : full;
     if (side === 'left') {
       const size = typeSize ?? labelBlock(L).typeSize;
       if (textWidth(type, size) > soldierRoom()) type = full.replace(' · ', ' ');
       if (textWidth(type, size) > soldierRoom()) type = S.soldierLine(sol.type, levelOf(sol));
     }
     drawLabels(box, side, {
-      bar: { hp, max, color: '#4CFF7A', trail, gain, w: barW },
+      bar: { hp, max, color: '#4CFF7A', trail, gain, compactAtk },
       number: S.lordHp(Math.max(0, Math.round(num(shown))), max),
       type,
     });
@@ -2116,12 +2111,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * foot (degrees). `walk` (device px) moves it and its labels (its walk in); a lunge's `dx` leaves the labels where it
    * stands.
    */
-  function drawSoldier(sol, at, { frame, walk = 0, dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, typeOnly = false, barW } = {}) {
+  function drawSoldier(sol, at, { frame, walk = 0, dx = 0, dy = 0, alpha = 1, flash = 0, tint, sx = 1, sy = 1, rot = 0, labels = 1, hp, trail = null, gain = null, rise = 1, typeOnly = false, compactAtk = false } = {}) {
     const home = soldierArt(sol, at);
     if (!home) return;
     const rest = moved(home, walk, 0);
     drawFighter(soldierName(sol), rest, 'left', { frame, clock: home.x, dx, dy, alpha, flash, tint, sx, sy, rot, rise },
-      labels > 0 ? () => faded(labels, () => drawSoldierLabels(sol, rest, { hp: hp ?? sol.hp, trail, gain, typeOnly, barW })) : null);
+      labels > 0 ? () => faded(labels, () => drawSoldierLabels(sol, rest, { hp: hp ?? sol.hp, trail, gain, typeOnly, compactAtk })) : null);
   }
 
   /**
@@ -2498,9 +2493,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const left = L.laneX + L.pad;
     const right = L.laneX + L.laneW - L.pad;
     const PEAK = 1.18;
+    // Give the kill multiplier more weight than the damage it replaces.
+    const rewardSize = Math.max(specFont(42), Math.min(L.laneW * 0.08, (bottom - top) * 0.2));
     const measure = (k) => {
-      const value = Math.max(1, Math.round(specFont(30) * look.scale * k));
-      const size = Math.max(1, Math.round(specFont(16) * k));
+      const value = Math.max(1, Math.round(rewardSize * look.scale * k));
+      const size = Math.max(1, Math.round(rewardSize * 0.55 * k));
       const chip = look.chip ? { size, padX: Math.round(size * 0.4), padY: Math.round(size * 0.15), border: Math.max(1, Math.round(size * 0.14)) } : null;
       const chipW = chip ? textWidth(look.chip.str, size, 400, PIXEL) + 2 * (chip.padX + chip.border) : 0;
       const chipH = chip ? size + 2 * (chip.padY + chip.border) : 0;
@@ -2512,7 +2509,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (fit < 1) m = measure(fit);
     const hw = (m.w * PEAK) / 2;
     const hh = (m.h * PEAK) / 2;
-    let cx = clamp(mid(box), left + hw, Math.max(left + hw, right - hw));
+    const target = look.chip ? Math.max(mid(box), soldierRightEdge() + midGap() + hw) : mid(box);
+    let cx = clamp(target, left + hw, Math.max(left + hw, right - hw));
     let cy = clamp(box.top - 4 * L.s - m.h / 2, top + hh, Math.max(top + hh, bottom - hh));
     // The speed button in the window's top right corner: the popup steps aside to its left (as the monster's type line
     // does), or below it where the window is too narrow.
@@ -2962,8 +2960,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       return drawChest(chest, opening, at);
     };
-    // The Lord's damage numbers rise over its chest (a third of the way down).
-    const onLord = { x: Math.round((lord.left + lord.right) / 2), y: lord.top + Math.round((lord.feet - lord.top) / 3) };
+    // The Lord's damage numbers rise near the impact, to the left of its face.
+    const onLord = { x: mid(lord) - (lord.right - lord.left) * 0.18, y: bodyY(lord) };
     // The strike's and the counter's marks: the slash, star and claws in real ms from contact (they play through the
     // hit-stop), the debris on the animation's clock (it waits out the freeze); seeded by the blow (its damage and the HP
     // it left) and the kills so far.
@@ -2979,10 +2977,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       debris(seed, x, y, animAge, 1, crit ? TINT.crit : BONE_SHARD);
     };
     const hitNow = { age: ms - TL.hit.contact, animAge: sinceHit, seed: b ? seedOf(b.dmg, b.monsterHp ?? b.bossHp ?? b.soldierHp) : 0 };
-    // A hit's number over the monster, and over it a crit's words (a crit always kills: its words go on in the kill beat).
+    // Keep the two lines level and scale them with the battlefield, even on wide displays.
     const hitLines = (dmg, crit, alpha = 1) => {
-      const n = { alpha, str: S.damage(shownHp(dmg)), size: specFont(24), color: TINT.white };
-      return crit ? [{ str: S.critKill, size: specFont(32), color: TINT.crit, pop: 1.2 }, n] : [n];
+      const pixel = { weight: 400, family: PIXEL, stroke: GIANT.outline };
+      const unit = Math.min(L.laneW, (L.laneBottom - L.laneTop - L.hudH) * 2.2);
+      const amount = { ...pixel, alpha, str: S.lordDamage(Math.max(0, Math.round(num(dmg)))),
+        size: Math.round(unit * (crit ? 0.062 : 0.049)), color: GIANT.number, pop: 1.12 };
+      return crit ? [{ ...pixel, alpha, str: S.critShout, size: Math.round(unit * 0.09), color: GIANT.crit, pop: 1.15 }, amount] : [amount];
     };
     // A hit's or counter's numbers over the struck fighter's labels (`over`), when they rise their whole way under the
     // stats bar there; else (a short window, a tall fighter) over its body (`box`), on its side of the middle where they
@@ -2991,7 +2992,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const numbers = (lines, box, over, age, { ceil = heads, right = null, life }) => {
       const { h, last: lastH } = stackOf(lines);
       // Over the labels only when the stack can rise its whole way (floatLines' 40 spec px) there.
-      // A critical caption outlives the damage. Keep it below the reward for the entire hit.
       if (over && over.y + lastH / 2 - h - Math.round(40 * L.sp) >= (boss ? bossMeter().bottom : L.laneTop + L.hudH) + lineGap()) floatLines(lines, over.x, over.y, age, { right, life });
       else if (!over) floatLines(lines, L.laneX + L.laneW / 2, risingTo(lines, ceil), age, { ceil, life });
       else floatLines(lines, mid(box), risingTo(lines, ceil), age,
@@ -3019,7 +3019,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       case 'bossHit': {
         // K4 / K5 and Task 5 (the demo's `boss`), at the Giant as drawn (lordBox): a normal hit's slash and shards and
         // its white number; a crit's pixel slash for GIANT.slashMs from contact and its shards, then, once its stop is
-        // over, "CRIT!" in red turned GIANT.tilt degrees over its white number. Its damage grouped (the felling blow's
+        // over, "CRIT!" in red over its white number. Its damage grouped (the felling blow's
         // in full, as the event has it); Jersey with #07040a outlines.
         const kx = knocked(sinceHit, 4, 1).dx;
         const chest = Math.round(lord.top + (lord.feet - lord.top) * 0.4);
@@ -3034,16 +3034,16 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           ctx.fillStyle = `rgba(${GIANT.flash.rgb}, ${fx.flashRed})`;
           ctx.fillRect(L.laneX - reach, L.laneTop + L.hudH - reach, L.laneW + 2 * reach, L.laneBottom - L.laneTop - L.hudH + 2 * reach);
         }
-        const dmg = Math.max(0, Math.round(num(b.dmg)));
-        const pixel = { weight: 400, family: PIXEL, stroke: GIANT.outline };
-        const lines = b.crit
-          ? [{ str: S.critShout, size: specFont(48), color: GIANT.crit, pop: 1.15, ...pixel },
-            { str: S.lordDamage(dmg), size: specFont(34), color: GIANT.number, ...pixel }]
-          : [{ str: S.lordDamage(dmg), size: specFont(30), color: GIANT.number, ...pixel }];
+        const lines = hitLines(b.dmg, b.crit);
         const from = TL.hit.contact + (b.crit ? TL.hit.bossCritStop : 0);
         const ceil = Math.max(bossMeter().bottom, L.speedBottom ?? 0) + lineGap();
-        floatLines(lines, onLord.x, Math.max(onLord.y, risingTo(lines, ceil)), ms - from,
-          { ceil, life: lifeFrom(from), tilt: b.crit ? GIANT.tilt : 0 });
+        // Reserve the widest line at peak size so the pair rises on one fixed axis.
+        const half = Math.max(...lines.map(l => textWidth(l.str, Math.round(l.size * l.pop), l.weight, l.family))) / 2;
+        const x = clamp(b.crit ? L.laneX + L.laneW * 0.54 : onLord.x,
+          soldierRightEdge() + midGap() + half, L.laneX + L.laneW - L.pad - half);
+        const rise = 60;
+        floatLines(lines, x, Math.max(onLord.y, risingTo(lines, ceil, rise)), ms - from,
+          { ceil, rise, life: lifeFrom(from) });
         break;
       }
       case 'counter':
@@ -3062,7 +3062,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       case 'kill': {
         if (mon) {
-          // The killing hit's marks and number go on (its star, its shards, "Critical! One hit!"), where it left them.
+          // The killing hit's marks and number go on (its star, its shards, "CRIT!"), where it left them.
           const crit = !!mon.struck?.crit;
           if (isObj(mon.struck)) {
             const kx = knocked(struck.anim, 10, 1).dx;
@@ -3324,12 +3324,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /**
    * The power-up (`plan`, powerPlan; beat `b`'s `power`) of soldier `sol` standing at `from`, `ms` into its beat: its
    * aura in the last token's colour (gold from READY) behind it, scaled 1.08 / 1.14 / 1.2 as the tokens arrive, its
-   * labels rolling from its base ATK and HP to its own (powerShown), the HP bar stretching; each token's 40 sparks from
+   * labels rolling from its base ATK and HP to its own (powerShown); each token's 40 sparks from
    * its body as it arrives; over the march it walks to the middle, meetAt('soldier'). The tokens fly to where it is drawn now,
    * so they follow it wherever its place is.
    */
   function powerUp(st, b, plan, ms, sol, from, { rise = 1, labels = 1 } = {}) {
-    const shown = powerShown(plan, powerStats(b.power, sol), ms);
+    const stats = powerStats(b.power, sol);
+    const shown = powerShown(plan, stats, ms);
     const view = { ...sol, atk: shown.atk, hp: shown.hp, initialHp: shown.hp, maxHp: shown.hp };
     const to = meetAt('soldier', view);
     const w = walkIn(walkOf(b), ms, from.x - to.x, num(sol.id)); // the demo's march is linear
@@ -3339,18 +3340,71 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const seed = (num(sol.id) * 131 + num(sol.atk) * 7 + num(sol.hp)) | 0;
     if (shown.aura) aura(box, shown.aura === 'ready' ? POWER.ready.aura : POWER[shown.aura].aura, ms, seed);
     const B = labelBlock(L);
-    const room = soldierRoom();
-    drawSoldier(view, to, { walk: w.dx, dy: w.dy, sx: shown.scale, sy: shown.scale, rise, labels, barW: Math.min(room, Math.round(B.barW * shown.bar)) });
+    // The centred summary leaves the left quarter for the soldier's stats.
+    const compactAtk = plan.full && ms < plan.march[0];
+    drawSoldier(view, to, { walk: w.dx, dy: w.dy, sx: shown.scale, sy: shown.scale, rise, labels, compactAtk });
     plan.tokens.forEach((tk, i) => powerSparks(seed + 17 * (i + 1), mid(box), bodyY(box), ms - tk.arrive, POWER[tk.kind].fill));
     const top = st.boss ? bossMeter().bottom : L.laneTop + L.hudH; // the tokens keep under the Giant's bar
     // Where the soldier's labels end on the right (drawLabels centres its widest row on the art, kept in the lane).
     const widest = Math.max(textWidth(S.soldierLine(view.type, levelOf(view), shownHp(view.atk)), typeSize ?? B.typeSize),
-      textWidth(S.lordHp(shown.hp, shown.hp), L.font), Math.min(room, Math.round(B.barW * shown.bar)));
+      textWidth(S.lordHp(shown.hp, shown.hp), L.font), B.barW);
     const labelsRight = Math.max(L.laneX + midGap() + widest / 2, mid(rest)) + widest / 2;
     powerLate = () => {
-      powerTokens(plan, b.power, { x: mid(box), y: bodyY(box) }, box, ms, top, labelsRight);
-      if (plan.ready != null) readyBanner(ms - plan.ready, top);
+      const boost = plan.full ? boostLayout(top, labelsRight) : null;
+      if (plan.full && ms < plan.march[0]) powerPanel(plan, stats, shown, b.power, ms, top, boost);
+      powerTokens(plan, b.power, { x: mid(box), y: bodyY(box) }, box, ms, top, labelsRight, boost);
+      if (plan.ready != null) readyBanner(ms - plan.ready, top, boost);
     };
+  }
+
+  // The big, flying multiplier has its own scale independent of the summary.
+  function boostLayout(top, labelsRight) {
+    const edge = L.laneX + L.laneW - L.pad;
+    const height = L.laneBottom - top - L.pad;
+    const width = Math.floor(Math.min(L.laneW * 0.5, height * 1.35, Math.max(L.laneW * 0.39, edge - labelsRight - L.pad)));
+    const fs = Math.floor(Math.min(width / 10.5, height / 8.5));
+    return { x: L.laneX + L.laneW / 2, width, fs, y: top + (L.laneBottom - top) * 0.26 };
+  }
+
+  function powerPanel(plan, stats, shown, power, ms, top, boost) {
+    const unit = L.dpr;
+    const height = L.laneBottom - top;
+    const fs = Math.floor(Math.min(height * 0.096, L.laneW * 0.41 / 8, L.font * 1.875));
+    if (fs < 8 * unit) return;
+    const width = Math.floor(Math.min(L.laneW * 0.44, 9.2 * fs));
+    const x = Math.round(boost.x - width / 2), right = x + width, h = 5 * fs;
+    const y = Math.round((top + L.laneBottom - h) / 2);
+    const pad = Math.round(fs * 0.55);
+    const active = plan.tokens.findIndex(t => ms >= t.at && ms < t.roll[1] + TL.power.wait);
+    const legion = plan.tokens.find(t => t.kind === 'legion');
+    const boosted = legion && ms >= legion.arrive;
+    const label = (str, px, row, color, space, align = 'left') => {
+      const size = Math.min(fs, Math.floor(fs * space / textWidth(str, fs, 400, PIXEL)));
+      text(str, px, y + row * fs, { size, color, align, weight: 400, family: PIXEL, stroke: null });
+    };
+    const rect = (inset, color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x + inset, y + inset, width - 2 * inset, h - 2 * inset);
+    };
+    rect(0, '#08040d');
+    rect(unit, '#ffd04a');
+    rect(2 * unit, '#1a0e27');
+    label(S.soldierPower, x + pad, 0.83, '#ffd04a', width - 2 * pad);
+    for (const [i, kind] of ['atk', 'hp'].entries()) {
+      const row = 2 + i;
+      const applied = ms >= plan.tokens[i].arrive;
+      const formula = String(stats[kind][0]) + (applied ? ' ×' + power[kind] : '');
+      const tint = POWER[kind].fill;
+      label(kind.toUpperCase(), x + pad, row, tint, width * 0.16);
+      label(formula, x + width * 0.45, row, '#d9cae7', width * 0.42, 'center');
+      label(shown[kind].toLocaleString('en'), right - pad, row,
+        active === i || active === 2 ? tint : '#fff6df', width * 0.26, 'right');
+    }
+    ctx.fillStyle = '#52395b';
+    ctx.fillRect(x + pad, y + 3.55 * fs, width - 2 * pad, unit);
+    const step = plan.tokens[active];
+    if (boosted) label(S.powerFactor(power.legion), x + pad, 4.15, '#d5adff', width - 2 * pad);
+    else if (step) label(S.powerStep(active + 1, step.kind), x + pad, 4.15, POWER[step.kind].fill, width - 2 * pad);
   }
 
   /** A token's word: "ATK ×8", "HP ×6", "LEGION ×1.20". */
@@ -3364,7 +3418,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
    * of `labelsRight`) where the lane has the room, under `top` (the stats bar or the Giant's bar) and clear of the
    * speed button; their words in Jersey, never under 9 CSS px at rest. Clipped to the window under `top`.
    */
-  function powerTokens(plan, power, target, box, ms, top, labelsRight) {
+  function powerTokens(plan, power, target, box, ms, top, labelsRight, boost) {
     const live = plan.tokens.filter(tk => ms >= tk.at && ms < tk.arrive);
     if (!live.length) return;
     const group = plan.tokens.filter(tk => tk.at === live[0].at);
@@ -3375,18 +3429,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       const parts = group.map(tk => ({ tk, str: tokenText(tk.kind, power), w: textWidth(tokenText(tk.kind, power), fs, 400, PIXEL) + 2 * (padX + bd) }));
       return { fs, bd, h: Math.round(fs * 1.1) + 2 * bd, gap: Math.round(fs * 0.4), parts };
     };
-    let m = sizeOf(Math.max(least, Math.round(L.font * 1.25)));
+    let m = sizeOf(Math.max(least, Math.round(boost ? Math.min(boost.fs * 1.35, (boost.y - top) / 1.7) : L.font * 1.25)));
     const rowW = g => g.parts.reduce((n, p) => n + p.w, 0) + g.gap * (g.parts.length - 1);
-    while (m.fs > least && rowW(m) * POWER.peak > right - left) m = sizeOf(m.fs - 1);
+    while (m.fs > least && rowW(m) * POWER.peak > (boost?.width ?? right - left)) m = sizeOf(m.fs - 1);
     const row = rowW(m) * POWER.peak <= right - left;
     const W = row ? rowW(m) : Math.max(...m.parts.map(p => p.w));
     const H = row ? m.h : m.h * m.parts.length + m.gap * (m.parts.length - 1);
     // The group's place: its centre a soldier and a half right of the soldier, under `top`, kept in the window (at the
     // pop's peak) and clear of the speed button in the window's corner.
     const hw = (W * POWER.peak) / 2, hh = (H * POWER.peak) / 2;
-    let cx = clamp(mid(box) + 1.5 * (box.right - box.left), left + hw, Math.max(left + hw, right - hw));
-    if (right - (labelsRight + L.pad) >= 2 * hw) cx = Math.max(cx, labelsRight + L.pad + hw);
-    let cy = top + L.pad + hh;
+    let cx = clamp(boost?.x ?? mid(box) + 1.5 * (box.right - box.left), left + hw, Math.max(left + hw, right - hw));
+    if (!boost && right - (labelsRight + L.pad) >= 2 * hw) cx = Math.max(cx, labelsRight + L.pad + hw);
+    let cy = boost ? Math.max(top + hh, boost.y - hh - boost.fs * 0.3) : top + L.pad + hh;
     if (!L.speedOut && L.speedBottom > 0 && cy - hh < L.speedBottom + L.pad && cx + hw > right - L.speedWidth - L.pad) {
       if (right - L.speedWidth - L.pad - left >= 2 * hw) cx = right - L.speedWidth - L.pad - hw;
       else cy = L.speedBottom + 2 * L.pad + hh;
@@ -3435,11 +3489,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   /**
    * READY FOR BATTLE (the demo's banner) `since` ms after it came: cream on #07040a with a #07040a outline, in a gold
-   * border with a glow, popping (0.2 → 1.15 → 1 over TL.power.ready.pop), in the window's sky under `top`: centred in
-   * the lane right of where the fighters meet, clear of the soldier's labels (smaller to fit there, to L.font × 1.1), else across the lane;
-   * clear of the speed button; never under 9 CSS px.
+   * border with a glow, centred just below the HUD and clear of the speed button.
    */
-  function readyBanner(since, top) {
+  function readyBanner(since, top, boost) {
     if (!(since >= 0)) return;
     const str = S.readyForBattle;
     const least = Math.round(POWER.least * L.dpr);
@@ -3448,23 +3500,23 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       return { fs, bd, w: textWidth(str, fs, 400, PIXEL) + 2 * (Math.round(fs * 0.45) + bd), h: Math.round(fs * 1.15) + 2 * bd };
     };
     const fit = (room, floor) => {
-      let d = dims(Math.max(least, Math.round(L.font * 1.5)));
+      let d = dims(Math.max(least, Math.round(boost ? Math.min(boost.fs * 1.2, (boost.y - top) / 1.65) : L.font * 1.5)));
       while (d.fs > floor && d.w * POWER.peak > room) d = dims(d.fs - 1);
       return d;
     };
-    const half = L.laneX + L.laneW - L.meetX;
-    let d = fit(half - 2 * L.pad, Math.max(least, Math.round(L.font * 1.1)));
-    let cx = L.meetX + half / 2;
-    if (d.w * POWER.peak > half - 2 * L.pad) {
-      d = fit(L.laneW - 2 * L.pad, least);
-      cx = L.laneX + L.laneW / 2;
-    }
+    const cx = L.laneX + L.laneW / 2;
     const right = L.laneX + L.laneW - L.pad;
+    const available = boost?.width ?? L.laneW - 2 * L.pad;
+    const besideSpeed = 2 * (right - (L.speedWidth || 0) - cx);
+    const d = fit(!L.speedOut && besideSpeed > available * 0.7 ? Math.min(available, besideSpeed) : available, least);
     const u = since / TL.power.ready.pop;
     const sc = u < 0.6 ? lerp(0.2, POWER.peak, easeOut(u / 0.6)) : u < 1 ? lerp(POWER.peak, 1, easeInOut((u - 0.6) / 0.4)) : 1;
     const alpha = u < 0.6 ? u / 0.6 : 1;
     const hw = (d.w * POWER.peak) / 2, hh = (d.h * POWER.peak) / 2;
-    let cy = clamp(bannerBand(L, 1.5).cy, top + L.pad + hh, Math.max(top + L.pad + hh, L.laneBottom - L.pad - hh));
+    // Leave a small gap below the HUD, capped by the summary at peak scale.
+    const clearance = (boost?.y ?? L.laneBottom) - top - 2 * hh - 2 * L.dpr;
+    const offset = Math.min(L.font, (L.laneBottom - top) * 0.045);
+    let cy = top + hh + Math.max(2 * L.dpr, Math.min(clearance, offset));
     if (!L.speedOut && L.speedBottom > 0 && cy - hh < L.speedBottom + L.pad && cx + hw > right - L.speedWidth) cy = Math.max(cy, L.speedBottom + L.pad + hh);
     const z = v => Math.max(1, Math.round(v * sc));
     const w = z(d.w), h = z(d.h), bd = z(d.bd);
@@ -3648,16 +3700,12 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * The stats bar on the window's top: Stage, the soldier's kill streak (2 or more), Feature Spin and its tier's pips,
-   * and on the right the round's total after "TOTAL" (Jersey, #07040a outlines). Its letters get smaller if they would
-   * not fit on one line with room for the total's 1.12× bump; where the items' letters are already at their least size,
-   * TOTAL and its number get smaller still, so the bump never reaches the items. `bump` (a kill's popup landing): TOTAL's `scale` about its right edge, and `flash`
-   * (1 → 0) its number in pale gold with a pale gold fill behind it (neither with reduced motion).
+   * Keep the stage, streak and tier clear of the upper-right total at peak scale.
    */
   function drawHud(st, total, bump = null) {
     const cy = L.laneTop + Math.round(L.hudH / 2) + 1;
     const left = L.laneX + Math.round(L.font * 0.5);
-    const right = L.laneX + L.laneW - Math.round(L.font * 0.5);
+    const edge = L.laneX + L.laneW - Math.round(L.font * 0.5);
     const items = [{ str: S.stage(st.stage), color: '#efe6d2' }];
     if (st.streak >= 2) items.push({ str: S.streak(st.streak), color: '#ff9a3a' });
     const feature = st.world === 'feature';
@@ -3666,19 +3714,20 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     let size = L.font;
     let gap;
     let pip;
-    // TOTAL's width at base size `sz` scaled by `k`: its label, the gap, its number (all as drawn, in Jersey).
-    const totalW = (sz, k = 1) => textWidth(S.total, Math.max(1, Math.round(sz * k)), 400, PIXEL) + Math.round(sz * 0.4 * k)
-      + textWidth(shown, Math.max(1, Math.round(sz * 1.25 * k)), 400, PIXEL);
+    const labelSize = big => Math.max(1, Math.round(big * 0.48));
+    const inset = big => Math.round(big * 0.38);
+    const totalW = big => textWidth(S.total, labelSize(big), 400, PIXEL)
+      + textWidth(shown, big, 400, PIXEL) + 3 * inset(big);
     const widthAt = (sz, tsz) => {
-      gap = Math.round(sz * 1.1);
+      gap = Math.round(sz * 0.75);
       pip = Math.max(3, Math.round(sz * 0.42));
       return items.reduce((w, it) => w + textWidth(it.str, sz) + (it.pips ? Math.round(sz * 0.4) + 3 * (pip + 2) : 0), 0)
-        + gap * items.length + totalW(tsz, HUD_TOTAL.bump);
+        + gap * items.length + totalW(Math.ceil(tsz * HUD_TOTAL.bump));
     };
     const least = Math.round(9 * L.dpr);
-    while (size > least && widthAt(size, size) > right - left) size--;
-    let tsz = size; // TOTAL's base size: the items' unless the bump's room needs it smaller
-    while (tsz > Math.round(5 * L.dpr) && widthAt(size, tsz) > right - left) tsz--;
+    let tsz = Math.max(1, Math.round(Math.min(L.laneW * 0.06, L.hudH * 0.82)));
+    while (size > least && widthAt(size, tsz) > edge - left) size--;
+    while (tsz > 1 && widthAt(size, tsz) > edge - left) tsz--;
     widthAt(size, tsz);
     let x = left;
     items.forEach((it, k) => {
@@ -3699,22 +3748,25 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       x += gap;
     });
-    hudTotalAt = { x: right - textWidth(shown, Math.round(tsz * 1.25), 400, PIXEL) / 2, y: cy };
-    const k = bump ? bump.scale : 1;
-    const big = Math.max(1, Math.round(tsz * 1.25 * k));
-    const labelRight = right - textWidth(shown, big, 400, PIXEL) - Math.round(tsz * 0.4 * k);
-    const flash = bump && !reduced() ? bump.flash : 0; // reduced motion: the bump only, no flash
-    if (flash > 0) {
-      // the flash's fill behind TOTAL, inside the stats bar
-      const x0 = Math.max(L.laneX, right - totalW(tsz, k) - Math.round(tsz * 0.3));
-      const h = Math.min(L.hudH, big + Math.round(tsz * 0.3));
-      faded(0.45 * flash, () => {
-        ctx.fillStyle = HUD_TOTAL.flash;
-        ctx.fillRect(x0, Math.max(L.laneTop, Math.round(cy - h / 2)), Math.min(L.laneX + L.laneW, right + Math.round(tsz * 0.3)) - x0, h);
-      });
-    }
+    // Scale the entire plaque inward from its right edge at impact.
+    const big = Math.round(tsz * (bump?.scale ?? 1));
+    const right = edge - inset(big);
+    const labelRight = right - textWidth(shown, big, 400, PIXEL) - inset(big);
+    hudTotalAt = { x: edge - inset(tsz) - textWidth(shown, tsz, 400, PIXEL) / 2, y: cy };
+    const flash = bump && !reduced() ? bump.flash : 0;
+    const w = totalW(big), h = Math.round(big * 1.25);
+    const border = Math.max(1, Math.round(big * 0.055));
+    const plate = (pad, color) => {
+      if (w <= 2 * pad || h <= 2 * pad) return;
+      ctx.fillStyle = color;
+      ctx.fillRect(edge - w + pad, Math.round(cy - h / 2) + pad, w - 2 * pad, h - 2 * pad);
+    };
+    plate(0, '#07040a');
+    plate(border, flash > 0 ? HUD_TOTAL.flash : '#efbd46');
+    plate(2 * border, '#1a0e27');
+    if (flash > 0) faded(0.3 * flash, () => plate(2 * border, HUD_TOTAL.flash));
     const pixel = { align: 'right', weight: 400, stroke: '#07040a', family: PIXEL };
-    text(S.total, labelRight, cy, { ...pixel, size: Math.max(1, Math.round(tsz * k)), color: HUD_TOTAL.label });
+    text(S.total, labelRight, cy, { ...pixel, size: labelSize(big), color: HUD_TOTAL.label });
     text(shown, right, cy, { ...pixel, size: big, color: flash > 0 ? HUD_TOTAL.flash : HUD_TOTAL.number });
   }
 
