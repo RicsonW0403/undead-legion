@@ -83,7 +83,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
-import { BATTLE_BEATS, beatMs, beatSpeed, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, PACE, playbackBeats, powerPlan, readBoard, realMs, stateAt, summonMoments, tapMarks, TL, walkOf } from '../src/playback.js';
+import { BATTLE_BEATS, beatMs, beatSpeed, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, PACE, playbackBeats, powerPlan, readBoard, realMs, rewardPlan, stateAt, summonMoments, tapMarks, TL, walkOf } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { ROLE_GUARD_MS } from '../src/ui.js';
 import { findRound, normalCrit, popupKill, woundedHeal } from './force-round.mjs';
@@ -2473,9 +2473,14 @@ const tierShot = (key, tier) => ({ screen: 'bigwin', phase: key, round: key,
     return [`${title} over a running count, its plaque ringed in ${BIG_COLORS[tier]}`, ok && others.length === 0 && amount !== mult(units(big.to)), `${amount}; ${why}; also ${others}`];
   } });
 const killAt = (b) => b.findIndex(popupKill);
-const chipOf = (ev) => S.streakChip(ev.streak, ev.mult / 100);
-const popupOf = (f, ev) => { const v = boxOf(f, S.reward(mult(ev.pay))), c = boxOf(f, chipOf(ev)); return v && c ? { v, c, ...centreOf(v) } : null; };
-const POPUP = TL.kill.popup;
+/** A reward's "+x×" as drawn, with its centre, or null. */
+const rewardOf = (f, pay) => { const v = boxOf(f, S.reward(mult(pay))); return v ? { v, ...centreOf(v) } : null; };
+/** Where the streak's plaque shows: the stats bar's "STREAK n ×m". */
+const streakOf = (f, ev) => boxOf(f, S.streakChip(ev.streak, ev.mult / 100));
+const KILL = rewardPlan({ e: 'kill', mult: 200 }); // a streak's kill with nothing after it (popupKill)
+const along = ([a, z], k) => a + k * (z - a);
+/** A streak's kill whose only chest is gold: the beat of that chest. */
+const goldAt = (b) => b.findIndex((x, i) => x.e === 'gold' && x.pays && b[i - 1].e === 'kill' && b[i - 1].streak >= 6);
 const bossHitAt3 = (b, crit) => b.findIndex((x) => x.e === 'bossHit' && x.crit === crit && x.bossHp > 0);
 /** The Giant's bar read off its track's middle row: the share that is red (its stripes too), and red or pale ghost. */
 const giantBarRead = async (page, f) => {
@@ -2542,22 +2547,36 @@ const P3_SHOTS = [
   { screen: 'result', phase: 'cleared', round: 'legendary', at: resultAt, see: resultShot(true, (r) => [S.resultCleared, S.resultSlain(r.slain.n), S.resultReward, S.resultWhole(units(r.reward)),
     S.resultTreasure, S.resultTreasureX(r.treasure * 100), S.resultBossTotal, S.resultWhole(units(r.boss))], '#ffd04a') },
   { screen: 'result', phase: 'failed', round: 'failed', at: resultAt, see: resultShot(false, (r) => [S.resultFailed, S.resultSlain(r.slain.n), S.resultBossLeft(r.left.hp, r.left.max)], '#ffd04a') },
-  { screen: 'kill', phase: 'popped', round: 'legendary', at: (b) => ({ n: killAt(b), ms: POPUP.pop[1] + 200 }), see: ({ f, ev }) => {
-    const p = popupOf(f, ev);
-    return [`"${S.reward(mult(ev.pay))}" under its chip "${chipOf(ev)}", TOTAL not yet paid`, !!p && p.c.y1 <= p.v.y0 + 1 && !boxOf(f, mult(ev.total)) && !!boxOf(f, mult(ev.total - ev.pay)), JSON.stringify(p)];
+  { screen: 'kill', phase: 'rate', round: 'legendary', at: (b) => ({ n: killAt(b), ms: along(KILL.token.fly, 0.6) }), see: ({ f, ev }) => {
+    const own = rewardOf(f, (ev.pay * 100) / ev.mult), rate = boxOf(f, S.rate(ev.mult / 100)), from = streakOf(f, ev);
+    return [`"${S.rate(ev.mult / 100)}" flies from "${S.streakChip(ev.streak, ev.mult / 100)}" at the window's top left to the monster's own ${S.reward(mult((ev.pay * 100) / ev.mult))}`,
+      !!own && !!rate && !!from && from.x0 < f.lane.x + 0.1 * f.lane.w && centreOf(rate).x > from.x1 && centreOf(rate).y < own.y && !rewardOf(f, ev.pay), JSON.stringify({ own, rate, from })];
   } },
-  { screen: 'kill', phase: 'flight', round: 'legendary', at: (b) => ({ n: killAt(b), ms: POPUP.fly[0] + 0.7 * (POPUP.fly[1] - POPUP.fly[0]) }), see: async ({ page, f, n, ev, ms }) => {
-    const held = popupOf(await p3Draw(page, n, POPUP.pop[1] + 200, ev), ev);
+  { screen: 'kill', phase: 'popped', round: 'legendary', at: (b) => ({ n: killAt(b), ms: KILL.token.swell[1] + 100 }), see: ({ f, ev }) => {
+    const p = rewardOf(f, ev.pay);
+    return [`multiplied to "${S.reward(mult(ev.pay))}", the rate gone, TOTAL not yet paid`, !!p && !!streakOf(f, ev) && !boxOf(f, S.rate(ev.mult / 100)) && !boxOf(f, mult(ev.total)) && !!boxOf(f, mult(ev.total - ev.pay)), JSON.stringify(p)];
+  } },
+  { screen: 'kill', phase: 'flight', round: 'legendary', at: (b) => ({ n: killAt(b), ms: along(KILL.toTotal, 0.7) }), see: async ({ page, f, n, ev, ms }) => {
+    const held = rewardOf(await p3Draw(page, n, KILL.token.swell[1] + 100, ev), ev.pay);
     await p3Draw(page, n, ms, ev);
-    const p = popupOf(f, ev), to = boxOf(f, mult(ev.total - ev.pay));
+    const p = rewardOf(f, ev.pay), to = boxOf(f, mult(ev.total - ev.pay));
     const way = p && held && to ? (held.y - p.y) / (held.y - centreOf(to).y) : NaN;
-    const behind = p && f.speed ? [p.v, p.c].some((b) => b.x0 < f.speed.x + f.speed.w && b.x1 > f.speed.x && b.y0 < f.speed.y + f.speed.h && b.y1 > f.speed.y) : false;
-    return [`the popup is on its way to TOTAL (${(way * 100).toFixed(0)} % up), smaller, and clear of the speed button`, way > 0.1 && way < 0.95 && p.v.px < held.v.px && !behind, JSON.stringify({ way, behind, p, held, to, speed: f.speed })];
+    const behind = p && f.speed ? p.v.x0 < f.speed.x + f.speed.w && p.v.x1 > f.speed.x && p.v.y0 < f.speed.y + f.speed.h && p.v.y1 > f.speed.y : false;
+    return [`the reward is on its way to TOTAL (${(way * 100).toFixed(0)} % up), smaller, and clear of the speed button`, way > 0.1 && way < 0.95 && p.v.px < held.v.px && !behind, JSON.stringify({ way, behind, p, held, to, speed: f.speed })];
   } },
-  // a plain kill ends as the popup lands: TOTAL's bump plays into the beat after it, at its 1.12× peak here
-  { screen: 'kill', phase: 'total', round: 'legendary', at: (b) => ({ n: killAt(b) + 1, ms: 0.35 * (POPUP.bump[1] - POPUP.bump[0]) }), see: async ({ page, f, n, ev, beats, ms }) => {
+  { screen: 'kill', phase: 'gold', round: 'legendary', at: (b) => { const n = goldAt(b); return { n, ms: along(rewardPlan(b[n]).token.fly, 0.3) }; }, see: async ({ page, f, n, ev, beats, ms }) => {
+    const { pay, total } = beats[n - 1], rate = S.rate(ev.mult / 100), plan = rewardPlan(ev);
+    const p = rewardOf(f, pay), r = boxOf(f, rate), old = !!boxOf(f, mult(total - pay));
+    const after = await p3Draw(page, n, plan.token.swell[1] + 100, ev);
+    const grown = rewardOf(after, pay + ev.extra), waits = !!boxOf(after, mult(total - pay));
+    await p3Draw(page, n, ms, ev);
+    return [`"${S.reward(mult(pay))}" waits over the gold chest, its "${rate}" flies up into it and makes it ${S.reward(mult(pay + ev.extra))}, TOTAL not yet paid`,
+      !!p && !!r && centreOf(r).y > p.y && old && !!grown && grown.v.px > p.v.px && waits, JSON.stringify({ p, r, old, grown, waits })];
+  } },
+  // a kill ends as its reward lands: TOTAL's bump plays into the beat after it, at its 1.12× peak here
+  { screen: 'kill', phase: 'total', round: 'legendary', at: (b) => ({ n: killAt(b) + 1, ms: 0.35 * TL.reward.bump }), see: async ({ page, f, n, ev, beats, ms }) => {
     const total = mult(beats[n - 1].total);
-    const rest = boxOf(await p3Draw(page, n, POPUP.bump[1] - POPUP.bump[0] + 50, ev), total);
+    const rest = boxOf(await p3Draw(page, n, TL.reward.bump + 50, ev), total);
     await p3Draw(page, n, ms, ev);
     const b = boxOf(f, total), grown = b && rest ? b.px / rest.px : NaN;
     return [`TOTAL is the new ${total}, bumped to ${grown.toFixed(2)}×`, grown > 1.07 && grown < 1.16 && Math.abs(rest.x1 - b.x1 - 0.38 * (b.px - rest.px)) <= 1.5, // its frame grows inward from the right edge, its padding (0.38 of the letters) too

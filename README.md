@@ -59,7 +59,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 
 - **The screen.** Two framed pieces on a dark wall: a pixel-art slot cabinet (a crowned skull between grave candles on
   top, the reels in three light column windows with a win marker under each, a lever on its right side) and the battle
-  window (a stone frame with a purple edge, its top a stats bar: Stage, Streak, Feature Spin, the round's total).
+  window (a stone frame with a purple edge, its top a stats bar: the kill streak and its rate, Stage, Feature Spin, the round's total).
   Landscape puts the cabinet left of the window, portrait above it. Tapping the lever is Spin, with the same cost and
   rules; its knob is ruby when a spin could start (stone when not), and every round's reels beat swings it (not under reduced motion).
   The lever's tap target is at least 44×44 px (in landscape, with wall between it and the window). On a small phone
@@ -145,7 +145,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   unseen round replays from the start, with no new spin. A replay (after a reload, or from History) plays the stored
   events, but what the screens quote from the rules (a stage's multiplier, the boss banner's reward, the wheel's odds,
   the treasure flip's values) is from the current rules, not the round's own.
-- **Game feel.** The stats bar shows "Streak N" from the 2nd kill. Entering Feature Spin lasts longer at higher tiers
+- **Game feel.** The stats bar always starts with the kill streak and the rate it pays ("STREAK 6 ×2": pale at ×1, gold, red from 6 kills). Entering Feature Spin lasts longer at higher tiers
   (3.0, 3.9 and 4.8 s real). Its first soldier rises from a burst of hellfire, after its wheel; the other opening soldiers
   rise in their type's glow (in a V6.1 round watched from History every one rises from hellfire). A round that wins less
   than it cost has no celebration, jingle or win line (just "Won back X").
@@ -214,11 +214,14 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
   "Zombie Lv6 · 1.01×": the family and its art level, Lv4 to Lv8 by config). A hit leaves a white "just lost"
   trail that drains; a heal shows its gain in pale green first, then the bar fills to it. At 320×568 in a Boss fight
   the soldier's line drops its ATK for room.
-- **The kill.** The monster breaks into bone shards and fades as souls rise and coins burst out of it. Its reward
-  ("+4.86×") pops up over it, under a chip once the streak multiplies ("STREAK 4 ×1.25": gold, red from 6 kills) or
-  when a gold chest drops ("GOLD CHEST ×10"). It holds 0.4 s, then rises into the stats bar and flies to TOTAL, clear
-  of the speed button; TOTAL takes the new total with a flash and a bump to 1.12×. A plain kill's beat ends as the
-  popup lands, so the bump plays on into the next beat: it rides in the state (`payIn`).
+- **The kill.** The monster breaks into bone shards and fades as souls rise and coins burst out of it. Its own reward
+  ("+2.43×") pops up over it. Once the streak pays more than ×1, its rate ("×2") flies from the stats bar's top left
+  into the reward and multiplies it ("+4.86×"). A reward whose kill drops no chest then flies to TOTAL; one that does
+  waits where it is (`held` in the state) while its chests drop and open, one by one: a heal fills the bar, a gold
+  chest's rate ("×10") flies up into the reward and multiplies it, a Feature Spin chest announces itself. Only after the
+  last one does it fly to TOTAL, clear of the speed button; TOTAL shows the old total until then, and takes the new one
+  with a flash and a bump to 1.12×. A kill's beat ends as its reward lands, so the bump plays on into the next beat
+  (`payIn`), except before the Armored Giant. `rewardPlan(beat)` in `src/playback.js` has every step's time.
 - **The stage banners** sweep from the left along the bottom of the battle window, over the ground, hold 1 s and leave
   to the right. They cover no fighter, name or HP: where the ground is short (320×568) the band is as low as its 9 px
   lines allow. In landscape the page's own line ("Replaying your last round") lies there too, and hides while one
@@ -264,8 +267,9 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
     spin nor skips the rest of a Feature Spin.
 - **Rise and fall.** A monster rises out of the ground with a ripple before its labels show. A fallen soldier tips
   over in slow motion (the fall's first 300 ms at half speed) and fades as the window turns grey.
-- **The chest drop.** A kill's first chest bursts out of the breaking monster in its colour (heal green, gold, Feature
-  Spin purple), arcs with a trail and lands in the lane inside the kill's beat; each further chest drops the same way
+- **The chest drop.** Once the kill's reward is up (and multiplied by its streak), its first chest bursts out where the
+  monster broke in its colour (heal green, gold, Feature Spin purple), arcs with a trail and lands in the lane inside the
+  kill's beat; each further chest drops the same way
   at the head of its own beat, one at a time, then opens. The flying chest passes in front of the reward.
 - **Sounds.** `src/cues.js` lists each beat's sounds (pure, tested) from the spec's L-xx, layered at contact; each
   plays at a pitch of ±10 % seeded by the beat and layer, so a replay sounds the same. `src/sfx.js` synthesises them
@@ -274,14 +278,14 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
 - **Pace.** Waits are short and effects overlap where they don't compete. Since 2026-12-17 every round plays 50 %
   slower (the owner's choice): a beat of `beatMs` beat ms lasts `realMs` = beat ms × `PACE` (1.5) / speed real ms, its
   animation and sounds with it. Over seeds 1–2000 the 90th percentile of a round at 1× (`timeline` over the beats the
-  player plays, `playbackBeats(events)`) is about 32.9 s; a test pins it at 33 s or less (the limit was 30 s until
+  player plays, `playbackBeats(events)`) is just under 33 s; a test pins it at 33 s or less (the limit was 30 s until
   2026-12-18, when the owner raised it for the half-second walk-ins). The Boss fight's 10 s choice and 8 s Strike,
   Auto's waits and the idle SPIN button keep their real time.
 - **`annotate(events, rules)`** gives the beats their look-ahead without changing the script: a kill learns the chests
   after it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Armored Giant comes next (`ahead.boss`),
   which set its length and what it draws; the end its big win or MAX WIN, a Feature Spin's exit its result, the boss
   its banner, and a soldier entering the fight its wheel and power-up; the first chest is marked `dropped` (its kill
-  already dropped it), and chests between a stage kill and its monster carry `stageAhead`. It is applied wherever beats
+  already dropped it), the last one `pays` (the reward goes to TOTAL in its beat), and chests between a stage kill and its monster carry `stageAhead`. It is applied wherever beats
   are drawn or timed (`player.play`, the `?beat` pause, `__legion.show(n, t)`), so they all draw and time the same
   beats; `spin.events` stays raw.
 - prefers-reduced-motion turns off the screen shake, the flashes, the hit-stop, the slow motion, the SPIN button's

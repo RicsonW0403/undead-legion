@@ -31,7 +31,7 @@ describe('beat cues', () => {
     // the rumble lasts the whole entry beat: 2000 beat ms is 3 s at 1×
     expect(beatCues({ e: 'enterFeature', tier: 1 }, st, { i: 0, speed: 1 })).toEqual([{ sfx: 'rumble', args: [3] }])
     // a chest's own `at` (its second argument) too: the drop ends at 500 beat ms, 0.75 s at 1×
-    expect(beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: false }, st, { i: 4, speed: 1 })[2].args[1].at).toBe(0.75)
+    expect(beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: false }, st, { i: 4, speed: 1 }).find((c: any) => c.sfx === 'chest').args[1].at).toBe(0.75)
   })
   it('a sound that follows a motion lasts its real length (sec) at every speed: orbFly, chestDrop, nearMissRiser', () => {
     const cue = (cs: any[], name: string) => cs.find((c) => c.sfx === name)?.args[0]
@@ -53,7 +53,7 @@ describe('beat cues', () => {
       expect(cue(own, 'chestDrop').sec).toBe(lit[speed].chest)
       expect(cue(own, 'chestDrop').at + cue(own, 'chestDrop').sec).toBeCloseTo(cue(own, 'chestLand').at, 9)
       const kill = beatCues({ e: 'kill', pay: 1, total: 1, streak: 1, mult: 100, ahead: { chests: ['gold'], stage: null } }, st, { i: 3, speed })
-      expect(cue(kill, 'chestDrop').sec).toBe(sec(TL.kill.chest.land - TL.kill.chest.burst, speed))
+      expect(cue(kill, 'chestDrop').sec).toBe(sec(TL.reward.chest.land - TL.reward.chest.burst, speed))
       expect(cue(kill, 'chestDrop').sec).toBe(lit[speed].kill)
       expect(cue(kill, 'chestDrop').at + cue(kill, 'chestDrop').sec).toBeCloseTo(cue(kill, 'chestLand').at, 9)
       // nearMissRiser: column 3's slow stop, from the second stop to the third (1400 beat ms), crystal or soldier
@@ -98,20 +98,23 @@ describe('beat cues', () => {
     expect(beatCues({ e: 'hit', dmg: 1, monsterHp: 5 }, heavy, { i: 1, speed: 1 }).find((c: any) => c.sfx === 'impact').args[0].heavy).toBe(true)
     expect(beatCues({ e: 'hit', dmg: 1, monsterHp: 5 }, st, { i: 1, speed: 1 }).find((c: any) => c.sfx === 'impact').args[0].heavy).toBeFalsy()
   })
-  it("the kill looks ahead: stage fanfare at 300, the first chest's drop and landing at 150 / 450; its own beat only opens", () => {
+  it("the kill looks ahead: stage fanfare at 300, the first chest's drop and landing at 530 / 830 (its reward waits: no coin yet); its own beat opens it and pays", () => {
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100, ahead: { chests: ['gold', 'heal'], stage: 3 } }
     const k = beatCues(kill, st, { i: 3, speed: 1 })
-    expect(at(k, 'stageUp')).toBe(sec(300)); expect(at(k, 'chestDrop')).toBe(sec(150)); expect(at(k, 'chestLand')).toBe(sec(450))
-    // the chime at the kill; the coin as the popup lands on TOTAL (TL.kill.popup.fly's end)
-    expect([at(k, 'killChime'), at(k, 'coinIn')]).toEqual([0, sec(1380)])
+    expect(at(k, 'stageUp')).toBe(sec(300)); expect(at(k, 'chestDrop')).toBe(sec(530)); expect(at(k, 'chestLand')).toBe(sec(830))
+    expect(at(k, 'killChime')).toBe(0)
+    expect(k.some((c: any) => c.sfx === 'coinIn')).toBe(false)
     expect(k.some((c: any) => c.sfx === 'streakUp')).toBe(false)
     expect(k.find((c: any) => c.sfx === 'chestDrop').args[0].kind).toBe('gold')
     expect(k.find((c: any) => c.sfx === 'chestLand').args[0].kind).toBe('gold')
     const hot = beatCues({ ...kill, streak: 4, mult: 300, ahead: { chests: [], stage: null } }, st, { i: 3, speed: 2 })
-    expect(at(hot, 'streakUp')).toBe(sec(180, 2))
+    // the streak's arpeggio as its rate multiplies the reward, the coin as the reward lands on TOTAL
+    expect([at(hot, 'streakUp'), at(hot, 'coinIn')]).toEqual([sec(880, 2), sec(1810, 2)])
     expect(hot.find((c: any) => c.sfx === 'streakUp').args[0].n).toBe(3)
     expect(['stageUp', 'chestDrop', 'chestLand'].some((n) => hot.some((c: any) => c.sfx === n))).toBe(false)
-    expect(beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: true }, st, { i: 4, speed: 1 }).map((c: any) => c.sfx)).toEqual(['chest'])
+    expect(beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: true }, st, { i: 4, speed: 1 }).map((c: any) => c.sfx)).toEqual(['streakUp', 'chest'])
+    const last = beatCues({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: true, pays: true }, st, { i: 4, speed: 1 })
+    expect([at(last, 'streakUp'), at(last, 'coinIn')]).toEqual([sec(860), sec(1690)])
     const heal = beatCues({ e: 'heal', amount: 60, soldierHp: 9, dropped: false }, st, { i: 5, speed: 2 })
     expect(names(heal)).toEqual(['chestDrop', 'chestLand', 'chest'])
     expect([at(heal, 'chestDrop'), at(heal, 'chestLand'), heal[2].args[1].at]).toEqual([0, sec(360, 2), sec(500, 2)])
@@ -287,10 +290,10 @@ describe('beat cues', () => {
     const late = lagCues(kill, 300)
     expect(late.map((c: any) => c.sfx)).toEqual(kill.map((c: any) => c.sfx))
     expect(at(late, 'killChime')).toBe(0)
-    expect(at(late, 'chestDrop')).toBe(0) // sec(150) − 0.3, clamped
-    expect(at(late, 'chestLand')).toBeCloseTo(sec(450) - 0.3, 6)
-    expect(at(late, 'coinIn')).toBeCloseTo(sec(1380) - 0.3, 6)
-    expect(at(kill, 'coinIn')).toBe(sec(1380)) // the input is untouched
+    expect(at(late, 'chestDrop')).toBeCloseTo(sec(530) - 0.3, 6)
+    expect(at(late, 'chestLand')).toBeCloseTo(sec(830) - 0.3, 6)
+    expect(at(kill, 'chestLand')).toBe(sec(830)) // the input is untouched
+    expect(at(lagCues(kill, 900), 'chestDrop')).toBe(0) // clamped
     // a chest's own `at` is its second argument
     const heal = lagCues(beatCues({ e: 'heal', amount: 1, soldierHp: 1, dropped: false }, st, { i: 5, speed: 1 }), 100)
     expect(heal[2].args[1].at).toBeCloseTo(sec(500) - 0.1, 6)

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { PAY_UNIT, RULES, seededDraw, stageMult } from '../server/legion-rules.ts'
 import { playRound, type RoundEvent, type SoldierView } from '../server/engine.ts'
 // @ts-expect-error plain JS module without types
-import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, powerPlan, powerShown, powerStats, readBoard, tapsBattle, walkOf, realMs, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
+import { annotate, playbackBeats, apply, BATTLE_BEATS, BEAT_MS, beatClock, beatMs, beatSpeed, beatWarps, BIG_TIERS, bigWinPlan, bigWinTier, bigWinUps, bigWinValue, DEFAULT_BEAT_MS, featureBannerMs, hasFrom, initialState, MAXWIN, maxWinBolts, maxWinValue, PACE, powerPlan, powerShown, powerStats, readBoard, tapsBattle, walkOf, realMs, rewardPlan, RESULT, resultCount, resultLine, spinStops, shownBalance, stateAt, summonMoments, tapMarks, timeline, TL, TRAIL, treasureShown, treasureSteps, giantTrail } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { S } from '../src/strings.js'
 import { forced, openingDraw } from './draws.ts'
@@ -12,6 +12,82 @@ const round = (seed: number) => playRound(RULES, seededDraw(seed), { record: tru
 const deepFreeze = <T>(o: T): T => { if (o && typeof o === 'object') { Object.values(o).forEach(deepFreeze); Object.freeze(o) } return o }
 const sold = (id: number, hp = 100): SoldierView => ({ id, type: 0, level: 1, hp, atk: 10, hpMult: 100, atkMult: 100, strength: 100, revived: false })
 const BET = 100
+
+describe('the kill reward: the streak multiplies it, its chests play, then it goes to TOTAL', () => {
+  const kill = { e: 'kill', pay: 12_500, total: 22_500, streak: 4, mult: 125 }
+  const plain = { ...kill, pay: 10_000, total: 20_000, streak: 1, mult: 100 }
+  const chests = (...kinds: string[]) => ({ chests: kinds, stage: null })
+  const mon = (pay = 100) => ({ e: 'monster', tier: 1, config: 1, hp: 50, stage: 1, pay, protected: false })
+  it('a ×1 kill keeps its timing; from ×1.1 the streak\'s rate flies in over 530–880 and the reward leaves at 1360', () => {
+    expect(rewardPlan({ ...plain, ahead: chests() })).toEqual({ pop: [180, 530], token: null, toTotal: [930, 1380], chest: null })
+    expect(rewardPlan({ ...kill, ahead: chests() })).toEqual({ pop: [180, 530], token: { pop: null, fly: [530, 880], swell: [880, 1060] }, toTotal: [1360, 1810], chest: null })
+    expect(beatMs({ ...plain, ahead: chests() })).toBe(1380)
+    expect(beatMs({ ...kill, ahead: chests() })).toBe(1810)
+    // straight before the Giant TOTAL's bump is over first; a stage banner still has its 1900
+    expect(beatMs({ ...plain, ahead: { ...chests(), boss: true } })).toBe(1680)
+    expect(beatMs({ ...kill, ahead: { ...chests(), boss: true } })).toBe(2110)
+    expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1900)
+  })
+  it('a kill that drops a chest keeps its reward: the chest comes after the rate is up (and multiplied)', () => {
+    expect(rewardPlan({ ...plain, ahead: chests('heal') })).toMatchObject({ toTotal: null, chest: { burst: 530, land: 830, end: 930 } })
+    expect(rewardPlan({ ...kill, ahead: chests('gold') })).toMatchObject({ toTotal: null, chest: { burst: 880, land: 1180, end: 1280 } })
+    expect(beatMs({ ...plain, ahead: chests('heal') })).toBe(930)
+    expect(beatMs({ ...kill, ahead: chests('gold') })).toBe(1280)
+  })
+  it('only the last chest sends the reward to TOTAL, after its own effect; the gold\'s rate flies to the reward first', () => {
+    const script = annotate([mon(), plain, { e: 'heal', amount: 20, soldierHp: 120 }, { e: 'gold', mult: 500, extra: 40_000, total: 60_000 }, { e: 'featureChest', world: 'normal' },
+      { e: 'enterFeature', tier: 1 }])
+    expect(script.slice(2, 5).map((b: any) => b.pays === true)).toEqual([false, false, true])
+    expect(rewardPlan(script[2]).toTotal).toBeNull()
+    expect(rewardPlan(script[3])).toMatchObject({ token: { pop: [800, 1000], fly: [1060, 1360], swell: [1360, 1540] }, toTotal: null }) // it drops itself first: + 500
+    expect(rewardPlan(script[4]).toTotal).toEqual([1260, 1710])
+    expect(script.slice(2, 5).map((b: any) => beatMs(b))).toEqual([700, 1740, 1710])
+    const alone = annotate([mon(), plain, { e: 'gold', mult: 500, extra: 40_000, total: 60_000 }, mon()])[2]
+    expect(rewardPlan(alone)).toMatchObject({ token: { pop: [300, 500], fly: [560, 860], swell: [860, 1040] }, toTotal: [1240, 1690] })
+    expect(beatMs(alone)).toBe(1690)
+    expect(beatMs(annotate([mon(), plain, { e: 'heal', amount: 20, soldierHp: 120 }, mon()])[2])).toBe(1010)
+    // a chest straight before the Giant (its beat may be held for a choice): TOTAL's bump is over first
+    const last = annotate([mon(), plain, { e: 'heal', amount: 20, soldierHp: 120 }, { e: 'boss', tier: 1, hp: 9, counter: 1 }])[2]
+    expect(beatMs(last)).toBe(1310)
+  })
+  it('the state holds the reward over its chests, grows it by the gold, and lets it go with the last one', () => {
+    const script = annotate([mon(), kill, { e: 'heal', amount: 20, soldierHp: 120 }, { e: 'gold', mult: 500, extra: 50_000, total: 72_500 }, mon()])
+    const start = { ...initialState(), soldier: { ...sold(1), maxHp: 100 }, total: 10_000 }
+    const states = [start]
+    for (const ev of script) states.push(apply(states.at(-1)!, ev))
+    const monster = states[1].monster
+    expect(states[2]).toMatchObject({ total: 22_500, payIn: null, streak: 4, streakMult: 125, held: { from: 10_000, pay: 12_500, gold: 500, streak: 4, mult: 125, monster } })
+    expect(states[3].held).toEqual(states[2].held)
+    expect(states[3].payIn).toBeNull()
+    expect(states[4]).toMatchObject({ total: 72_500, held: null, payIn: { from: 10_000, age: 0 } })
+    expect(states[5].payIn).toBeNull()
+  })
+  it('every real round: each held reward is let go by the last chest, and TOTAL gets exactly kill pay + gold extra', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      let s = initialState()
+      for (const b of playbackBeats(round(seed).events!)) {
+        const was = s
+        s = apply(s, b)
+        if (b.pays) {
+          expect(s.held).toBeNull()
+          expect(s.total).toBe(was.held.from + was.held.pay + (b.extra ?? 0))
+        }
+        if (!['kill', 'heal', 'gold', 'featureChest'].includes(b.e)) expect(s.held, `${seed} ${b.e}`).toBeNull()
+        const plan = rewardPlan(b)
+        if (plan?.toTotal) expect(beatMs(b)).toBeGreaterThanOrEqual(plan.toTotal[1])
+      }
+    }
+  })
+  it('the streak\'s rate is kept by a paused and a revived soldier, and starts over with a new one', () => {
+    const s = { ...initialState(), soldier: { ...sold(1), maxHp: 100 }, streak: 4, streakMult: 125 }
+    const inside = apply(s, { e: 'enterFeature', tier: 1 })
+    expect(inside).toMatchObject({ streak: 0, streakMult: 100 })
+    expect(apply(inside, { e: 'exitFeature' })).toMatchObject({ streak: 4, streakMult: 125 })
+    const back = apply(s, { e: 'revive', soldier: sold(1), hp: 50 })
+    expect(apply({ ...back, streak: 2, streakMult: 100 }, { e: 'takeover', soldier: 1 })).toMatchObject({ streak: 4, streakMult: 125 })
+    expect(apply(s, { e: 'summon', world: 'normal', soldier: sold(2), queued: false })).toMatchObject({ streak: 0, streakMult: 100 })
+  })
+})
 
 describe('resultLine against the cost', () => {
   it('payout 4,000 on a 9,500 cost is "Won back 40" (info, no win); ≥ cost is a win', () => {
@@ -457,27 +533,11 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(beatMs({ e: 'hit', dmg: 9, crit: true, monsterHp: 0 })).toBe(430)
     expect(beatMs({ e: 'bossHit', dmg: 9, crit: true, bossHp: 5 })).toBe(620) // 600 + bossCritStop 60 − stop 40
     const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 }
-    expect(beatMs({ ...kill, ahead: { chests: ['heal'], stage: null } })).toBe(1580)
+    expect(beatMs({ ...kill, ahead: { chests: ['heal'], stage: null } })).toBe(930)
     expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1900)
     expect(beatMs({ ...kill, ahead: { chests: ['gold'], stage: 4 } })).toBe(1900)
-    expect(beatMs({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: true })).toBe(800)
-    expect(beatMs({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: false })).toBe(1300)
-  })
-  it('kill beats hold the popup: 1380, 1580 with a chest, 1900 with a stage rise', () => {
-    expect(TL.kill.popup).toEqual({ pop: [180, 530], fly: [930, 1380], bump: [1380, 1680] })
-    const kill = { e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 }
-    expect(beatMs({ ...kill, ahead: { chests: [], stage: null } })).toBe(1380)
-    expect(beatMs({ ...kill, ahead: { chests: ['heal'], stage: null } })).toBe(1580)
-    expect(beatMs({ ...kill, ahead: { chests: ['gold', 'feature'], stage: null, gold: 1000 } })).toBe(1580)
-    expect(beatMs({ ...kill, ahead: { chests: [], stage: 4 } })).toBe(1900)
-    // straight before the Lord: at least the popup's hold, and TOTAL's bump is over before his (held) beat
-    const boss = beatMs({ ...kill, ahead: { chests: [], stage: null, boss: true } })
-    expect(boss).toBeGreaterThanOrEqual(1380)
-    expect(boss).toBeGreaterThanOrEqual(TL.kill.popup.bump[1])
-    // the popup flies in by the end of every kill beat
-    for (const ahead of [{ chests: [], stage: null }, { chests: ['heal'], stage: null }, { chests: [], stage: 2 }]) {
-      expect(beatMs({ ...kill, ahead })).toBeGreaterThanOrEqual(TL.kill.popup.fly[1])
-    }
+    expect(beatMs({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: true })).toBe(1240) // its rate reaches the reward and holds
+    expect(beatMs({ e: 'gold', mult: 300, extra: 1, total: 1, dropped: false })).toBe(1740)
   })
   it('un-annotated beats: a kill is 1380, a chest drops itself, a hit with no monsterHp is a plain hit', () => {
     expect(beatMs({ e: 'kill', pay: 100, total: 100, streak: 1, mult: 100 })).toBe(1380)
@@ -624,14 +684,14 @@ describe('pace, look-ahead and the state that outlives a beat', () => {
     expect(a[1]).toEqual({ ...bare, tier: 3, banner: banner(3) })
     expect(annotate(a)).toEqual(a)
   })
-  it('payIn: a kill leaves its pay flying in, aged by the next beats, gone once the roll is over', () => {
-    let s = apply({ ...initialState(), total: 1_000 }, { e: 'kill', pay: 500, total: 1_500, streak: 1, mult: 100, ahead: { chests: [], stage: null } })
-    expect(s.payIn).toEqual({ from: 1_000, age: 1380 })
+  it('payIn: a landed reward ages with the next beats, gone once TOTAL\'s bump (300) is over', () => {
+    let s = apply({ ...initialState(), total: 1_000 }, { e: 'kill', pay: 500, total: 1_500, streak: 1, mult: 100 })
+    expect(s.payIn).toEqual({ from: 1_000, age: 0 })
     expect(s.total).toBe(1_500)
-    expect(apply(s, monster(1)).payIn).toBeNull()   // 1380 + 550 ≥ 1680 (TOTAL's bump is over)
-    const chest = apply({ ...initialState(), total: 1_000 }, { e: 'kill', pay: 500, total: 1_500, streak: 1, mult: 100, ahead: { chests: ['heal'], stage: null } })
-    expect(chest.payIn).toEqual({ from: 1_000, age: 1580 })
-    expect(apply(chest, { e: 'heal', amount: 20, soldierHp: 120, dropped: true }).payIn).toBeNull() // 1580 + 700 ≥ 1680
+    expect(apply(s, monster(1)).payIn).toBeNull()
+    // a stage rise's kill (1900) has it landed at 1380: the bump is over in its own beat
+    s = apply({ ...initialState(), total: 1_000 }, { e: 'kill', pay: 500, total: 1_500, streak: 1, mult: 100, ahead: { chests: [], stage: 2 } })
+    expect(s.payIn).toBeNull()
   })
   it('soldier.maxHp: its HP when it enters, raised by a heal past it, kept by a counter', () => {
     let s = apply(initialState(), { e: 'summon', world: 'normal', soldier: sold(1, 180), queued: false })

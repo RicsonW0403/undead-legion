@@ -57,7 +57,7 @@
 import { ASSETS, horseRoars, stepOf } from './assets.js';
 import { SHAKE, burst, hash, knock, land, rand, shakeAmp, sparks, trailValue } from './fx.js';
 import { mult } from './format.js';
-import { BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, featureBannerMs, giantTrail, powerPlan, powerShown, powerStats, readBoard, spinStops, summonMoments, walkOf } from './playback.js';
+import { BEAT_MS, BIG_BOOST, SPEEDS, TL, TRAIL, beatClock, beatMs, chestOpens, featureBannerMs, giantTrail, powerPlan, powerShown, powerStats, readBoard, rewardPlan, spinStops, summonMoments, walkOf } from './playback.js';
 import { overlayAt } from './overlay.js';
 import { drawInBox, drawSprite, spriteInfo } from './sprites.js';
 import { S } from './strings.js';
@@ -645,6 +645,7 @@ const POPUP_FLY = cubicBezier(0.5, 0, 0.8, 0.4);
 // The popup's way: it rises into the stats bar (there at `up` of the eased flight) before it has gone far across (from
 // `across` on), since the page's speed button sits right under TOTAL in the window's corner and would hide it.
 const POPUP_LEAD = { up: 0.7, across: 0.5 };
+const RATE_SIZE = 0.65; // a flying rate's chip against its reward's number
 const COIN_LOOK = { edge: '#8a5a00', face: '#f5b82e', shine: '#ffe58a' };
 const HUD_TOTAL = { label: '#a89fb8', number: '#ffd04a', flash: '#fff3b0', bump: 1.12, flashMs: 250 };
 
@@ -830,7 +831,7 @@ export function orbPath(from, to, u, { lift = 0, top = -Infinity } = {}) {
  * `flashSoldier` / `flashMonster` (0..1) in `tintSoldier` / `tintMonster` (the monster's is the Lord's too), `vignette`
  * (0..1, the counter's red edges) and `gray` (0..1, the window's desaturation: the fall's). A hit or counter's run on
  * the beat's animation ms (beatClock): from contact, held through the hit-stop. A chest landing in the lane shakes the
- * window (SHAKE.land: a kill's first chest at TL.kill.chest.land, a further chest at TL.drop.land), and TL.heal into a
+ * window (SHAKE.land: a kill's first chest as it lands (rewardPlan), a further chest at TL.drop.land), and TL.heal into a
  * heal's opening the soldier flashes green. The normal world's opening summon (summonTimes) adds three fields:
  * `flashWhite` (0..1, a white flash over the window), `dim` (0..1, the window darkened) and `letterbox` (spec px, the
  * bars' height); it shakes S1 / S2 / S3 by level from its landing and flashes the soldier in its type's colour (GLOW).
@@ -880,7 +881,7 @@ export function beatFx(beat, t, reduced, speed = 1) {
       shake(SHAKE.S1, anim);
       break;
     case 'kill':
-      if (isChestKind(beat.ahead?.chests?.[0]) && anim >= TL.kill.chest.land) shake(SHAKE.land, anim - TL.kill.chest.land);
+      if (isChestKind(beat.ahead?.chests?.[0]) && anim >= rewardPlan(beat).chest.land) shake(SHAKE.land, anim - rewardPlan(beat).chest.land);
       break;
     case 'heal':
     case 'gold':
@@ -890,7 +891,7 @@ export function beatFx(beat, t, reduced, speed = 1) {
       if (beat.e === 'heal') {
         // FX-09 green as the bar shows the gain, TL.heal into the opening (after the chest's own drop)
         fx.tintSoldier = TINT.heal;
-        fx.flashSoldier = flash(anim - (dropped ? 0 : TL.drop.end) - TL.heal);
+        fx.flashSoldier = flash(anim - chestOpens(beat) - TL.heal);
       }
       break;
     }
@@ -1051,6 +1052,7 @@ function normalize(raw) {
     kills: num(s.kills),
     stage: num(s.stage, 1),
     streak: num(s.streak),
+    streakMult: num(s.streakMult, 100),
     total: num(s.total),
     featureTier: num(s.featureTier),
     banner: typeof s.banner === 'string' ? s.banner : null,
@@ -1059,6 +1061,7 @@ function normalize(raw) {
     legion: isObj(s.legion) ? s.legion : null,
     coffins: Math.max(0, Math.trunc(num(s.coffins))),
     bossTrail: isObj(s.bossTrail) ? s.bossTrail : null,
+    held: isObj(s.held) ? s.held : null,
     payIn: isObj(s.payIn) ? s.payIn : null,
   };
 }
@@ -1085,7 +1088,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const chromes = new Map(); // the room, the cabinet and the window's frame, per world
   let leverOn = false;
   let spd = 1; // the speed the beat being drawn plays at (render's 4th argument): its clock is beatMs(beat, spd)
-  let killPopup = null; // this frame's kill popup (popupAt), placed by drawLane and drawn by render over the stats bar
+  let reward = null; // this frame's kill reward { look, plan, at }, placed by drawLane; its flight is drawn by render over the stats bar
+  let hudStreakAt = null; // where this frame's stats bar drew the streak's rate: its centre and its size { x, y, size }
   let hudTotalAt = null; // where this frame's stats bar drew its total's number: its centre { x, y }
   const motionQuery = reducedMotion === undefined ? globalThis.matchMedia?.('(prefers-reduced-motion: reduce)') : null;
   const reduced = () => (reducedMotion === undefined ? !!motionQuery?.matches : !!reducedMotion);
@@ -2222,7 +2226,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
 
   /**
    * A chest coming out of a monster's body at `from` (its centre, device px) and dropping into the lane, `ms` animation
-   * ms into its beat by { burst, land, end } (TL.kill.chest or TL.drop). At `burst` a flash of its colour (α .8 → 0) and
+   * ms into its beat by { burst, land, end } (rewardPlan's chest or TL.drop). At `burst` a flash of its colour (α .8 → 0) and
    * a spray of it; then it arcs from there to chestAt() (the apex a fighter's height over the start, kept under the
    * stats bar), turning −15° → 0, with a streak behind it (its last 100 ms of path, α .35, 6 spec px wide) and sparks
    * shrinking and fading; at `land` it lands with a squash and a ring of its colour at its feet (300 ms). `seed` (the
@@ -2470,121 +2474,155 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * Part 3: a kill's popup (demo `popups`), from its beat `b`: its chip over "+x×" (a gold chest's multiplier, else its
-   * streak's from ×1.25: gold below streak 6, red with white letters from 6), its size (specFont(30) × 1, × 1.2 with a
-   * streak below 6, × 1.4 from 6, × 1.6 with a gold chest) and the coins that burst at the kill (60 for a gold chest).
+   * A kill's reward as beat `b` (a kill, or a chest with the reward held over it) shows it: { before, after (its "+x×"
+   * until the beat's rate reaches it, and from then on: what TOTAL gets), sizes (their scales: × 1, × 1.2 with a streak
+   * below 6, × 1.4 from 6, × 1.6 multiplied by a gold chest), final (the widest it gets: { value, scale }, to place it
+   * by, so it stays put as it grows), rate (the multiplier on its way: { str, fill, ink }, or null), monster }; or null.
    */
-  function popupLook(b) {
-    const gold = num(b.ahead?.gold);
-    const m = num(b.mult, 100);
-    const n = num(b.streak);
-    const value = S.reward(mult(num(b.pay)));
-    if (gold > 0) return { value, chip: { str: S.goldChip(gold / 100), fill: '#ffd04a', ink: '#07040a' }, scale: 1.6, coins: 60 };
-    if (m > 100) {
-      const hot = n >= 6;
-      return { value, chip: { str: S.streakChip(n, m / 100), fill: hot ? '#ff3a2a' : '#ffd04a', ink: hot ? '#ffffff' : '#07040a' },
-        scale: hot ? 1.4 : 1.2, coins: 18 };
+  function rewardOf(st, b) {
+    const sized = (m, n) => (m > 100 ? (n >= 6 ? 1.4 : 1.2) : 1);
+    const str = v => S.reward(mult(v));
+    const look = (from, to, sizes, gold, rate, monster) => ({ before: str(from), after: str(to), sizes, rate, monster,
+      final: gold > 100 ? { value: str(Math.round((to * gold) / 100)), scale: 1.6 } : { value: str(to), scale: sizes[1] } });
+    if (b?.e === 'kill') {
+      const m = num(b.mult, 100);
+      const n = num(b.streak);
+      const pay = num(b.pay);
+      // The monster's own pay, before the streak (never over what is paid: the cap cuts the kill's pay).
+      const own = Math.min(pay, st.monster ? num(st.monster.pay) : Math.round((pay * 100) / m));
+      const rate = m > 100 ? { str: S.rate(m / 100), ...streakLook(n, m) } : null;
+      return look(rate ? own : pay, pay, [1, sized(m, n)], num(b.ahead?.gold), rate, st.monster);
     }
-    return { value, chip: null, scale: 1, coins: 18 };
+    const held = st.held;
+    if (!held || !Object.hasOwn(CHEST_OF, b?.e ?? '')) return null;
+    const size = sized(num(held.mult, 100), num(held.streak));
+    if (b.e === 'gold') {
+      const to = num(held.pay) + num(b.extra);
+      return look(num(held.pay), to, [size, 1.6], 0, { str: S.rate(num(b.mult) / 100), fill: '#ffd04a', ink: '#07040a' }, held.monster);
+    }
+    // Before its gold chest the reward keeps the place it will grow in; after it (the total tells) it is multiplied.
+    const grown = num(st.total) - num(held.from);
+    return grown > num(held.pay) ? look(grown, grown, [1.6, 1.6], 0, null, held.monster) : look(num(held.pay), num(held.pay), [size, size], num(held.gold), null, held.monster);
+  }
+  /** A streak multiplier's colours (hundredths `m`, kill `n` in a row): grey at ×1, gold below streak 6, red from 6. */
+  function streakLook(n, m) {
+    return m > 100 ? (n >= 6 ? { fill: '#ff3a2a', ink: '#ffffff' } : { fill: '#ffd04a', ink: '#07040a' }) : { fill: '#6a5e7a', ink: '#efe6d2' };
   }
 
   /**
-   * Where a kill's popup stands: over the monster's drawn box `box` (it follows the monster wherever it is drawn), its
-   * sizes fitted and its centre kept so that at its pop's 1.18× peak it stays inside the battle window, under the stats
-   * bar. { look, cx, cy, value, chip: { size, padX, padY, border } | null, gap, w, h } at scale 1 (device px).
+   * Where a kill's reward stands: over the monster's drawn box `box` (it follows the monster wherever it is drawn), right
+   * of the soldier's labels, sized and centred by its `final` look so that at its 1.18× peak it stays inside the battle
+   * window, under the stats bar: { cx, cy, size (its number's at scale 1, device px) }.
    */
-  function popupAt(look, box) {
+  function rewardAt(final, box) {
     const top = L.laneTop + L.hudH + L.pad;
     const bottom = L.laneBottom - L.pad;
     const left = L.laneX + L.pad;
     const right = L.laneX + L.laneW - L.pad;
     const PEAK = 1.18;
     // Give the kill multiplier more weight than the damage it replaces.
-    const rewardSize = Math.max(specFont(42), Math.min(L.laneW * 0.08, (bottom - top) * 0.2));
-    const measure = (k) => {
-      const value = Math.max(1, Math.round(rewardSize * look.scale * k));
-      const size = Math.max(1, Math.round(rewardSize * 0.55 * k));
-      const chip = look.chip ? { size, padX: Math.round(size * 0.4), padY: Math.round(size * 0.15), border: Math.max(1, Math.round(size * 0.14)) } : null;
-      const chipW = chip ? textWidth(look.chip.str, size, 400, PIXEL) + 2 * (chip.padX + chip.border) : 0;
-      const chipH = chip ? size + 2 * (chip.padY + chip.border) : 0;
-      const gap = chip ? Math.round(value * 0.12) : 0;
-      return { value, chip, gap, chipW, chipH, w: Math.max(textWidth(look.value, value, 400, PIXEL) + Math.round(value / 4), chipW), h: chipH + gap + value };
-    };
-    let m = measure(1);
-    const fit = Math.min(1, (right - left) / (m.w * PEAK), (bottom - top) / (m.h * PEAK));
-    if (fit < 1) m = measure(fit);
-    const hw = (m.w * PEAK) / 2;
-    const hh = (m.h * PEAK) / 2;
-    const target = look.chip ? Math.max(mid(box), soldierRightEdge() + midGap() + hw) : mid(box);
+    let size = Math.max(specFont(42), Math.min(L.laneW * 0.08, (bottom - top) * 0.2));
+    const wide = px => rewardWidth(final.value, px * final.scale) * PEAK;
+    size *= Math.min(1, (right - left) / wide(size), (bottom - top) / (size * final.scale * PEAK));
+    size *= clamp((right - soldierRightEdge() - midGap()) / wide(size), 0.7, 1); // a long one a little smaller, to clear the soldier's labels
+    let hw = wide(size) / 2;
+    const hh = (size * final.scale * PEAK) / 2;
+    const target = Math.max(mid(box), soldierRightEdge() + midGap() + hw);
     let cx = clamp(target, left + hw, Math.max(left + hw, right - hw));
-    let cy = clamp(box.top - 4 * L.s - m.h / 2, top + hh, Math.max(top + hh, bottom - hh));
-    // The speed button in the window's top right corner: the popup steps aside to its left (as the monster's type line
-    // does), also where it stands lower, as it rises past the button on its way to TOTAL; or below it where the window is
-    // too narrow.
-    if (!L.speedOut && L.speedBottom > 0 && cx + hw > right - L.speedWidth) {
-      if (right - L.speedWidth - left >= 2 * hw) cx = right - L.speedWidth - hw;
-      else if (cy - hh < L.speedBottom) cy = clamp(L.speedBottom + L.pad + hh, top + hh, Math.max(top + hh, bottom - hh));
+    let cy = clamp(box.top - 4 * L.s - hh / PEAK, top + hh, Math.max(top + hh, bottom - hh));
+    // The speed button in the window's top right corner: a reward as high as it steps aside to its left (as the monster's
+    // type line does), or goes below it where the window is too narrow. One that stands lower passes it on its left on its
+    // way to TOTAL (besideSpeed).
+    if (!L.speedOut && L.speedBottom > 0 && cx + hw > right - L.speedWidth && cy - hh < L.speedBottom) {
+      if (right - L.speedWidth - left >= 2 * hw) {
+        size *= clamp((right - L.speedWidth - soldierRightEdge() - midGap()) / wide(size), 0.7, 1);
+        hw = wide(size) / 2;
+        cx = Math.min(cx, right - L.speedWidth - hw);
+      } else cy = clamp(L.speedBottom + L.pad + hh, top + hh, Math.max(top + hh, bottom - hh));
     }
-    return { look, cx, cy, ...m };
+    return { cx, cy, size };
+  }
+  /** The x a flying reward of half width `hw` keeps as it rises from `at` to `cy`: left of the speed button by the time it is as high. */
+  function besideSpeed(at, cy, hw) {
+    const most = L.laneX + L.laneW - L.pad - L.speedWidth - hw;
+    if (L.speedOut || !(L.speedBottom > 0) || at.cx <= most) return at.cx;
+    const way = at.cy - at.size - L.speedBottom;
+    return lerp(at.cx, most, way > 0 ? clamp01((at.cy - cy) / way) : 1);
+  }
+  const rewardWidth = (str, px) => textWidth(str, Math.max(1, Math.round(px)), 400, PIXEL) + Math.round(px / 4);
+  /** A pop's scale at k (0..1), from `from`: up to `peak` at 60 %, then back to `to`. */
+  const popScale = (k, from = 0.2, to = 1, peak = 1.18) => (k < 0.6 ? lerp(from, peak, easeOut(k / 0.6)) : lerp(peak, to, easeInOut((k - 0.6) / 0.4)));
+
+  /**
+   * The kill's reward `ms` into the beat by its plan (rewardPlan): in a kill it pops over the monster; it swells into
+   * its new amount as the beat's rate reaches it (light for 120 ms, not under reduced motion); it stands there, over its
+   * chests too, until it flies to the stats bar's total `to` { x, y }, up first and then across (POPUP_LEAD), shrinking
+   * to 0.4× (less if the stats bar is shorter than that) and fading to 0.2; gone once it lands. Until it flies it is
+   * drawn in the lane (behind a chest flying out, R11); in its flight over the stats bar, unshaken.
+   */
+  function drawReward({ look, at, plan }, ms, to) {
+    const { pop, token, toTotal } = plan;
+    if ((pop && ms < pop[0]) || (toTotal && ms >= toTotal[1])) return;
+    const grown = !token || ms >= token.fly[1];
+    const str = grown ? look.after : look.before;
+    let scale = look.sizes[grown ? 1 : 0];
+    let alpha = 1;
+    let { cx, cy } = at;
+    if (pop && ms < pop[1]) {
+      const k = span(ms, pop[0], pop[1]);
+      scale *= popScale(k);
+      alpha = Math.min(1, k / 0.6);
+    } else if (token && grown && ms < token.swell[1]) {
+      scale = popScale(span(ms, token.swell[0], token.swell[1]), look.sizes[0], scale, scale * 1.18);
+    } else if (toTotal && ms >= toTotal[0]) {
+      const u = POPUP_FLY(span(ms, toTotal[0], toTotal[1]));
+      scale *= lerp(1, Math.min(0.4, L.hudH / (at.size * scale)), u); // no taller than the stats bar it lands in
+      alpha = lerp(1, 0.2, u);
+      cy = lerp(at.cy, to.y, easeOut(span(u, 0, POPUP_LEAD.up)));
+      cx = lerp(besideSpeed(at, cy, rewardWidth(str, at.size * scale) / 2), to.x, easeIn(span(u, POPUP_LEAD.across, 1)));
+    }
+    if (!(alpha > 0)) return;
+    const size = Math.max(1, Math.round(at.size * scale));
+    // kept inside the window at this scale (the stats bar's total sits at its right edge)
+    const hw = rewardWidth(str, size) / 2;
+    cx = clamp(cx, L.laneX + hw, Math.max(L.laneX + hw, L.laneX + L.laneW - hw));
+    cy = clamp(cy, L.laneTop + size / 2, Math.max(L.laneTop + size / 2, L.laneBottom - size / 2));
+    const lit = token && grown && ms < token.fly[1] + 120 && !reduced();
+    faded(alpha, () => text(str, cx, cy, { size, color: lit ? '#fff3b0' : '#ffd04a', align: 'center', weight: 400, stroke: '#07040a', family: PIXEL }));
   }
 
   /**
-   * A kill's popup `ms` into its beat (TL.kill.popup): it pops (0.2× → 1.18× at 60 % → 1×, fading in) from pop[0], holds
-   * from pop[1], and flies over `fly` (eased in) to the stats bar's total `to` { x, y }, up first and then across
-   * (POPUP_LEAD), shrinking to 0.4× (less if the stats bar is shorter than that) and fading to 0.2; gone once it lands. Until it flies it is drawn in the lane (behind
-   * a chest flying out, R11); in its flight,
-   * over the stats bar, inside the battle window, unshaken.
+   * The rate flying into the reward: the streak's from the stats bar (`from` its place there { x, y, size }), across
+   * under the bar first and then down; a gold chest's, which first pops over its chest. It fades into the number as it
+   * lands.
    */
-  function drawPopup(p, ms, to) {
-    const P = TL.kill.popup;
-    if (!(ms >= P.pop[0] && ms < P.fly[1])) return;
-    let sc = 1;
-    let alpha = 1;
-    let cx = p.cx;
-    let cy = p.cy;
-    if (ms < P.pop[1]) {
-      const k = span(ms, P.pop[0], P.pop[1]);
-      sc = k < 0.6 ? lerp(0.2, 1.18, easeOut(k / 0.6)) : lerp(1.18, 1, easeInOut((k - 0.6) / 0.4));
-      alpha = k < 0.6 ? k / 0.6 : 1;
-    } else if (ms >= P.fly[0]) {
-      const u = POPUP_FLY(span(ms, P.fly[0], P.fly[1]));
-      sc = lerp(1, Math.min(0.4, L.hudH / p.h), u); // no taller than the stats bar it lands in
-      alpha = lerp(1, 0.2, u);
-      cx = lerp(p.cx, to.x, easeIn(span(u, POPUP_LEAD.across, 1)));
-      cy = lerp(p.cy, to.y, easeOut(span(u, 0, POPUP_LEAD.up)));
-    }
-    if (!(alpha > 0)) return;
-    // kept inside the window at this scale (the stats bar's total sits at its right edge)
-    const hw = (p.w * sc) / 2;
-    const hh = (p.h * sc) / 2;
-    cx = clamp(cx, L.laneX + hw, Math.max(L.laneX + hw, L.laneX + L.laneW - hw));
-    cy = clamp(cy, L.laneTop + hh, Math.max(L.laneTop + hh, L.laneBottom - hh));
-    const z = (v) => Math.max(1, Math.round(v * sc));
-    const value = z(p.value);
+  function drawRate({ look, at, plan }, ms, from) {
+    const T = plan.token;
+    if (!T || !look.rate || ms >= T.fly[1] || ms < (T.pop ?? T.fly)[0]) return;
+    const k = span(ms, T.fly[0], T.fly[1]);
+    const big = at.size * RATE_SIZE;
+    const size = lerp(from.size, big, easeOut(k)) * (T.pop && ms < T.pop[1] ? popScale(span(ms, T.pop[0], T.pop[1])) : 1);
+    rateChip(look.rate, lerp(from.x, at.cx, T.pop ? easeInOut(k) : easeOut(k)), lerp(from.y, at.cy, easeIn(k)), size, 1 - 0.7 * span(k, 0.8, 1));
+  }
+  /** A rate's chip: `str` in `ink` on `fill` with a dark edge, centred on (cx, cy), kept inside the battle window. */
+  function rateChip({ str, fill, ink }, cx, cy, px, alpha = 1) {
+    const size = Math.max(1, Math.round(px));
+    const bd = Math.max(1, Math.round(size * 0.14));
+    const w = textWidth(str, size, 400, PIXEL) + 2 * (Math.round(size * 0.35) + bd);
+    const h = size + 2 * (Math.round(size * 0.1) + bd);
+    const x = Math.round(clamp(cx - w / 2, L.laneX, L.laneX + L.laneW - w));
+    const y = Math.round(clamp(cy - h / 2, L.laneTop, L.laneBottom - h));
     faded(alpha, () => {
-      const y0 = cy - hh;
-      if (p.chip) {
-        const c = p.chip;
-        const size = z(c.size);
-        const pad = z(c.padX);
-        const bd = z(c.border);
-        const w = textWidth(p.look.chip.str, size, 400, PIXEL) + 2 * (pad + bd);
-        const h = size + 2 * (z(c.padY) + bd);
-        const x = Math.round(cx - w / 2);
-        const y = Math.round(y0);
-        ctx.fillStyle = '#07040a';
-        ctx.fillRect(x, y, w, h);
-        ctx.fillStyle = p.look.chip.fill;
-        ctx.fillRect(x + bd, y + bd, w - 2 * bd, h - 2 * bd);
-        text(p.look.chip.str, cx, y + h / 2, { size, color: p.look.chip.ink, align: 'center', weight: 400, stroke: null, family: PIXEL });
-      }
-      const vy = cy + hh - value / 2;
-      text(p.look.value, cx, vy, { size: value, color: '#ffd04a', align: 'center', weight: 400, stroke: '#07040a', family: PIXEL });
+      ctx.fillStyle = '#07040a';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = fill;
+      ctx.fillRect(x + bd, y + bd, w - 2 * bd, h - 2 * bd);
+      text(str, x + w / 2, y + h / 2, { size, color: ink, align: 'center', weight: 400, stroke: null, family: PIXEL });
     });
   }
 
   /**
-   * The coins that burst at a kill (demo `pt.burst`): `n` seeded coins from (x, y), `age` ms after its popup pops, thrown
+   * The coins that burst at a kill, or out of a gold chest (demo `pt.burst`): `n` seeded coins from (x, y), `age` ms after they start, thrown
    * up and out, falling to the ground at `floor`; they stay in the lane under the stats bar and never fly to the total.
    */
   function coinBurst(seed, n, x, y, floor, age) {
@@ -2671,7 +2709,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const { ms, anim } = b ? beatClock(b, t, reduced(), spd) : { ms: 0, anim: 0 };
     // A chest beat: its kind, and its opening (0..1) after its own drop (none when its kill dropped it).
     const chest = e && Object.hasOwn(CHEST_OF, e) ? CHEST_OF[e] : null;
-    const opening = chest ? span(anim, b.dropped === true ? 0 : TL.drop.end, beatMs(b, spd)) : 0;
+    const opening = chest ? span(anim, chestOpens(b), chestOpens(b) + BEAT_MS[e]) : 0;
     fitLabels(st, b);
     // Where the two fight (after fitLabels: it sizes the soldier beside a Giant).
     const first = meetAt('soldier', st.soldier);
@@ -2799,7 +2837,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         glow(first, CHEST_GLOW.heal, Math.sin(Math.PI * span(opening, 0.35, 1)) * 0.9, opening);
         bodyGlow(mid(solBox), bodyY(solBox), GLOW_R * L.sp, fx.tintSoldier, fx.flashSoldier);
         // TL.heal into the chest's opening (after its drop, when its kill did not drop it) the gain shows, then the bar fills to it.
-        const at = (b.dropped === true ? 0 : TL.drop.end) + TL.heal;
+        const at = chestOpens(b) + TL.heal;
         if (anim >= at) {
           o.gain = num(b.soldierHp, num(sol.hp));
           o.hp = trailValue(num(sol.hp), o.gain, anim - at, TRAIL.gain);
@@ -3014,6 +3052,14 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const soldierBody = { x: mid(solBox), y: bodyY(solBox) };
     // A chest's popups keep right of where the fighters meet: off the soldier's labels.
     const left = L.meetX;
+    // A kill's reward (rewardPlan): placed over its monster, also once a chest has taken the monster's place. It stands
+    // in the lane behind a chest flying out; render draws its flight to TOTAL, and the streak's rate, over the stats bar.
+    const look = rewardOf(st, b);
+    if (look) {
+      const box = look.monster ? monsterArt(look.monster, meetAt('monster', look.monster)) ?? monBox : monBox;
+      reward = { look, plan: rewardPlan(b), at: rewardAt(look.final, box) };
+      if (!(ms >= reward.plan.toTotal?.[0])) drawReward(reward, ms, null);
+    }
     switch (e) {
       case 'hit': {
         // B2 / B3: the slash, debris and (a crit) the star at the monster's body; its number over its head, and a crit's
@@ -3075,7 +3121,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
             const kx = knocked(struck.anim, 10, 1).dx;
             strike(monBox.left + kx, mid(monBox) + kx, bodyY(monBox), crit,
               { age: struck.real, animAge: struck.anim, seed: seedOf(mon.struck.dmg, 0) });
-            const damageAlpha = 1 - span(ms, TL.kill.popup.pop[0] / 2, TL.kill.popup.pop[0]);
+            const damageAlpha = 1 - span(ms, TL.reward.pop[0] / 2, TL.reward.pop[0]);
             numbers(hitLines(mon.struck.dmg, crit, damageAlpha), monBox, crit ? null : aboveMonster, struck.real, { life: 800 });
           }
           // B5 / FX-10 / FX-11: the bone shards at once (on the ground, fading over the beat's last 200 ms), the souls.
@@ -3084,23 +3130,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           boneShards(st.kills + 1, mid(monBox), y, monBox.feet, ms, 1 - span(ms, end - 200, end));
           souls(((st.kills + 1) * 13 + 5) | 0, mid(monBox), y, ms);
         }
-        // Part 3: the coins, and the popup over the monster until it flies (then render draws it over the stats bar it
-        // flies to).
-        const look = popupLook(b);
-        killPopup = popupAt(look, monBox);
-        coinBurst(((st.kills + 1) * 31 + 7) | 0, look.coins, mid(monBox), bodyY(monBox), monBox.feet, ms - TL.kill.popup.pop[0]);
-        if (ms < TL.kill.popup.fly[0]) drawPopup(killPopup, ms, null);
-        // The first chest ahead bursts out of the breaking monster and lands where it stood, where it sits to the beat's end
-        // (R11: in front of the popup and its coins).
+        coinBurst(((st.kills + 1) * 31 + 7) | 0, 18, mid(monBox), bodyY(monBox), monBox.feet, ms - TL.reward.pop[0]);
+        // Once the reward is up (and multiplied by its streak) the first chest ahead bursts out where the monster broke and
+        // lands there, where it sits to the beat's end (R11: in front of the reward and its coins).
         const kind = b.ahead?.chests?.[0];
         if (isChestKind(kind)) {
           const from = mon ? { x: mid(monBox), y: bodyY(monBox) } : stood();
-          if (chestDrop(kind, anim, TL.kill.chest, from, (st.kills + 1) * 3 + CHEST_KINDS.indexOf(kind))) drawChest(kind, 0, chestAt(kind));
+          if (chestDrop(kind, anim, rewardPlan(b).chest, from, (st.kills + 1) * 3 + CHEST_KINDS.indexOf(kind))) drawChest(kind, 0, chestAt(kind));
         }
         break;
       }
-      // The chest beats: the chest drops first unless its kill dropped it, then opens; the popups and the gold roll at
-      // their fractions of the opening.
+      // The chest beats: the chest drops first unless its kill dropped it, then opens; its popups at their fractions of the
+      // opening. A gold chest bursts with coins and its rate flies into the reward (drawRate).
       case 'heal': {
         openChest();
         popup(S.healed(shownHp(b.amount)), besideSoldier.x, besideSoldier.y, opening, 0.4, { size: Math.round(L.font * 1.5), color: '#7cff8a', left });
@@ -3108,15 +3149,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       case 'gold': {
         const c = openChest();
-        popup(mult(num(b.mult) * 100), c.cx, c.y - 4 * s, opening, CHEST_POPUP, { size: Math.round(L.font * 1.9), color: '#ffd04a', rise: 20, left });
-        popup(S.reward(mult(num(b.extra))), c.cx, c.y + Math.round(L.font * 0.6), opening, 0.5, { color: '#ffe7a0', rise: 12, left });
-        total = Math.round(lerp(st.total, num(b.total, st.total), span(opening, 0.45, 0.8)));
+        const plan = rewardPlan(b);
+        coinBurst((st.kills * 31 + 7) | 0, 60, c.cx, c.y, L.py + 2 * s, (ms - plan.token.pop[0]) * 1.1);
+        if (reward) drawRate(reward, ms, { x: c.cx, y: c.y, size: reward.at.size * RATE_SIZE });
         break;
       }
       case 'featureChest': {
         const c = openChest();
         popup(st.world === 'feature' ? S.reinforcement : S.featureChest, c.cx, c.y - 4 * s, opening, CHEST_POPUP,
-          { size: Math.round(L.font * 1.4), color: '#e0a8ff', rise: 18, left });
+          { size: Math.round(L.font * 1.4), color: '#e0a8ff', rise: reward ? 6 : 18, left }); // under a reward held over it
         break;
       }
     }
@@ -3709,45 +3750,77 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * The stats bar: the stage, streak and tier, kept clear of the upper-right total at its peak scale. `bump` (a kill's
-   * popup landing): the total's `scale` about its right edge, and `flash` (1 → 0). `hidden`: the total's plaque is
+   * The stats bar: the kill streak in its own plaque at the window's top left, always there with the rate it pays
+   * ("STREAK 6 ×2": grey at ×1, gold, red from 6; `lit`, 1 → 0, as a kill counts up), then the stage and tier, kept
+   * clear of the upper-right total at its peak scale. `bump` (a reward landing): the total's `scale` about its right edge, and `flash` (1 → 0). `hidden`: the total's plaque is
    * left out, the rest where it was.
    */
-  function drawHud(st, total, bump = null, hidden = false) {
+  function drawHud(st, total, bump = null, hidden = false, lit = 0) {
     const cy = L.laneTop + Math.round(L.hudH / 2) + 1;
     const left = L.laneX + Math.round(L.font * 0.5);
     const edge = L.laneX + L.laneW - Math.round(L.font * 0.5);
     const items = [{ str: S.stage(st.stage), color: '#efe6d2' }];
-    if (st.streak >= 2) items.push({ str: S.streak(st.streak), color: '#ff9a3a' });
     const feature = st.world === 'feature';
     if (feature) items.push({ str: S.feature, color: '#f0c0ff', pips: true });
     const shown = mult(total);
     let size = L.font;
+    let csz = 0;
     let gap;
     let pip;
     const labelSize = big => Math.max(1, Math.round(big * 0.48));
     const inset = big => Math.round(big * 0.38);
     const totalW = big => textWidth(S.total, labelSize(big), 400, PIXEL)
       + textWidth(shown, big, 400, PIXEL) + 3 * inset(big);
+    const chipStr = S.streakChip(st.streak, st.streakMult / 100);
+    const streakW = sz => textWidth(chipStr, sz, 400, PIXEL) + 2 * Math.round(sz * 0.4);
     const widthAt = (sz, tsz) => {
       gap = Math.round(sz * 0.75);
       pip = Math.max(3, Math.round(sz * 0.42));
-      return items.reduce((w, it) => w + textWidth(it.str, sz) + (it.pips ? Math.round(sz * 0.4) + 3 * (pip + 2) : 0), 0)
+      return streakW(Math.max(sz, csz)) + gap + items.reduce((w, it) => w + textWidth(it.str, sz) + (it.pips ? Math.round(sz * 0.4) + 3 * (pip + 2) : 0), 0)
         + gap * items.length + totalW(Math.ceil(tsz * HUD_TOTAL.bump));
     };
     const least = Math.round(9 * L.dpr);
     let tsz = Math.max(1, Math.round(Math.min(L.laneW * 0.06, L.hudH * 0.82)));
+    csz = Math.round(tsz * 0.85); // the streak's plaque: near TOTAL's size where there is room, the stage's at least
+    while (csz > size && widthAt(size, tsz) > edge - left) csz--;
     while (size > least && widthAt(size, tsz) > edge - left) size--;
-    while (tsz > 1 && widthAt(size, tsz) > edge - left) tsz--;
+    const full = tsz;
+    const shrink = () => { for (tsz = full; tsz > 1 && widthAt(size, tsz) > edge - left;) tsz--; };
+    shrink();
+    // A total that would end up smaller than 11 CSS px: the tier's pips alone say Feature Spin (the world shows it).
+    if (feature && tsz < 11 * L.dpr) {
+      items[items.length - 1].str = '';
+      shrink();
+    }
     widthAt(size, tsz);
+    csz = Math.max(size, Math.min(csz, Math.round(L.hudH / 1.3)));
     let x = left;
+    {
+      const w = streakW(csz);
+      const h = Math.min(L.hudH, Math.round(csz * 1.35));
+      const line = Math.max(1, Math.round(csz * 0.07));
+      const { fill } = streakLook(st.streak, st.streakMult);
+      const y = Math.round(cy - h / 2);
+      const bright = reduced() ? 0 : lit;
+      ctx.fillStyle = '#07040a';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = bright > 0 ? HUD_TOTAL.flash : fill;
+      ctx.fillRect(x + line, y + line, w - 2 * line, h - 2 * line);
+      ctx.fillStyle = '#1a0e27';
+      ctx.fillRect(x + 2 * line, y + 2 * line, w - 4 * line, h - 4 * line);
+      const color = bright > 0 ? HUD_TOTAL.flash : st.streakMult > 100 ? (st.streak >= 6 ? '#ff6a4a' : '#ffd04a') : '#efe6d2';
+      text(chipStr, x + w / 2, cy, { size: csz, color, align: 'center', weight: 400, stroke: '#07040a', family: PIXEL });
+      const rateW = textWidth(S.rate(st.streakMult / 100), csz, 400, PIXEL);
+      hudStreakAt = { x: x + w - Math.round(csz * 0.4) - rateW / 2, y: cy, size: csz };
+      x += w + gap;
+    }
     items.forEach((it, k) => {
       if (k > 0) {
         // a bone dot between two items
         ctx.fillStyle = '#6a5e7a';
         ctx.fillRect(Math.round(x - gap / 2 - L.s / 2), cy - L.s, L.s, L.s);
       }
-      text(it.str, x, cy, { size, color: it.color });
+      if (it.str) text(it.str, x, cy, { size, color: it.color });
       x += textWidth(it.str, size);
       if (it.pips) {
         x += Math.round(size * 0.4);
@@ -3893,7 +3966,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   function render(state, beat = null, t = 0, speed = 1) {
     if (!L) resize();
     spd = SPEEDS.includes(speed) ? speed : 1;
-    killPopup = null;
+    reward = null;
     const st = normalize(state);
     const b = isObj(beat) && typeof beat.e === 'string' ? beat : null;
     const raw = Number.isFinite(t) ? clamp01(t) : 0;
@@ -4033,16 +4106,17 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     drawLever(leverOn || pull.swing !== 0, pull.swing, pull.flash); // in hand while it swings
     ctx.restore();
 
-    // Part 3: a kill's pay comes in with its popup. In the kill beat (from st.total to its total) and on into the beats
-    // after it (st.payIn), TOTAL shows the old total until the popup lands (TL.kill.popup.fly's end), then the new one
-    // with its bump and flash (a gold chest's own roll comes after it).
-    const P = TL.kill.popup;
+    // A kill's pay comes in with its reward: from the kill through its chests (st.held) TOTAL shows the old total, until
+    // the reward lands (rewardPlan's toTotal), then the new one with its bump and flash, on into the next beat (st.payIn).
     const beatNow = b ? beatClock(b, raw, reduced(), spd).ms : 0;
-    const pay = e === 'kill' ? { from: st.total, to: num(b.total, st.total), age: beatNow }
-      : st.payIn && num(st.payIn.age) + beatNow < P.bump[1] ? { from: num(st.payIn.from), to: st.total, age: num(st.payIn.age) + beatNow } : null;
-    const shown = pay ? (pay.age >= P.fly[1] ? pay.to : pay.from) : total;
-    const since = pay ? pay.age - P.bump[0] : -1;
-    const bk = since >= 0 && since < P.bump[1] - P.bump[0] ? since / (P.bump[1] - P.bump[0]) : null;
+    const plan = rewardPlan(b);
+    const age = plan?.toTotal ? beatNow - plan.toTotal[1] : -1; // since this beat's landing (before it, or none: below 0)
+    const pay = e === 'kill' ? { from: st.total, to: num(b.total, st.total), age }
+      : st.held ? { from: num(st.held.from), to: num(b?.total, st.total), age }
+        : st.payIn && num(st.payIn.age) + beatNow < TL.reward.bump ? { from: num(st.payIn.from), to: st.total, age: num(st.payIn.age) + beatNow } : null;
+    const shown = pay ? (pay.age >= 0 ? pay.to : pay.from) : total;
+    const since = pay ? pay.age : -1;
+    const bk = since >= 0 && since < TL.reward.bump ? since / TL.reward.bump : null;
     const bump = bk == null ? null : {
       scale: bk < 0.35 ? lerp(1, HUD_TOTAL.bump, easeOut(bk / 0.35)) : lerp(HUD_TOTAL.bump, 1, easeInOut((bk - 0.35) / 0.65)),
       flash: since < HUD_TOTAL.flashMs ? 1 - since / HUD_TOTAL.flashMs : 0,
@@ -4057,18 +4131,22 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       ? { ...st, world: 'normal', featureTier: 0, stage: num(st.paused[st.paused.length - 1].stage, 1) }
       : stageUp != null ? { ...st, stage: num(stageUp, st.stage) } : st;
     // A kill beat already counts its own kill; the soldier must still be there to carry the streak.
-    const streak = e === 'kill' ? num(b.streak, st.streak) : back && k >= 0.4 ? num(st.paused[st.paused.length - 1].streak) : st.soldier || e === 'summon' ? st.streak : 0;
+    const [streak, streakMult] = e === 'kill' ? [num(b.streak, st.streak), num(b.mult, 100)]
+      : back && k >= 0.4 ? [num(st.paused[st.paused.length - 1].streak), num(st.paused[st.paused.length - 1].streakMult, 100)]
+        : st.soldier && !(e === 'summon' && !b.queued) ? [st.streak, st.streakMult] : [0, 100];
     // No TOTAL under a full-screen count (the big win, MAX WIN, the Feature result): it can be read through their veils,
     // and would give the win away. It is back as the screen ends.
     const counting = ['bigWin', 'maxWin', 'result'].includes(overlayAt(st, b, raw, spd)?.screen);
-    drawHud({ ...hud, streak: e === 'summon' && !b.queued ? 0 : streak }, shown, bump, counting);
-    // The kill's popup flying to the stats bar's total, over it: inside the battle window, unshaken.
-    if (e === 'kill' && killPopup && beatNow >= P.fly[0]) {
+    drawHud({ ...hud, streak, streakMult }, shown, bump, counting, e === 'kill' ? clamp01(1 - beatNow / HUD_TOTAL.flashMs) : 0);
+    // The reward flying to the stats bar's total, and the streak's rate flying from the bar to the reward, over it:
+    // inside the battle window, unshaken.
+    if (reward) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(L.laneX, L.laneTop, L.laneW, L.laneBottom - L.laneTop);
       ctx.clip();
-      drawPopup(killPopup, beatNow, hudTotalAt);
+      if (e === 'kill') drawRate(reward, beatNow, hudStreakAt);
+      if (beatNow >= plan.toTotal?.[0]) drawReward(reward, beatNow, hudTotalAt);
       ctx.restore();
     }
     // Task 6: a stage's banner (with its kill) or the boss's, over the window (the flying popup too), unshaken

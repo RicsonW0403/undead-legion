@@ -10,7 +10,7 @@ import { mult } from '../src/format.js'
 // @ts-expect-error plain JS module without types
 import { trailValue } from '../src/fx.js'
 // @ts-expect-error plain JS module without types
-import { TL, TRAIL, annotate, apply, beatMs, initialState, powerPlan, readBoard, resultBigLen, stateAt, walkOf } from '../src/playback.js'
+import { BEAT_MS, TL, TRAIL, annotate, apply, beatMs, initialState, powerPlan, readBoard, resultBigLen, rewardPlan, stateAt, walkOf } from '../src/playback.js'
 // @ts-expect-error plain JS module without types
 import { bannerBand, beatFx, computeLayout, createScene, leverFx, leverHit, orbPath, spinFx, strikeMotion, summonTimes } from '../src/scene.js'
 // @ts-expect-error plain JS module without types
@@ -526,11 +526,10 @@ describe('game feel beats', () => {
     const calls: Call[] = []
     const sc = scene({}, 844, 300, calls)
     const base = { ...initialState(), soldier: sol(1), streak: 3, monster: { tier: 1, hp: 0, maxHp: 10, pay: 1_000 } }
-    // sampled at 250 ms (the popup and its streak chip pop from 180)
+    // sampled at 250 ms: the stats bar's plaque already counts this kill
     const at250 = 250 / beatMs({ e: 'kill' })
     sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult: 125 }, at250)
     expect(texts(calls)).toContain('STREAK 3 ×1.25')
-    expect(texts(calls)).toContain('Streak 3')
     for (const [mult, str] of [[110, 'STREAK 3 ×1.1'], [150, 'STREAK 3 ×1.5'], [200, 'STREAK 3 ×2']] as const) {
       calls.length = 0
       sc.render(base, { e: 'kill', pay: 1_000, total: 1_250, streak: 3, mult }, at250)
@@ -539,8 +538,8 @@ describe('game feel beats', () => {
     calls.length = 0
     calls.length = 0
     sc.render({ ...base, mult: 0 }, { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100 }, at250)
-    expect(texts(calls)).toContain(S.reward(mult(1_000))) // its popup is up, with no streak chip over it at ×1
-    expect(texts(calls).some((t) => /^streak/i.test(t))).toBe(false)
+    expect(texts(calls)).toContain(S.reward(mult(1_000))) // its reward is up
+    expect(texts(calls)).toContain('STREAK 1 ×1')
     calls.length = 0
     const boosted = sol(2, { hpMult: 1200, atkMult: 1000 })
     sc.render({ ...initialState() }, { e: 'summon', world: 'normal', soldier: boosted, queued: false }, 0.9)
@@ -599,13 +598,12 @@ describe('V7.2 copy', () => {
   })
 
   it('gives the kill and stage copy', () => {
-    // Part 3: the kill popup's chips and the stats bar's TOTAL replace the streak line over the reward
+    // the stats bar's TOTAL and streak plaque, and the rate that flies to a kill's reward (a streak's, a gold chest's)
     expect(S.total).toBe('TOTAL')
     expect(S.streakChip(4, 1.25)).toBe('STREAK 4 ×1.25')
     expect(S.streakChip(11, 2)).toBe('STREAK 11 ×2')
-    expect(S.goldChip(10)).toBe('GOLD CHEST ×10')
-    expect(S.goldChip(2.5)).toBe('GOLD CHEST ×2.5')
-    expect(S).not.toHaveProperty('streakLine')
+    expect([S.rate(10), S.rate(1.25)]).toEqual(['×10', '×1.25'])
+    for (const gone of ['streakLine', 'streak', 'goldChip']) expect(S).not.toHaveProperty(gone)
     // Part 3 Task 6: the stage banners and the boss banner (the demo's words); the old one-line banner is gone
     expect(S).not.toHaveProperty('stageBanner')
     expect([S.stageWord(2), S.newStage, S.moreTier(2)]).toEqual(['STAGE 2', 'NEW STAGE', 'MORE TIER-2 MONSTERS'])
@@ -1064,14 +1062,26 @@ describe('the cabinet and the battle window', () => {
     }
   })
 
-  it('the stats bar holds Stage, Streak, Feature Spin and the total on one line, at every size', () => {
-    const st = { ...initialState(), world: 'feature', featureTier: 3, stage: 3, streak: 15, total: 652_100, soldier: { id: 1, type: 1, level: 2, hp: 100, atk: 10, hpMult: 100, atkMult: 100 } }
+  /** The font size (px) of the last line drawn as `str`. */
+  const lookSize = (calls: Call[], str: string) => {
+    let font = '', px = 0
+    for (const [k, a] of calls) {
+      if (k === '=font') font = String(a[0])
+      else if (k === 'fillText' && a[0] === str) px = Number(/([\d.]+)px/.exec(font)![1])
+    }
+    return px
+  }
+  it('the stats bar holds the Streak with its rate first, then Stage, Feature Spin and the total on one line, at every size', () => {
+    const st = { ...initialState(), world: 'feature', featureTier: 3, stage: 3, streak: 15, streakMult: 200, total: 652_100, soldier: { id: 1, type: 1, level: 2, hp: 100, atk: 10, hpMult: 100, atkMult: 100 } }
     for (const z of SIZES) {
       const calls: Call[] = []
-      scene({}, z.w, z.h, calls).render(st)
+      createScene(fakeCanvas(z.w, z.h, calls, { em: 0.6 }), { reducedMotion: false }).render(st)
       const L = computeLayout(z.w, z.h, 1) // the test scenes keep no line room
       const bar = calls.filter(([k, a]) => k === 'fillText' && Math.abs(Number(a[2]) - (L.laneTop + Math.round(L.hudH / 2) + 1)) < 1).map(([, a]) => String(a[0]))
-      expect(bar, z.name).toEqual(['Stage 3', 'Streak 15', 'Feature Spin', 'TOTAL', '65.21×'])
+      // on the smallest phone, in this fake face (wider than the real one), the tier's pips alone say Feature Spin: the total keeps its size
+      expect(bar, z.name).toEqual(['STREAK 15 ×2', 'Stage 3', ...(z.w > 340 ? ['Feature Spin'] : []), 'TOTAL', '65.21×'])
+      expect(lookSize(calls, '65.21×'), z.name).toBeGreaterThanOrEqual(11)
+      expect(rectsIn(calls, '#e070ff'), z.name).toHaveLength(3)
     }
   })
 })
@@ -1626,18 +1636,17 @@ describe('kill, rise and fall', () => {
   /** Where the soldier (an Infantry L1, sol()) is drawn: its picture's x. */
   const soldierX = (calls: Call[]) => artDraws(calls, 'soldier-infantry-1')[0]?.x
 
-  it('clears both crit lines before the larger reward and streak appear', () => {
+  it('clears both crit lines before the larger reward appears', () => {
     expect(textsAt(base, kill, 50)).toEqual(expect.arrayContaining(['CRIT!', '−10']))
     for (const ms of [200, 250, 350, 500]) {
       const lines = textsAt(base, kill, ms)
-      expect(lines).toEqual(expect.arrayContaining([S.reward(mult(1_000)), S.streakChip(3, 1.25)]))
+      expect(lines).toEqual(expect.arrayContaining([S.reward(mult(1_000))]))
       expect(lines).not.toContain(S.critShout)
       expect(lines).not.toContain('−10')
     }
     expect(textsAt(base, kill, 170)).not.toContain(S.reward(mult(1_000)))
-    expect(textsAt(base, kill, 170)).not.toContain(S.streakChip(3, 1.25))
-    // gone once it has flown in (the plain kill's end)
-    expect(textsAt(base, kill, 1380)).not.toContain(S.reward(mult(1_000)))
+    // gone once it has flown in (the kill's end)
+    expect(textsAt(base, kill, 1810)).not.toContain(S.reward(mult(1_000)))
   })
 
   it("clears ordinary damage before the reward appears", () => {
@@ -1656,9 +1665,9 @@ describe('kill, rise and fall', () => {
     expect(writes(callsAt(plain, kill, 90), 'fillStyle')).not.toContain('#8AFFC8')
     expect(writes(callsAt(plain, kill, 500), 'fillStyle')).toContain('#8AFFC8')
     expect(writes(callsAt(plain, kill, 200), 'fillStyle')).toContain('#FFFFFF')
-    // the shards lie on the ground and fade over the beat's last 200 ms (the plain kill's beat: 1380)
-    expect(writes(callsAt(plain, kill, 1370), 'fillStyle')).toContain('#E8E2CF')
-    expect(writes(callsAt(plain, kill, 1380), 'fillStyle')).not.toContain('#E8E2CF')
+    // the shards lie on the ground and fade over the beat's last 200 ms (this streak kill's beat: 1810)
+    expect(writes(callsAt(plain, kill, 1800), 'fillStyle')).toContain('#E8E2CF')
+    expect(writes(callsAt(plain, kill, 1810), 'fillStyle')).not.toContain('#E8E2CF')
   })
 
   it('the kill walks the soldier back from its lunge to its place in the middle over 30–210', () => {
@@ -1742,40 +1751,103 @@ describe('kill, rise and fall', () => {
     for (const h of held) expect([h.x, h.y, h.size, h.alpha]).toEqual([held[0].x, held[0].y, held[0].size, 1])
   })
 
-  it('the popup\'s chip: "STREAK n ×m" over it, gold below streak 6 and red with white letters from 6; none at ×1', () => {
-    const calls = callsAt(base, kill, 600)
-    const chip = lookOf(calls, S.streakChip(3, 1.25))!
-    expect(chip.size).toBeGreaterThan(L390.font)
-    const v = lookOf(calls, S.reward(mult(1_000)))!
-    expect(chip.y).toBeLessThan(v.y)
-    expect(chip.fill).toBe('#07040a')
-    expect(rectsIn(calls, '#ffd04a').some((r) => r[1] <= chip.y && r[1] + r[3] >= chip.y)).toBe(true)
-    const hot = callsAt(base, { ...kill, streak: 6, mult: 200 }, 600)
-    expect(lookOf(hot, S.streakChip(6, 2))!.fill).toBe('#ffffff')
-    expect(rectsIn(hot, '#ff3a2a').length).toBeGreaterThan(0)
-    expect(textsAt(base, plainKill, 600).some((t) => t.startsWith('STREAK'))).toBe(false)
-    // sizes: × 1.2 below streak 6, × 1.4 from 6, × 1.6 with a gold chest (the plain kill's is × 1)
-    const at = (b: object) => lookOf(callsAt(base, b, 600), S.reward(mult(1_000)))!.size
-    const one = at(plainKill)
-    expect(one).toBeGreaterThanOrEqual(L390.font * 2)
-    expect(at(kill) / one).toBeCloseTo(1.2, 1)
-    expect(at({ ...kill, streak: 6, mult: 200 }) / one).toBeCloseTo(1.4, 1)
-    expect(at(goldKill) / one).toBeCloseTo(1.6, 1)
+  it('the streak plaque: always the stats bar\'s first words, with its rate: pale at ×1, gold from ×1.1, red from streak 6; lit as a kill counts up', () => {
+    const plaque = (st: object, b: any = null, ms = 0, o: object = {}) => {
+      const calls = callsAt(st, b, ms, o)
+      const str = calls.filter(([k, a]) => k === 'fillText' && /^STREAK/.test(String(a[0]))).map(([, a]) => String(a[0]))
+      expect(str).toHaveLength(1)
+      return { str: str[0], ...lookOf(calls, str[0])!, calls }
+    }
+    const left = (p: any) => lineExtent(p.calls, p.str)[0]
+    // before any soldier, on a fight's first kills, and in the Feature Spin world
+    expect(plaque(initialState()).str).toBe('STREAK 0 ×1')
+    expect(plaque({ ...base, streak: 1 }).fill).toBe('#efe6d2')
+    expect(plaque({ ...base, world: 'feature', featureTier: 1, streak: 4, streakMult: 125 })).toMatchObject({ str: 'STREAK 4 ×1.25', fill: '#ffd04a' })
+    expect(plaque({ ...base, streak: 11, streakMult: 200 })).toMatchObject({ str: 'STREAK 11 ×2', fill: '#ff6a4a' })
+    expect(left(plaque(base))).toBeLessThan(L390.laneX + 2 * L390.font)
+    // a kill counts at once and lights it for 250 ms (not under reduced motion)
+    expect(plaque(base, kill, 10)).toMatchObject({ str: 'STREAK 3 ×1.25', fill: '#fff3b0' })
+    expect(plaque(base, kill, 260).fill).toBe('#ffd04a')
+    expect(plaque(base, kill, 10, { reducedMotion: true }).fill).toBe('#ffd04a')
+    // a new soldier starts over; the normal world's soldier gets its own streak back
+    expect(plaque({ ...base, streak: 4, streakMult: 125 }, { e: 'summon', world: 'normal', soldier: sol({ id: 2 }), queued: false }, 300).str).toBe('STREAK 0 ×1')
   })
 
-  it('a gold chest\'s popup carries "GOLD CHEST ×10"; 18 coins burst at the kill, 60 for a gold chest, and stay in the lane', () => {
-    expect(textsAt(base, goldKill, 600)).toContain(S.goldChip(10))
-    expect(textsAt(base, goldKill, 600).some((t) => t.startsWith('STREAK'))).toBe(false)
-    // the gold chip wins over a streak's
-    expect(textsAt(base, { ...goldKill, streak: 4, mult: 125 }, 600)).toContain(S.goldChip(10))
-    const coinsAt = (b: object, ms: number, o: object = {}) => rectsIn(callsAt(base, b, ms, o), COIN).length
-    expect(coinsAt(plainKill, 170)).toBe(0)
-    expect(coinsAt(plainKill, 300)).toBe(18)
-    expect(coinsAt(goldKill, 300)).toBe(60)
-    expect(coinsAt(plainKill, 300, { reducedMotion: true })).toBe(18)
+  it('the streak\'s rate flies from its plaque to the monster\'s own pay over 530–880, and the reward becomes the product', () => {
+    const st = { ...base, monster: { ...base.monster, pay: 800 } } // × 1.25 = 1,000
+    const own = S.reward(mult(800)), paid = S.reward(mult(1_000))
+    for (const ms of [300, 540, 870]) {
+      expect(textsAt(st, kill, ms), `${ms}`).toContain(own)
+      expect(textsAt(st, kill, ms), `${ms}`).not.toContain(paid)
+    }
+    expect(textsAt(st, kill, 520)).not.toContain('×1.25')
+    const fly = [531, 620, 700, 790, 870].map((ms) => lookOf(callsAt(st, kill, ms), '×1.25')!)
+    for (let i = 1; i < fly.length; i++) {
+      expect(fly[i].x).toBeGreaterThan(fly[i - 1].x) // across, under the stats bar, then down
+      expect(fly[i].y).toBeGreaterThanOrEqual(fly[i - 1].y)
+    }
+    expect(fly[0].y).toBeLessThan(L390.laneTop + L390.hudH)
+    const at = lookOf(callsAt(st, kill, 870), own)!
+    expect(Math.abs(fly[4].x - at.x)).toBeLessThan(at.size)
+    for (const ms of [881, 1000, 1300]) {
+      expect(textsAt(st, kill, ms), `${ms}`).toContain(paid)
+      expect(textsAt(st, kill, ms), `${ms}`).not.toContain(own)
+      expect(textsAt(st, kill, ms), `${ms}`).not.toContain('×1.25')
+    }
+    // it grows as it is multiplied: × 1.2 below streak 6, × 1.4 from 6, and stays where it stood
+    const look = (b: any, ms: number, str = paid) => lookOf(callsAt(st, b, ms), str)!
+    const hot = { ...kill, streak: 6 }
+    expect(look(kill, 1200).size / look(kill, 520, own).size).toBeCloseTo(1.2, 1)
+    expect(look(hot, 1200).size / look(hot, 520, own).size).toBeCloseTo(1.4, 1)
+    expect([look(kill, 1200).x, look(kill, 1200).y]).toEqual([look(kill, 520, own).x, look(kill, 520, own).y])
+    // TOTAL waits for it
+    expect(hudTotal(st, kill, 1800)).toBe(mult(1_000))
+    expect(hudTotal(apply(st, kill), next, 0)).toBe(mult(2_000))
+    // no rate at ×1; a kill cut by the round's cap never shows more than it paid
+    expect(textsAt(base, plainKill, 700).filter((t) => t.startsWith('×'))).toEqual([])
+    const capped = { ...kill, pay: 300, total: 1_300 }
+    for (const ms of [400, 1200]) expect(textsAt(st, capped, ms)).toContain(S.reward(mult(300)))
+  })
+
+  it('a chest\'s kill keeps its reward over the chest; a gold chest\'s rate flies into it, and only then it goes to TOTAL', () => {
+    const st = { ...base, monster: { ...base.monster, pay: 800 } }
+    const script = annotate([kill, { e: 'heal', amount: 20, soldierHp: 120 }, { e: 'gold', mult: 1_000, extra: 9_000, total: 11_000 }, next])
+    const [k, heal, gold] = script
+    const healing = apply(st, k), opening = apply(healing, heal), paid = apply(opening, gold)
+    const one = S.reward(mult(1_000)), ten = S.reward(mult(10_000))
+    const spot = lookOf(callsAt(st, k, 1270), one)!
+    for (const [state, b, times] of [[healing, heal, [0, 350, 690]], [opening, gold, [0, 600, 1000, 1350]]] as const) for (const ms of times) {
+      const v = lookOf(callsAt(state, b, ms), one)
+      expect(v, `${b.e} ${ms}`).toMatchObject({ x: spot.x, y: spot.y, size: spot.size, alpha: 1 })
+      expect(hudTotal(state, b, ms), `${b.e} ${ms}`).toBe(mult(1_000)) // the round's total before the kill
+    }
+    // the gold drops itself first (500 ms): its rate pops at 800, flies 1060–1360
+    expect(textsAt(opening, gold, 790)).not.toContain('×10')
+    const rate = (ms: number) => lookOf(callsAt(opening, gold, ms), '×10')!
+    expect(rate(1050).y).toBeGreaterThan(spot.y)
+    expect(rate(1300).y).toBeLessThan(rate(1050).y)
+    expect(textsAt(opening, gold, 1361)).toContain(ten)
+    expect(textsAt(opening, gold, 1361)).not.toContain('×10')
+    expect(lookOf(callsAt(opening, gold, 1600), ten)!.size / spot.size).toBeCloseTo(1.6 / 1.2, 1)
+    expect(hudTotal(opening, gold, beatMs(gold) - 5)).toBe(mult(1_000))
+    expect(hudTotal(paid, script[3], 0)).toBe(mult(11_000))
+    // no reveal at the kill: the chest's multiplier is first seen as it opens
+    for (const ms of [300, 700, 1270]) expect(textsAt(st, k, ms)).not.toContain('×10')
+  })
+
+  it('18 coins burst at the kill and 60 out of a gold chest as it opens, and stay in the lane', () => {
+    const coinsAt = (st: object, b: object, ms: number, o: object = {}) => rectsIn(callsAt(st, b, ms, o), COIN).length
+    expect(coinsAt(base, plainKill, 170)).toBe(0)
+    expect(coinsAt(base, plainKill, 300)).toBe(18)
+    expect(coinsAt(base, goldKill, 300)).toBe(18)
+    expect(coinsAt(base, plainKill, 300, { reducedMotion: true })).toBe(18)
+    const gold = { e: 'gold', mult: 1_000, extra: 9_000, total: 11_000, dropped: true, pays: true }
+    const opened = apply(base, goldKill)
+    expect(coinsAt(opened, gold, 290)).toBe(0)
+    expect(coinsAt(opened, gold, 450)).toBe(60)
     // they do not fly to the total: none above the window's top
-    for (const ms of [300, 600, 900]) {
-      for (const r of rectsIn(callsAt(base, goldKill, ms), COIN)) expect(r[1]).toBeGreaterThanOrEqual(L390.laneTop + L390.hudH)
+    for (const [st, b] of [[base, goldKill], [opened, gold]] as const) for (const ms of [300, 600, 900]) {
+      for (const r of rectsIn(callsAt(st, b, ms), COIN)) expect(r[1]).toBeGreaterThanOrEqual(L390.laneTop + L390.hudH)
     }
   })
 
@@ -1794,10 +1866,10 @@ describe('kill, rise and fall', () => {
     expect(hudTotal(base, plainKill, 1380)).toBe(mult(2_000))
   })
 
-  it('TOTAL bumps to 1.12× over 1380–1680 in the next beat, flashing #fff3b0 for 250 ms (no flash with reduced motion)', () => {
-    const after = apply(base, plainKill) // payIn { from: 1_000, age: 1_380 }
-    expect(after.payIn).toEqual({ from: 1_000, age: 1_380 })
-    const rest = hudLook(callsAt(after, next, 400)) // age 1780: the bump is over
+  it('TOTAL bumps to 1.12× over the 300 ms after the landing, in the next beat, flashing #fff3b0 for 250 ms (no flash with reduced motion)', () => {
+    const after = apply(base, plainKill)
+    expect(after.payIn).toEqual({ from: 1_000, age: 0 })
+    const rest = hudLook(callsAt(after, next, 400)) // the bump is over
     expect(hudTotal(after, next, 0)).toBe(mult(2_000))
     const peak = hudLook(callsAt(after, next, 105))
     expect(peak.size).toBeGreaterThan(rest.size)
@@ -1814,9 +1886,11 @@ describe('kill, rise and fall', () => {
     expect(writes(callsAt(after, next, 100, o), 'fillStyle')).not.toContain('#fff3b0')
     expect(hudLook(callsAt(after, next, 100, o)).fill).toBe('#ffd04a')
     expect(hudLook(callsAt(after, next, 105, o)).size).toBeGreaterThan(rest.size)
-    // a chest kill (1580): the bump starts in its own beat
-    const chest = { ...plainKill, ahead: { chests: ['heal'], stage: null } }
-    expect(hudLook(callsAt(base, chest, 1485)).size).toBeGreaterThan(hudLook(callsAt(base, chest, 1300)).size)
+    // a stage rise's kill (1900) and a kill straight before the Giant: the bump plays in its own beat
+    for (const ahead of [{ chests: [], stage: 4 }, { chests: [], stage: null, boss: true }]) {
+      const own = { ...plainKill, ahead }
+      expect(hudLook(callsAt(base, own, 1485)).size).toBeGreaterThan(hudLook(callsAt(base, own, 1300)).size)
+    }
   })
 
   it('no FX-12 coins fly to the stats bar; the stats bar reads TOTAL before its multiplier', () => {
@@ -1852,7 +1926,7 @@ describe('kill, rise and fall', () => {
 
   it('TOTAL\'s 1.12× bump never reaches Feature Spin\'s tier pips (Feature tier 3, streak 15, "2,275.40×") at 320×568, 390×844 and 844×390', () => {
     const st = { ...base, monster: null, world: 'feature', featureTier: 3, stage: 3, streak: 15, total: 22_754_000,
-      payIn: { from: 0, age: 1_380 } }
+      streakMult: 200, payIn: { from: 0, age: 0 } }
     expect(mult(22_754_000)).toBe('2,275.40×')
     for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) {
       const tag = `${w}×${h}@${dpr}`
@@ -1864,8 +1938,8 @@ describe('kill, rise and fall', () => {
         } finally { delete (globalThis as any).devicePixelRatio }
         return calls
       }
-      const peak = at(105) // age 1485: the bump's 1.12× peak
-      const rest = at(400) // age 1780: over
+      const peak = at(105) // the bump's 1.12× peak
+      const rest = at(400) // over
       expect(lookOf(peak, mult(22_754_000))!.size, `bumped ${tag}`).toBeGreaterThan(lookOf(rest, mult(22_754_000))!.size)
       const pips = rectsIn(peak, '#e070ff')
       expect(pips, `pips ${tag}`).toHaveLength(3)
@@ -1881,49 +1955,52 @@ describe('kill, rise and fall', () => {
     }
   })
 
-  it('the popup, its chip and TOTAL stay inside the battle window at 320×568, 390×844 and 844×390, the largest sizes too', () => {
+  it('the reward, the rates and TOTAL stay inside the battle window at 320×568, 390×844 and 844×390, the largest sizes too', () => {
     const big = { tier: 5, config: 24, hp: 0, maxHp: 99_999, pay: 123_400, struck: { dmg: 99_999, crit: false, from: 99_999 } }
     const st = { ...base, monster: big, total: 1_000_000_000 }
-    const cases: any[] = [
-      { ...kill, pay: 22_754_000, total: 1_022_754_000, ahead: { chests: ['gold'], stage: null, gold: 5_000 } }, // "+2,275.40×", GOLD CHEST ×50
-      { ...kill, pay: 22_754_000, total: 1_022_754_000, streak: 11, mult: 200 },
+    const hot = { ...kill, pay: 246_800, total: 1_000_246_800, streak: 11, mult: 200, ahead: { chests: ['gold'], stage: null, gold: 5_000 } }
+    const opened = apply(st, hot)
+    const gold = { e: 'gold', mult: 5_000, extra: 12_093_200, total: 1_012_340_000, dropped: true, pays: true }
+    const cases: [any, any, string[]][] = [
+      [st, { ...hot, ahead: { chests: [], stage: null } }, [S.reward(mult(123_400)), S.reward(mult(246_800)), '×2']],
+      [opened, gold, [S.reward(mult(246_800)), S.reward(mult(12_340_000)), '×50']],
+      [{ ...st, monster: { ...big, pay: 11_377_000 } }, { ...hot, pay: 22_754_000, ahead: { chests: [], stage: null } }, [S.reward(mult(11_377_000)), S.reward(mult(22_754_000)), '×2']],
     ]
-    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) for (const b of cases) {
+    for (const [w, h] of [[320, 397], [390, 673], [844, 293]]) for (const dpr of [1, 3]) {
       const L = computeLayout(w * dpr, h * dpr, dpr, 40)
-      for (const ms of [200, 280, 390, 450, 600, 940, 1100, 1300, 1379]) {
-        const calls: Call[] = []
-        ;(globalThis as any).devicePixelRatio = dpr
-        try {
-          createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(st, b, ms / beatMs(b))
-        } finally { delete (globalThis as any).devicePixelRatio }
-        const tag = `${w}×${h}@${dpr} ${b.streak} ${ms}`
-        const strs = [S.reward(mult(22_754_000)), b.ahead.gold ? S.goldChip(50) : S.streakChip(11, 2)]
-        for (const str of strs) {
-          const look = lookOf(calls, str)
-          if (!look) continue
-          const [l, r] = lineExtent(calls, str)
-          expect(l, `${str} left ${tag}`).toBeGreaterThanOrEqual(L.laneX)
-          expect(r, `${str} right ${tag}`).toBeLessThanOrEqual(L.laneX + L.laneW)
-          expect(look.y - look.size / 2, `${str} top ${tag}`).toBeGreaterThanOrEqual(ms < 930 ? L.laneTop + L.hudH : L.laneTop)
-          expect(look.y + look.size / 2, `${str} bottom ${tag}`).toBeLessThanOrEqual(L.laneBottom)
+      for (const [state, b, strs] of cases) {
+        const plan = rewardPlan(b)
+        const seen = new Set<string>()
+        for (let ms = 200; ms < plan.toTotal[1]; ms += 45) {
+          const calls: Call[] = []
+          ;(globalThis as any).devicePixelRatio = dpr
+          try {
+            createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(state, b, ms / beatMs(b))
+          } finally { delete (globalThis as any).devicePixelRatio }
+          const tag = `${w}×${h}@${dpr} ${b.e} ${ms}`
+          for (const str of strs) {
+            const look = lookOf(calls, str)
+            if (!look) continue
+            seen.add(str)
+            const [l, r] = lineExtent(calls, str)
+            expect(l, `${str} left ${tag}`).toBeGreaterThanOrEqual(L.laneX)
+            expect(r, `${str} right ${tag}`).toBeLessThanOrEqual(L.laneX + L.laneW)
+            const over = str.startsWith('×') || ms >= plan.toTotal[0] // the rate and the flight cross the stats bar
+            expect(look.y - look.size / 2, `${str} top ${tag}`).toBeGreaterThanOrEqual(over ? L.laneTop : L.laneTop + L.hudH)
+            expect(look.y + look.size / 2, `${str} bottom ${tag}`).toBeLessThanOrEqual(L.laneBottom)
+          }
         }
-        expect(lookOf(calls, strs[0]), `drawn ${tag}`).toBeTruthy()
-        for (const color of ['#ffd04a', '#ff3a2a']) for (const [x, y, rw, rh] of rectsIn(calls, color)) {
-          expect(x, `chip ${tag}`).toBeGreaterThanOrEqual(L.laneX)
-          expect(x + rw, `chip ${tag}`).toBeLessThanOrEqual(L.laneX + L.laneW)
-          expect(y, `chip ${tag}`).toBeGreaterThanOrEqual(L.laneTop)
-          expect(y + rh, `chip ${tag}`).toBeLessThanOrEqual(L.laneBottom)
-        }
+        expect([...seen].sort(), `${w}×${h}@${dpr} ${b.e}`).toEqual([...strs].sort())
       }
       // TOTAL at its bump's peak, the largest total
-      const after = apply(st, cases[0])
+      const after = apply(opened, gold)
       const calls: Call[] = []
       ;(globalThis as any).devicePixelRatio = dpr
       try {
         createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(after, next, 105 / beatMs(next))
       } finally { delete (globalThis as any).devicePixelRatio }
       const [l] = lineExtent(calls, S.total)
-      const [, r] = lineExtent(calls, mult(1_022_754_000))
+      const [, r] = lineExtent(calls, mult(1_012_340_000))
       expect(l, `TOTAL ${w}×${h}@${dpr}`).toBeGreaterThanOrEqual(L.laneX)
       expect(r, `total ${w}×${h}@${dpr}`).toBeLessThanOrEqual(L.laneX + L.laneW)
     }
@@ -2055,13 +2132,13 @@ describe('the chest drop', () => {
   const fillStyles = (state: object, beat: any, ms: number, opts: object = {}): string[] =>
     callsAt(state, beat, ms, opts).filter(([k]) => k === '=fillStyle').map(([, a]) => String(a[0]))
 
-  it('R12: the burst\'s glow (discs) is a flash: drawn at 150 ms, but not under reduced motion (the trail, sparks and ring stay)', () => {
+  it('R12: the burst\'s glow (discs) is a flash: drawn as it bursts (530 ms), but not under reduced motion (the trail, sparks and ring stay)', () => {
     const gold = { ...kill, ahead: { chests: ['gold'], stage: null } }
     const discs = (opts: object) => {
       let fill: unknown
       const stack: unknown[] = []
       let n = 0
-      for (const [k, a] of callsAt(st, gold, 150, opts)) {
+      for (const [k, a] of callsAt(st, gold, 530, opts)) {
         if (k === '=fillStyle') fill = a[0]
         else if (k === 'save') stack.push(fill)
         else if (k === 'restore') fill = stack.pop()
@@ -2071,37 +2148,35 @@ describe('the chest drop', () => {
     }
     expect(discs({})).toBeGreaterThan(0)
     expect(discs({ reducedMotion: true })).toBe(0)
-    expect(chestDraws(st, gold, 300, { reducedMotion: true })).toHaveLength(1) // the chest itself still flies
+    expect(chestDraws(st, gold, 680, { reducedMotion: true })).toHaveLength(1) // the chest itself still flies
   })
 
-  it('the first chest bursts out of the breaking monster in the kill beat, flies alone and lands where it stood', () => {
-    expect(chestDraws(st, kill, 100)).toHaveLength(0)
-    const mid = chestDraws(st, kill, 300)
+  it('the first chest bursts out where the monster broke once the reward is up (530 ms), flies alone and lands where it stood', () => {
+    for (const ms of [100, 300, 460]) expect(chestDraws(st, kill, ms)).toHaveLength(0)
+    const mid = chestDraws(st, kill, 680)
     expect(mid).toHaveLength(1)
     expect(mid[0].x).toBeGreaterThan(L.platforms[2])
     expect(mid[0].x).toBeLessThan(L.platforms[4] + 16 * L.s)
     // it rises over its start before it falls to the lane (the apex a fighter's height over the monster's body)
     expect(mid[0].y).toBeLessThan(landedY - 16 * L.s)
-    // landed by 450 and settled by 650: there to the kill beat's end, alone
-    expect(chestDraws(st, kill, 700)).toEqual([landed('heal')])
-    expect(chestDraws(st, kill, 849)).toEqual([landed('heal')])
+    // landed by 830 and settled by 930, the kill beat's end
+    expect(chestDraws(st, kill, 930)).toEqual([landed('heal')])
     // no chest ahead: none drawn
-    expect(chestDraws(st, { ...kill, ahead: { chests: [], stage: null } }, 300)).toHaveLength(0)
-    expect(chestDraws(st, { ...kill, ahead: { chests: [], stage: null } }, 600)).toHaveLength(0)
-    // with a stage rise ahead (1100 ms) it sits there to the end too
+    expect(chestDraws(st, { ...kill, ahead: { chests: [], stage: null } }, 680)).toHaveLength(0)
+    expect(chestDraws(st, { ...kill, ahead: { chests: [], stage: null } }, 900)).toHaveLength(0)
+    // with a stage rise ahead (1900 ms) it sits there to the end too
     expect(chestDraws(st, { ...kill, ahead: { chests: ['gold'], stage: 4 } }, 1099)).toEqual([landed('gold')])
   })
 
   it('the landing: a squash, a ring of the chest\'s colour at its feet, and the window shakes (SHAKE.land, not under reduced motion)', () => {
     const at = (ms: number, reduced = false) => beatFx(kill, ms / beatMs(kill), reduced)
-    expect(at(449).shake).toBe(0)
-    expect(at(460).shake).toBeGreaterThan(3)
-    expect(at(460, true).shake).toBe(0)
-    expect(at(600).shake).toBe(0)
-    expect(beatFx({ ...kill, ahead: { chests: [], stage: null } }, 460 / 650, false).shake).toBe(0)
-    // squashed (wider) just after landing, not before 450 or after 570
-    expect(chestDraws(st, kill, 460, { reducedMotion: true })[0].x).toBeLessThan(landedX) // (no shake to move it)
-    // the ring: an ellipse stroked in the chest's colour, from 450 for 300 ms
+    expect(at(829).shake).toBe(0)
+    expect(at(840).shake).toBeGreaterThan(3)
+    expect(at(840, true).shake).toBe(0)
+    expect(beatFx({ ...kill, ahead: { chests: [], stage: null } }, 840 / 1380, false).shake).toBe(0)
+    // squashed (wider) just after landing, not before 830
+    expect(chestDraws(st, kill, 840, { reducedMotion: true })[0].x).toBeLessThan(landedX) // (no shake to move it)
+    // the ring: an ellipse stroked in the chest's colour, from 830, while the beat lasts
     const ring = (ms: number) => {
       let stroke: unknown
       const stack: unknown[] = []
@@ -2114,9 +2189,8 @@ describe('the chest drop', () => {
       }
       return n
     }
-    expect(ring(440)).toBe(0)
-    expect(ring(500)).toBe(1)
-    expect(ring(760)).toBe(0)
+    expect(ring(820)).toBe(0)
+    expect(ring(880)).toBe(1)
   })
 
   it('a dropped chest starts landed; a further chest drops at the head of its own beat; one chest at a time', () => {
@@ -2134,17 +2208,12 @@ describe('the chest drop', () => {
     // the bone shards and the gold burst where the monster stood
     expect(fillStyles(healed, gold, 30)).toContain('#E8E2CF')
     expect(fillStyles(healed, gold, 30)).toContain('#FFCF4A')
-    // the popups and the gold roll keep today's fractions of the opening (after the drop)
+    // the popups keep their fractions of the opening (after the drop)
     expect(textsAt(after, heal, 200)).not.toContain('+60') // not yet opened
     expect(textsAt(after, heal, 400)).toContain('+60')
     const later = { ...heal, dropped: false }
     expect(textsAt(after, later, 500 + 200)).not.toContain('+60')
     expect(textsAt(after, later, 500 + 400)).toContain('+60')
-    expect(textsAt(healed, gold, 500 + 0.37 * 800)).not.toContain(mult(30_000))
-    expect(textsAt(healed, gold, 500 + 0.5 * 800)).toContain(mult(30_000))
-    // the total rolls over .45–.8 of the opening: still the old total at .44
-    expect(textsAt(healed, gold, 500 + 0.44 * 800)).toContain(mult(after.total))
-    expect(textsAt(healed, gold, 500 + 0.81 * 800)).toContain(mult(5_000))
   })
 
   it('a landed chest is its picture, 16 art px wide, resting where the monster stood, clear of the soldier', () => {
@@ -2165,7 +2234,7 @@ describe('the chest drop', () => {
     for (const [kind, beat] of [['heal', heal], ['gold', gold], ['feature', feature]] as const) {
       const color = { heal: '#4CFF7A', gold: '#FFCF4A', feature: '#C07BFF' }[kind]
       for (const t of [0, 0.05, 0.15, 0.3, 0.33, 0.5, 0.8, 0.9]) {
-        const ms = t * beatMs(beat)
+        const ms = t * BEAT_MS[beat.e]
         expect(chestDraws(after, beat, ms), `${kind} ${t}`).toEqual([landed(kind)])
         // no beam: no tall rect in its colour over the chest
         const tall = rectsIn(callsAt(after, beat, ms), color).filter(([x, , w, h]) => h > 16 * L.s && x >= landedX && x + w <= landedX + 16 * L.s)
@@ -2202,42 +2271,35 @@ describe('the chest drop', () => {
       return n
     }
     for (const t of [0.05, 0.15, 0.3]) expect(discs(t), String(t)).toBe(0)
-    // the popups at their fractions of the opening: the heal's +n from .4, the gold's multiplier from .38 and its reward
-    // from .5, the feature chest's line from .38
+    // the popups at their fractions of the opening: the heal's +n from .4, the feature chest's line from .38
     expect(textsAt(after, heal, 0.39 * beatMs(heal))).not.toContain('+60')
     expect(textsAt(after, heal, 0.45 * beatMs(heal))).toContain('+60')
-    expect(textsAt(after, gold, 0.37 * beatMs(gold))).not.toContain(mult(30_000))
-    expect(textsAt(after, gold, 0.4 * beatMs(gold))).toContain(mult(30_000))
-    expect(textsAt(after, gold, 0.49 * beatMs(gold))).not.toContain(S.reward(mult(2_000)))
-    expect(textsAt(after, gold, 0.55 * beatMs(gold))).toContain(S.reward(mult(2_000)))
     expect(textsAt(after, feature, 0.37 * beatMs(feature))).not.toContain(S.featureChest)
     expect(textsAt(after, feature, 0.4 * beatMs(feature))).toContain(S.featureChest)
   })
 
   it('the drop is drawn in the chest\'s colour', () => {
     const k = (kind: string) => ({ ...kill, ahead: { chests: [kind], stage: null } })
-    expect(fillStyles(st, k('gold'), 300)).toContain('#FFCF4A')
-    expect(fillStyles(st, k('heal'), 300)).toContain('#4CFF7A')
-    expect(fillStyles(st, k('feature'), 300)).toContain('#C07BFF')
+    expect(fillStyles(st, k('gold'), 680)).toContain('#FFCF4A')
+    expect(fillStyles(st, k('heal'), 680)).toContain('#4CFF7A')
+    expect(fillStyles(st, k('feature'), 680)).toContain('#C07BFF')
     // (the soldier's health bar is #4CFF7A too: count against the same kill with no chest ahead)
     const count = (kind: string | null, c: string) =>
-      fillStyles(st, kind ? k(kind) : { ...kill, ahead: { chests: [], stage: null } }, 300).filter((x) => x === c).length
+      fillStyles(st, kind ? k(kind) : { ...kill, ahead: { chests: [], stage: null } }, 680).filter((x) => x === c).length
     expect(count('heal', '#4CFF7A')).toBeGreaterThan(count(null, '#4CFF7A'))
     expect(count('gold', '#4CFF7A')).toBe(count(null, '#4CFF7A'))
     for (const c of ['#FFCF4A', '#C07BFF']) expect(count(null, c)).toBe(0)
   })
 
-  it('R11: the flying chest passes in front of the kill\'s popup and its streak chip', () => {
+  it('R11: the flying chest passes in front of the kill\'s reward', () => {
     const k = { ...kill, streak: 3, mult: 110 }
-    const calls = callsAt(st, k, 250)
+    const calls = callsAt(st, k, 1030) // (the streak's rate has landed: the chest bursts out at 880)
     const chest = calls.findIndex(([n, a]) => n === 'drawImage' && String((a[0] as any)?.src).endsWith('/chest-heal.png'))
     const reward = calls.findIndex(([n, a]) => n === 'fillText' && a[0] === S.reward(mult(1_000)))
-    const streak = calls.findIndex(([n, a]) => n === 'fillText' && a[0] === S.streakChip(3, 1.1))
-    expect(chestDraws(st, k, 250)).toHaveLength(1)
+    expect(chestDraws(st, k, 1030)).toHaveLength(1)
+    expect(chestDraws(st, k, 780)).toHaveLength(0)
     expect(reward).toBeGreaterThanOrEqual(0)
-    expect(streak).toBeGreaterThanOrEqual(0)
     expect(chest).toBeGreaterThan(reward)
-    expect(chest).toBeGreaterThan(streak)
   })
 
   it('a heal flashes the soldier green as the gain shows; reduced motion does not', () => {
@@ -2665,9 +2727,9 @@ describe('the speed button on small phones', () => {
     for (const [w, h, inWindow] of [[390, 673, [56, 40]], [844, 293, [56, 30]]] as const) for (const dpr of [1, 3]) for (const config of [0, 20, 24]) {
       const st = { ...fight(2, 2, config), streak: 29, total: 2_000_000 }
       const b = { e: 'kill', pay: 44_800, total: 2_044_800, streak: 30, mult: 200, ahead: { chests: [], stage: null } }
-      const value = S.reward(mult(44_800)), chip = S.streakChip(30, 2)
+      const value = S.reward(mult(44_800))
       let last = Infinity
-      for (let ms = 920; ms < 1380; ms += 10) {
+      for (let ms = 1350; ms < 1810; ms += 10) {
         const calls: Call[] = []
         const { sc } = page(w, h, dpr, calls, inWindow as [number, number])
         ;(globalThis as any).devicePixelRatio = dpr
@@ -2677,9 +2739,10 @@ describe('the speed button on small phones', () => {
         expect(sp, at).not.toBeNull()
         const button = [sp.x, sp.y, sp.x + sp.w, sp.y + sp.h].map((v: number) => v * dpr)
         const v = lineBox(calls, value)
-        for (const r of [v, lineBox(calls, chip)]) expect(meets(r, button), `${at}: ${r} under the button ${button}`).toBe(false)
-        expect(v[1], at).toBeLessThanOrEqual(last + 1) // always rising
-        last = v[1]
+        expect(meets(v, button), `${at}: ${v} under the button ${button}`).toBe(false)
+        const y = (v[1] + v[3]) / 2
+        expect(y, at).toBeLessThanOrEqual(last + 1) // always rising
+        last = y
       }
     }
   })
@@ -3677,12 +3740,12 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
   it('a chest beat keeps off the soldier: the chest, and its popups clear of the soldier\'s labels', () => {
     const beats: [any, string[]][] = [
       [{ e: 'heal', amount: 12_000, soldierHp: 300, dropped: true }, ['+12000']],
-      [{ e: 'gold', mult: 1_000, extra: 1_234_000, total: 2_000_000, dropped: true }, [mult(100_000), S.reward(mult(1_234_000))]],
+      [{ e: 'gold', mult: 1_000, extra: 1_234_000, total: 2_000_000, dropped: true }, []],
       [{ e: 'featureChest', world: 'normal', dropped: true }, [S.featureChest]],
     ]
     each((size, dpr, tag) => {
       for (const [b, strs] of beats) for (const t of [0.55, 0.75]) {
-        const { calls, L, centre } = frame(normal(), b, t * beatMs(b), size, dpr, true)
+        const { calls, L, centre } = frame(normal(), b, t * BEAT_MS[b.e], size, dpr, true)
         const s = art(calls, 'soldier')!
         expect(art(calls, 'chest')!.x, `${tag} ${b.e}`).toBeGreaterThanOrEqual(s.x + s.w)
         for (const str of strs) {
@@ -3718,15 +3781,15 @@ describe('the fighters walk in and meet in the middle (Part 3 Task 9)', () => {
     })
   })
 
-  it('a kill\'s popup stands over the monster in the middle, and the next monster rises on the right', () => {
+  it('a kill\'s popup stands over the monster in the middle, clear of the soldier\'s labels, and the next monster rises on the right', () => {
     const st = normal({ monster: mon({ hp: 0, struck: { dmg: 9, crit: false, from: 9 } }) })
     const kill = { e: 'kill', pay: 1_000, total: 1_000, streak: 1, mult: 100, ahead: { chests: [], stage: null } }
     for (const size of SIZES) {
       const { calls, L, centre } = frame(st, kill, 700, size)
       const v = textAt(calls, S.reward(mult(1_000)))!
       const m = art(frame(st, kill, 0, size, 1, true).calls, 'monster')!
-      expect(Math.abs(v.x - (m.x + m.w / 2)), `${size}`).toBeLessThanOrEqual(8 * L.s) // (as it was struck: knocked back)
-      expect(v.x, `${size}`).toBeGreaterThan(centre)
+      expect(Math.abs(v.x - (m.x + m.w / 2)), `${size}`).toBeLessThanOrEqual(12 * L.s) // (as it was struck: knocked back; right enough to clear the labels)
+      expect(lineExtent(calls, S.reward(mult(1_000)))[0], `${size}`).toBeGreaterThanOrEqual(centre)
       expect(v.x, `${size}`).toBeLessThan(L.platforms[4])
     }
   })

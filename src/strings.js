@@ -22,7 +22,6 @@ export const S = {
   soldiers: ['Infantry', 'Heavy Armour', 'Knight'],
   feature: 'Feature Spin',
   stage: (n) => `Stage ${n}`,
-  streak: (n) => `Streak ${n}`,
   sceneLabel: 'The reels and the battle lane',
 };
 Object.assign(S, {
@@ -110,12 +109,12 @@ Object.assign(S, {
   critShout: 'CRIT!',
 });
 Object.assign(S, {
-  // Part 3: the kill popup's chip over its "+x×" (its streak, or the gold chest it drops) and the stats bar's TOTAL.
+  // The stats bar's TOTAL and kill streak, and the rate that flies from the streak (or a gold chest) to a kill's "+x×".
   total: 'TOTAL',
   /** "STREAK 4 ×1.25": the soldier's kills in a row and the streak multiplier `m` (a number: 1.25, 2). */
   streakChip: (n, m) => `STREAK ${n} ×${m}`,
-  /** "GOLD CHEST ×10": the gold chest's multiplier `m` (a number: 10, 2.5). */
-  goldChip: (m) => `GOLD CHEST ×${m}`,
+  /** "×1.25", "×10": a multiplier `m` (a number). */
+  rate: (m) => `×${m}`,
 });
 Object.assign(S, {
   // Part 3 Task 8: the enhancement wheel (the full-screen overlay) and the soldier's power-up (in the battle window).

@@ -129,6 +129,11 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
     - **Kill popups, replacing Part 1's flying coins:** "+0.92×" pops over the monster with a chip above it ("STREAK 4
       ×1.25", gold below streak 6 and red from 6; "GOLD CHEST ×10"). It holds 0.4 s, flies to TOTAL in the stats bar,
       and TOTAL bumps to 112 %, flashes white and counts up.
+      **Changed by the owner, 2026-12-19:** the streak and its rate always show at the battle window's top left (first in
+      the stats bar) instead of on the chip. After a kill the monster's own reward pops; the streak's rate flies to it and
+      multiplies it; the reward then waits while the kill's chests drop and play their effects; a gold chest's rate flies
+      to it and multiplies it too; only then does it fly to TOTAL. The gold chest's multiplier is no longer shown before
+      it opens. Plain kills keep their timing and the round stays within the 33 s limit (p90 at 1×).
     - **Feature result:** "BOSS DEFEATED", then rows 0.35 s apart: MONSTERS SLAIN · n, BOSS REWARD, GIANT'S TREASURE
       (flipping ×? → its value; this is now the treasure reveal), BOSS TOTAL. Then TOTAL WIN rolls up, and COLLECT
       breathes, ending on a tap or after 3 s. The Giant's fall still plays before it, but the "Armored Giant falls!" and

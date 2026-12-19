@@ -5,7 +5,7 @@
 // battle beat, else 1), so a sound lands on its frame.
 import { horseRoars } from './assets.js';
 import { rand } from './fx.js';
-import { beatMs, beatSpeed, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, powerPlan, readBoard, realMs, RESULT, resultBigLen, resultKind, spinStops, summonMoments, tapMarks, TL, treasureSteps, walkOf } from './playback.js';
+import { beatMs, beatSpeed, BIG_BOOST, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, maxWinBolts, powerPlan, readBoard, realMs, RESULT, resultBigLen, resultKind, rewardPlan, spinStops, summonMoments, tapMarks, TL, treasureSteps, walkOf } from './playback.js';
 
 const K = TL.kill;
 const HEAVY = 1; // soldier type: Heavy Armour (Infantry 0, Heavy Armour 1, Knight 2)
@@ -43,6 +43,9 @@ export function beatCues(ev, before, { i, speed }) {
     if (plan.ready != null) note('readyFanfare', plan.ready);
   };
   const chest = (kind) => {
+    const { token, toTotal } = rewardPlan(ev);
+    if (token) add('streakUp', token.fly[1], { n: 6 }); // the gold's rate multiplies the reward
+    if (toTotal) add('coinIn', toTotal[1]); // the kill's reward, held over its chests, lands on TOTAL
     if (ev.dropped === true) return cues.push({ sfx: 'chest', args: [kind, { at: 0 }] });
     add('chestDrop', 0, { kind, sec: s(TL.drop.land) }); // it falls until it lands
     add('chestLand', TL.drop.land, { kind });
@@ -111,11 +114,12 @@ export function beatCues(ev, before, { i, speed }) {
       break;
     case 'kill': {
       add('killChime', 0);
-      if (ev.mult > 100) add('streakUp', K.popup.pop[0], { n: Math.max(0, (ev.streak ?? 1) - 1) }); // as its chip pops
+      const plan = rewardPlan(ev);
+      if (plan.token) add('streakUp', plan.token.fly[1], { n: Math.max(0, (ev.streak ?? 1) - 1) }); // as its rate multiplies the reward
       if (ev.ahead?.stage != null) add('stageUp', K.stage[0]);
       const first = ev.ahead?.chests?.[0];
-      if (first) { add('chestDrop', K.chest.burst, { kind: first, sec: s(K.chest.land - K.chest.burst) }); add('chestLand', K.chest.land, { kind: first }); }
-      add('coinIn', K.popup.fly[1]); // the popup lands on TOTAL (a chest's or a stage's kill holds on after it)
+      if (first) { add('chestDrop', plan.chest.burst, { kind: first, sec: s(plan.chest.land - plan.chest.burst) }); add('chestLand', plan.chest.land, { kind: first }); }
+      if (plan.toTotal) add('coinIn', plan.toTotal[1]); // the reward lands on TOTAL
       break;
     }
     case 'heal': chest('heal'); break;

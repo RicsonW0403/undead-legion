@@ -8,9 +8,12 @@ import { S } from './strings.js';
 
 /**
  * The beats' timelines at 1×, in ms. `hit` and `counter` are real ms with contact at the hit-stop's start; the rest are
- * animation ms. `kill.popup` is measured from the kill beat's start: the popup pops over the monster (`pop`), holds,
- * flies to the stats bar's TOTAL (`fly`, which ends the plain kill's beat), and TOTAL bumps (`bump`), on into the beat
- * after it (payIn); `heal` is ms into a chest's opening. `kill.stage` is a stage banner's run in its kill beat (it comes
+ * animation ms. `reward` is a kill's reward (rewardPlan puts it together): it pops over the monster (`pop`), the
+ * streak's rate flies into it from the stats bar (`streak`, from ×1.1) and multiplies it, the chests play (the first one
+ * bursts out `chest.burst` ms after the rate is up or multiplied), a gold chest's rate flies into it (`gold`, ms into
+ * the opening), and it flies to TOTAL over `toTotal`, from `leave` (by what it waited for: alone, after the streak's
+ * rate, or ms into its last chest's opening); then TOTAL bumps over `bump`, on into the next beat (payIn). `heal` is ms
+ * into a chest's opening. `kill.stage` is a stage banner's run in its kill beat (it comes
  * in as the stats bar shows the new stage, and leaves as the beat ends); `banner` (Part 3 Task 6, the demo's `banners`):
  * a banner sweeps in from the left over `sweep` ms, holds and sweeps out right over `sweep` ms, the boss banner over
  * `boss` of its beat with an S2 shake at `shake`. `walk` (Part 3 Task 9): how much longer a new fighter's beat is for
@@ -20,8 +23,10 @@ export const TL = {
   hit: { windup: 90, contact: 220, stop: 40, critStop: 80, bossCritStop: 60, back: [380, 560], toKill: 130 },
   counter: { windup: 150, contact: 270, stop: 40, back: [420, 600] },
   kill: { fade: [60, 330], souls: [100, 650], soldierBack: [30, 210],
-    chest: { burst: 150, land: 450, end: 650 }, stage: [300, 1900],
-    popup: { pop: [180, 530], fly: [930, 1380], bump: [1380, 1680] } },
+    stage: [300, 1900] },
+  reward: { pop: [180, 530], streak: { fly: [530, 880], swell: [880, 1060] }, chest: { burst: 0, land: 300, end: 400 },
+    gold: { pop: [300, 500], fly: [560, 860], swell: [860, 1040] },
+    leave: { plain: 930, streak: 1360, heal: 560, gold: 1240, featureChest: 760 }, toTotal: 450, bump: 300 },
   rise: { up: 320, ripple: 420, labels: [320, 450] },
   banner: { sweep: 300, boss: [0, 1600], shake: 600 },
   drop: { burst: 60, land: 360, end: 500 },
@@ -276,11 +281,11 @@ export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, count
   featureChest: 900, enterFeature: 2000, fall: 1100, takeover: 500, exitFeature: 1400, end: 900,
   legion: 1400, boss: 1800, horn: 1100, bossHit: 600, bossCounter: 640, revive: 1300, bossFall: 2400 };
 /**
- * A kill beat holds its popup to TOTAL (TL.kill.popup.fly's end): 1380 alone; 1580 when it drops a chest (+ 200); 1900
- * when the stage banner rises after it; 1680 when the Undead Lord comes straight after it (the total's bump is over
- * before the Lord's beat, which may be held for a choice).
+ * A kill beat plays its reward out (rewardPlan): 1380 alone, 1810 when the streak multiplies it; 930 or 1280 when it
+ * drops a chest (the reward waits over it for its chests' beats); at least 1900 when the stage banner rises in it; and
+ * TOTAL's bump over too when the Giant comes straight after it (his beat may be held for a choice). BEAT_MS's heal, gold
+ * and featureChest are the chest's opening; its last chest's beat goes on until the reward has landed.
  */
-const KILL_MS = { plain: TL.kill.popup.fly[1], chest: TL.kill.popup.fly[1] + 200, stage: TL.kill.stage[1], boss: TL.kill.popup.bump[1] };
 const CHESTS = { heal: 'heal', gold: 'gold', featureChest: 'feature' };
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
 const ENTER_FEATURE_MS = [2000, 2600, 3200];
@@ -331,10 +336,40 @@ export function beatMs(ev, speed = 1) {
   if (e === 'reels' && Array.isArray(ev.cells)) return reelsMs(ev);
   if ((e === 'summon' || e === 'takeover') && isPower(ev.power)) return powerPlan(ev).end;
   if (e === 'summon' && hasFrom(ev)) return summonMoments(ev).end;
-  if (e === 'kill') return ev.ahead?.stage != null ? KILL_MS.stage : ev.ahead?.boss === true ? KILL_MS.boss : ev.ahead?.chests?.length ? KILL_MS.chest : KILL_MS.plain;
-  // A chest its kill already dropped opens at once; any other (a further chest, or one not annotated) drops itself first.
-  if (Object.hasOwn(CHESTS, e)) return BEAT_MS[e] + (ev.dropped === true ? 0 : TL.drop.end);
+  if (e === 'kill') {
+    const { toTotal, chest } = rewardPlan(ev);
+    const end = toTotal ? toTotal[1] + (ev.ahead?.boss === true ? TL.reward.bump : 0) : chest.end;
+    return ev.ahead?.stage != null ? Math.max(end, TL.kill.stage[1]) : end;
+  }
+  if (Object.hasOwn(CHESTS, e)) {
+    const { toTotal } = rewardPlan(ev);
+    if (toTotal) return toTotal[1] + (ev.bossNext === true ? TL.reward.bump : 0);
+    return chestOpens(ev) + (e === 'gold' ? TL.reward.leave.gold : BEAT_MS[e]);
+  }
   return (typeof e === 'string' && Object.hasOwn(BEAT_MS, e) ? BEAT_MS[e] : DEFAULT_BEAT_MS) + walkMs(ev);
+}
+/** When a chest beat's chest opens: at once if its kill already dropped it; any other (a further chest, or one not annotated) drops itself first. */
+export const chestOpens = (ev) => (ev.dropped === true ? 0 : TL.drop.end);
+/**
+ * Beat `ev`'s part of a kill's reward, beat ms into it, or null for a beat that is not a kill's or a chest's:
+ * { pop (a kill's: the rate pops over the monster), token (the rate that multiplies it: the streak's from the stats
+ * bar, or the gold chest's, which first pops over its chest: { pop, fly, swell }; it counts at fly's end), chest (a
+ * kill's first chest: { burst, land, end }), toTotal (its flight to TOTAL, which counts it at the end) }, each null when
+ * it has none. A kill that drops chests keeps its reward for them; annotate marks the last one `pays`.
+ */
+export function rewardPlan(ev) {
+  const R = TL.reward;
+  const from = (at) => [at, at + R.toTotal];
+  const later = (T, ms) => Object.fromEntries(Object.entries(T).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => x + ms) : v + ms]));
+  if (ev?.e === 'kill') {
+    const streak = ev.mult > 100;
+    const token = streak ? { pop: null, ...R.streak } : null;
+    return ev.ahead?.chests?.length ? { pop: R.pop, token, toTotal: null, chest: later(R.chest, streak ? R.streak.fly[1] : R.pop[1]) }
+      : { pop: R.pop, token, toTotal: from(streak ? R.leave.streak : R.leave.plain), chest: null };
+  }
+  if (typeof ev?.e !== 'string' || !Object.hasOwn(CHESTS, ev.e)) return null;
+  const at = chestOpens(ev);
+  return { pop: null, token: ev.e === 'gold' ? later(R.gold, at) : null, toTotal: ev.pays === true ? from(at + R.leave[ev.e]) : null, chest: null };
 }
 /** How much longer a beat with no other timeline of its own is for its fighter's walk in: a monster, a soldier at the front. */
 const walkMs = (ev) =>
@@ -580,18 +615,24 @@ export const BIG_BOOST = 1000;
  * is { hp, maxHp, counter } while the Undead Lord is on the lane.
  *
  * What outlives a beat: `bossTrail` { from, age } is the Lord's health-bar trail (age: 1× ms since its contact, as of the
- * end of the last applied beat); `payIn` { from, age } is the pay of the last kill coming in (`from`: the total before it,
- * age since that kill beat began), null once TOTAL's bump is over (TL.kill.popup.bump). A soldier (and a queued one) keeps its starting `initialHp` and `maxHp`: its HP when
+ * end of the last applied beat); `held` is a kill's reward waiting for its chests (from the kill to the last chest's
+ * beat): { from (the total before it), pay (the kill's), gold (its gold chest's multiplier, or null), streak, mult,
+ * monster }; `payIn` { from, age } is a reward that has reached TOTAL (`from`: the total before it, age since it
+ * landed), null once TOTAL's bump is over (TL.reward.bump). `streakMult` is the last kill's streak multiplier
+ * (hundredths), kept and started over with `streak`. A soldier (and a queued one) keeps its starting `initialHp` and `maxHp`: its HP when
  * it entered, raised by a heal past it. The monster keeps its `config`, and between a killing hit and its kill
  * `struck` { dmg, crit, from } (from: its HP before that hit).
  */
 export function initialState() {
   return { world: 'normal', reels: null, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
-    streak: 0, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0, bossTrail: null, payIn: null };
+    streak: 0, streakMult: 100, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0, bossTrail: null,
+    held: null, payIn: null };
 }
 
 const TRAIL_END = TRAIL.boss.hold + TRAIL.boss.drain;
-const PAY_END = TL.kill.popup.bump[1];
+const PAY_END = TL.reward.bump;
+/** What is left of beat `ev` once its reward has landed on TOTAL, beat ms. */
+const sinceLanding = (ev) => beatMs(ev) - rewardPlan(ev).toTotal[1];
 const aged = (v, ms, end) => (v && v.age + ms < end ? { ...v, age: v.age + ms } : null);
 
 /** The next state; the input is never mutated. The event's own change, then what outlives a beat ages by its length. */
@@ -617,6 +658,9 @@ function bossHitTrail(state, ev) {
   return { from: Math.max(hp, top), age: beatMs(ev) - TL.hit.contact };
 }
 
+/** The held reward let go by its last chest `ev`: it has landed on TOTAL. */
+const landed = (state, ev) => ({ held: null, payIn: { from: state.held.from, age: sinceLanding(ev) } });
+
 const withMax = (sol) => ({ ...sol, initialHp: sol.hp, maxHp: sol.hp });
 
 function fold(state, ev) {
@@ -630,7 +674,7 @@ function fold(state, ev) {
       // A Feature Spin summon opens a coffin while any are closed (a War Horn Reinforcement comes after they are all open).
       const coffins = state.world === 'feature' && state.coffins > 0 ? state.coffins - 1 : state.coffins;
       const soldier = withMax(ev.soldier);
-      return ev.queued ? { ...state, coffins, queue: [...state.queue, soldier] } : { ...state, coffins, soldier, streak: 0 };
+      return ev.queued ? { ...state, coffins, queue: [...state.queue, soldier] } : { ...state, coffins, soldier, streak: 0, streakMult: 100 };
     }
     case 'boss':
       return { ...state, monster: null, boss: { hp: ev.hp, maxHp: ev.hp, counter: ev.counter }, bossTrail: null };
@@ -642,7 +686,7 @@ function fold(state, ev) {
       return { ...state, total: ev.total, bossTrail: null };
     case 'revive':
       // The fallen soldier (its streak is still in state.streak) goes to the back of the queue with its new view and keeps the streak.
-      return { ...state, queue: [...state.queue, { ...withMax(ev.soldier), keptStreak: state.streak }] };
+      return { ...state, queue: [...state.queue, { ...withMax(ev.soldier), keptStreak: state.streak, keptMult: state.streakMult }] };
     case 'monster':
       return { ...state, stage: ev.stage,
         monster: { tier: ev.tier, config: ev.config, hp: ev.hp, maxHp: ev.hp, pay: ev.pay, protected: ev.protected } };
@@ -656,21 +700,27 @@ function fold(state, ev) {
       return state.soldier ? { ...state, soldier: { ...state.soldier, hp: ev.soldierHp } } : state;
     case 'heal': {
       const s = state.soldier;
-      return s ? { ...state, soldier: { ...s, initialHp: s.initialHp ?? s.maxHp ?? s.hp, hp: ev.soldierHp, maxHp: Math.max(s.maxHp ?? s.hp, ev.soldierHp) } } : state;
+      const paid = ev.pays === true && state.held ? landed(state, ev) : {};
+      return s ? { ...state, ...paid, soldier: { ...s, initialHp: s.initialHp ?? s.maxHp ?? s.hp, hp: ev.soldierHp, maxHp: Math.max(s.maxHp ?? s.hp, ev.soldierHp) } } : { ...state, ...paid };
     }
     case 'kill':
-      return { ...state, kills: state.kills + 1, streak: ev.streak ?? state.streak + 1, total: ev.total, monster: null,
-        payIn: { from: state.total, age: beatMs(ev) } };
+      return { ...state, kills: state.kills + 1, streak: ev.streak ?? state.streak + 1, streakMult: ev.mult ?? 100, total: ev.total, monster: null,
+        ...(rewardPlan(ev).toTotal ? { payIn: { from: state.total, age: sinceLanding(ev) } }
+          : { payIn: null, held: { from: state.total, pay: ev.pay, gold: ev.ahead.gold ?? null, streak: ev.streak, mult: ev.mult, monster: state.monster } }) };
     case 'gold':
+    case 'featureChest': {
+      const next = ev.e === 'gold' ? { ...state, total: ev.total } : state;
+      return ev.pays === true && state.held ? { ...next, ...landed(state, ev) } : next;
+    }
     case 'end':
       return { ...state, total: ev.total };
     case 'enterFeature': {
       // A chest pauses the normal world (its soldier has just made a kill); a Feature Spin opening has none to pause.
       const paused = state.soldier
-        ? [...state.paused, { soldier: state.soldier, queue: state.queue, kills: state.kills, stage: state.stage, streak: state.streak }]
+        ? [...state.paused, { soldier: state.soldier, queue: state.queue, kills: state.kills, stage: state.stage, streak: state.streak, streakMult: state.streakMult }]
         : state.paused;
       return { ...state, paused,
-        world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, streak: 0, monster: null,
+        world: 'feature', featureTier: ev.tier, featureReels: null, soldier: null, queue: [], kills: 0, stage: 1, streak: 0, streakMult: 100, monster: null,
         boss: null, legion: null, coffins: 0, bossTrail: null };
     }
     case 'fall':
@@ -678,16 +728,16 @@ function fold(state, ev) {
     case 'takeover': {
       const at = state.queue.findIndex((s) => s.id === ev.soldier);
       if (at < 0) return state;
-      const { keptStreak, ...soldier } = state.queue[at];
-      return { ...state, soldier, streak: keptStreak ?? 0, queue: state.queue.filter((_, k) => k !== at) };
+      const { keptStreak, keptMult, ...soldier } = state.queue[at];
+      return { ...state, soldier, streak: keptStreak ?? 0, streakMult: keptMult ?? 100, queue: state.queue.filter((_, k) => k !== at) };
     }
     case 'exitFeature': {
       if (state.paused.length === 0) return { ...state, soldier: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null };
       const p = state.paused[state.paused.length - 1];
       return { ...state, paused: state.paused.slice(0, -1), world: 'normal', featureTier: 0, featureReels: null, monster: null, boss: null, legion: null, coffins: 0, bossTrail: null,
-        soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage, streak: p.streak ?? 0 };
+        soldier: p.soldier, queue: p.queue, kills: p.kills, stage: p.stage, streak: p.streak ?? 0, streakMult: p.streakMult ?? 100 };
     }
-    default: // featureChest, and anything unknown
+    default: // anything unknown
       return state;
   }
 }
@@ -697,12 +747,13 @@ function fold(state, ev) {
  * annotating twice changes nothing). Each kill gets `ahead` { chests, stage }: the kinds of the chests straight after
  * it, in order ('heal' | 'gold' | 'feature'), and the next monster's stage when it is higher than the world's stage at
  * the kill and no enterFeature / exitFeature / boss / end comes first (else null); a kill that drops a gold chest also
- * gets `gold`: that chest's multiplier (hundredths: 1000 is ×10), for its popup's chip; a kill straight before the Undead
+ * gets `gold`: that chest's multiplier (hundredths: 1000 is ×10), for its reward's size; a kill straight before the Undead
  * Lord also gets `boss: true`; a kill with a stage rise ahead also gets `stageInfo`, what its banner says: { stage, tier }
  * for stages 2–5 (`tier` the highest monster tier the stage adds: the stage), from stage 6 { stage, mult } (`mult` the
  * rules' stageMult / 100: ×1.69 at stage 7 with growth 130), none when the rules give no growth. A V7.2 Feature Spin's
  * Reinforcement summon (after the legion's opening summons) gets `reinforcement: true`: it plays at the battle's speed (beatSpeed). Each chest gets `dropped`: true for the first
- * chest after a kill (the kill beat already dropped it), and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
+ * chest after a kill (the kill beat already dropped it); the last gets `pays`: true (the kill's reward goes to TOTAL
+ * in its beat), and `bossNext`: true straight before the Giant; and the chests between a kill with a stage rise and its monster get `stageAhead`: that stage. The normal world's opening summon gets `from`: the winning cells of the reels before it, in order. The `end`
  * of a round that won 10× or more (and was not capped) gets `big` { from, to }: the big win's multipliers, counted from
  * `from` (what an earlier big win of the round showed; 0 for now) to the round's total; the `end` of a capped round
  * gets `max` { to }: MAX WIN, counting to the cap's multiplier (total / PAY_UNIT). A V7.2 Feature Spin's exitFeature
@@ -790,8 +841,11 @@ export function annotate(events, rules = RULES) {
       const banner = tier != null ? bossBanner(rules, tier) : null;
       out.push(banner ? { ...look, banner } : look === rest && !('banner' in ev) ? ev : look);
     } else if (Object.hasOwn(CHESTS, ev?.e)) {
-      const { stageAhead: _, ...chest } = ev;
-      out.push(stageUp != null ? { ...chest, dropped: events[i - 1]?.e === 'kill', stageAhead: stageUp } : { ...chest, dropped: events[i - 1]?.e === 'kill' });
+      const { stageAhead: _, pays: __, bossNext: ___, ...chest } = ev;
+      const next = events[i + 1]?.e;
+      const pays = !Object.hasOwn(CHESTS, next);
+      out.push({ ...chest, dropped: events[i - 1]?.e === 'kill', ...(pays ? { pays } : {}), ...(next === 'boss' ? { bossNext: true } : {}),
+        ...(stageUp != null ? { stageAhead: stageUp } : {}) });
     } else {
       stageUp = null;
       out.push(ev);
