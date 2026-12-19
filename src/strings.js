@@ -134,7 +134,7 @@ Object.assign(S, {
   legionToken: (x) => `LEGION ${strengthX(Math.round(x * 100))}`,
   soldierPower: 'SOLDIER POWER-UP',
   powerFactor: x => `Both stats ${strengthX(Math.round(x * 100))}`,
-  powerStep: (i, kind) => `STEP ${i} · ${kind.toUpperCase()}`,
+  powerStep: (i, kind) => `STEP ${i} · ${String(kind).toUpperCase()}`,
   readyForBattle: 'READY FOR BATTLE',
 });
 /** A multiplier without trailing zeros, grouped: 1.69 → "×1.69", 1.3 → "×1.3", 1234.5 → "×1,234.5". */
