@@ -65,7 +65,7 @@ import { coins, mult } from '../src/format.js';
 import { annotate, beatMs, featureBannerMs, readBoard, stateAt, summonMoments, TL } from '../src/playback.js';
 import { S } from '../src/strings.js';
 import { findRound, normalCrit, woundedHeal } from './force-round.mjs';
-import { featureForce, percent, soldierRange } from '../src/game.js';
+import { featureForce, soldierRange } from '../src/game.js';
 import { PPM, RULES } from '../server/legion-rules.ts';
 import { ASSETS } from '../src/assets.js';
 
@@ -527,7 +527,7 @@ await group('controls', `force=${BLANK},${BLANK}&speed=1`, async ({ page }) => {
   await page.click('#drawer-btn');
   await page.click('#pay-btn');
   const body = await text(page, '#modal .modal-body');
-  check('Paytable: odds, soldiers, monsters, chests and rules', body.includes(percent(RULES.opening.soldier[0][0])) && body.includes(percent(RULES.chests.featurePpm.normal)) && body.includes(S.soldiers[2])
+  check('Paytable: soldiers, monsters, chests and rules, and no winning odds', !/\d\s*%/.test(body.replace(/\d+(\.\d+)?% (HP|attack|every stage)/g, '')) && body.includes(S.ptPurple) && body.includes(S.soldiers[2])
     && body.includes(mult(RULES.monsters.feature[24].pay * 100)) && body.includes(mult(RULES.maxWin * 100)) && body.includes(S.ptRules), body.slice(0, 80));
   await page.screenshot({ path: 'shots/game-paytable-390x844.png' });
 });

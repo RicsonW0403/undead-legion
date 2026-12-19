@@ -223,7 +223,7 @@ fighters' idle frames follow the clock instead. FX Part 1 (`docs/superpowers/spe
 Probabilities are in ppm (out of 1,000,000, shown in the admin page as a percentage with up to 4 decimals); pays,
 multipliers, the cap, the growth and the streak are in hundredths of the bet; round totals and event money are in pay
 units (10,000 to the bet). The full tables are in `spec/undead-legion-settings.json`, and the Paytable panel in the
-game shows them for the live rules.
+game shows the HP, pays and multipliers of the live rules. Players see no winning odds (the owner's rule; the admin does).
 
 | Opening | L1 | L2 | L3 |
 |---|---|---|---|
