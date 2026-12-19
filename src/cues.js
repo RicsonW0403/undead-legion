@@ -32,14 +32,14 @@ export function beatCues(ev, before, { i, speed }) {
   };
   // The enhancement wheel and the power-up (Part 3 Task 8, powerPlan): a tick on each stud step while a ring turns, a
   // thunk as each ring stops, a whoosh as each token drops in (over its drop), a chime as each arrives (a step higher
-  // for each), and the fanfare with READY FOR BATTLE.
+  // for each; none for a plain one, below ×1), and the fanfare with READY FOR BATTLE.
   const power = (plan) => {
     const W = plan.wheel;
     for (let ms = W.start; ms < W.inner; ms += W.stud) add('wheelTick', ms);
     note('wheelStop', W.outer, { ring: 0 });
     note('wheelStop', W.inner, { ring: 1 });
-    plan.tokens.forEach((tk) => add('tokenIn', tk.at, { sec: s(TL.power.enter) }));
-    plan.tokens.forEach((tk, k) => note('powerUp', tk.arrive, { k }));
+    plan.tokens.forEach((tk) => add('tokenIn', tk.at, { sec: s(TL.power.enter / plan.pace) }));
+    plan.tokens.forEach((tk, k) => { if (!tk.plain) note('powerUp', tk.arrive, { k }); });
     if (plan.ready != null) note('readyFanfare', plan.ready);
   };
   const chest = (kind) => {
@@ -175,14 +175,18 @@ export function lagCues(cues, ms) {
   return cues.map((c) => ({ ...c, args: c.args.map(shift) }));
 }
 
+const OPENING_LATE = 100; // real ms: a beat always starts a few ms into a frame; from here on it is really late
+/** Whether a cue opens its beat: untimed (the wheel's chime), or at 0. */
+const opensBeat = (c) => !(c.args.find((a) => typeof a?.at === 'number')?.at > 0);
 /**
  * The cues of beat `ev` (the button at `speed`) whose frame came `ms` real ms late (a hidden tab, a slow frame): an
  * overlay beat's (one with tap marks: the big win's long count) drop the ones it missed (cuesFrom), else a burst of
- * every passed tick and fanfare would play at once; any other beat's move earlier, not before 0 (lagCues), so its
- * sound matches its picture, less the footsteps it missed (they would all sound at once).
+ * every passed tick and fanfare would play at once, but the sounds it opens with still play at once on a frame less than
+ * OPENING_LATE late; any other beat's move earlier, not before 0 (lagCues), so its sound matches its picture, less the
+ * footsteps it missed (they would all sound at once).
  */
 export function lateCues(ev, cues, ms, speed = 1) {
-  return tapMarks(ev, beatSpeed(ev, speed)).length ? cuesFrom(cues, ms)
+  return tapMarks(ev, beatSpeed(ev, speed)).length ? cues.flatMap((c) => (ms < OPENING_LATE && opensBeat(c) ? [c] : cuesFrom([c], ms)))
     : lagCues(cues.filter((c) => c.sfx !== 'footstep' || c.args[0].at * 1000 >= ms), ms);
 }
 

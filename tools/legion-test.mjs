@@ -62,7 +62,8 @@
 // - Part 3's big win (tools/force-round.mjs bigWin) on the full-screen overlay: a tap over SPIN (mouse and finger) jumps
 //   the count to its end and the next ends the round, never reaching SPIN (one spin saved); S skips; ?beat=<end> and
 //   __legion.show(<end>) (the player's beats) draw it at three sizes (shots/bigwin-<size>.png); Auto goes on after it
-//   with the overlay hidden.
+//   with the overlay hidden. The tap guard: the quick tap after the one that ended the round, on the lever, starts no
+//   paid spin, and the one after the wheel lets go, on STOP, does not end the Feature Spin; S still does.
 // - Part 3's MAX WIN and Review Focus 3: STOP in the middle of the big win's count, and the S key in the middle of MAX
 //   WIN's (a synthetic capped round: the forced big-win round with its end capped at 5,000×, as backend.spin answers
 //   it), both at 2× with Auto on: the round lands on its end (the final total), WIN and the balance are right, seen()
@@ -76,7 +77,7 @@
 //   words (each inside the screen, or the battle window) and a colour, a place or a size read off that frame. Shots:
 //   shots/part3-<screen>-<phase>-<size>.png: bigwin-{big,mega,epic,legendary,final}, maxwin-{slam,end} (the synthetic
 //   capped round), result-{cleared,failed}, kill-{popped,flight,total}, giant-{hit,crit}, banner-{new-tier,stronger,boss},
-//   wheel-{spinning,result}, power-{atk,hp,legion,ready}, walk-{monster,meet}, and the page's own buy-{cards,selected}.
+//   wheel-{spinning,result}, power-{atk,hp,legion,legion-up,ready}, walk-{monster,meet}, and the page's own buy-{cards,selected}.
 // Run with the dev server up: npm run dev, then  source tools/env.sh && node tools/legion-test.mjs [base]
 // Prints PASS/FAIL per check and exits 1 if any check failed.
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -84,6 +85,7 @@ import { chromium } from 'playwright';
 import { coins, mult } from '../src/format.js';
 import { BATTLE_BEATS, beatMs, beatSpeed, bigWinPlan, bigWinUps, featureBannerMs, MAXWIN, PACE, playbackBeats, powerPlan, readBoard, realMs, stateAt, summonMoments, tapMarks, TL, walkOf } from '../src/playback.js';
 import { S } from '../src/strings.js';
+import { ROLE_GUARD_MS } from '../src/ui.js';
 import { findRound, normalCrit, popupKill, woundedHeal } from './force-round.mjs';
 import { featureForce, percent, soldierRange } from '../src/game.js';
 import { PAY_UNIT, PPM, RULES } from '../server/legion-rules.ts';
@@ -407,6 +409,38 @@ await group('auto waits while hidden', `force=${BLANK},${BLANK},${BLANK}&speed=4
   await page.click('#auto-btn'); // Stop
   await settled(page, 2);
   check('Stop: Auto off, says so', (await hook(page)).auto === null && (await hook(page)).line.includes(S.stopped.user), (await hook(page)).line);
+});
+
+
+// ---------- The pixel face held back: the game waits for it (8 s at most), and one that comes later is drawn in ----------
+/** Reloads the page with the pixel face's file answered after `hold` ms. */
+async function reloadWithLateFace(page, hold) {
+  await page.route('**/*.ttf', async (route) => { await new Promise((r) => setTimeout(r, hold)); await route.continue().catch(() => {}); });
+  await page.reload({ waitUntil: 'commit' });
+}
+/** The stats bar's pixels as one string (its "TOTAL" and number are in the pixel face). */
+const barPixels = (page) => page.evaluate(() => {
+  const { bar } = window.__legion.layout, k = devicePixelRatio;
+  const d = document.getElementById('scene').getContext('2d').getImageData(Math.round(bar.x * k), Math.round(bar.y * k), Math.round(bar.w * k), Math.round(bar.h * k)).data;
+  return d.join();
+});
+const faceIn = () => document.fonts.check('16px Jersey');
+await group('the pixel face comes 2.5 s late', '', async ({ page }) => {
+  await reloadWithLateFace(page, 2500);
+  const face = await page.waitForFunction(() => window.__legion && { in: document.fonts.check('16px Jersey') }).then((h) => h.jsonValue());
+  check('the game waits for the pixel face before it starts', face.in, JSON.stringify(face));
+});
+await group('the pixel face comes after the game stopped waiting', '', async ({ page }) => {
+  await reloadWithLateFace(page, 11_000);
+  await ready(page);
+  const early = await page.evaluate(faceIn);
+  const before = await barPixels(page);
+  await page.waitForFunction(faceIn);
+  await page.waitForTimeout(300);
+  const after = await barPixels(page);
+  await page.evaluate(() => window.__legion.draw(...window.__legion.frame));
+  check('the game starts without it after 8 s, and the idle board is drawn again in it as it arrives', !early && after !== before && after === await barPixels(page),
+    JSON.stringify({ early, changed: after !== before, asDrawnNow: after === await barPixels(page) }));
 });
 
 // ---------- errors ----------
@@ -1190,7 +1224,7 @@ const holdsUntilDone = (page) => page.evaluate(() => new Promise((resolve) => {
   step();
 }));
 // The Boss round's first soldier plays its enhancement wheel and power-up (Part 3 Task 8) at 1× whatever the speed:
-// 17,450 beat ms, 26 s real, before the fight, so the Boss beat starts about 59 s in at 4×.
+// 8,725 beat ms, 13 s real, before the fight, so the Boss beat starts about 49 s in at 4×.
 const askedAtBoss = (page) => page.waitForFunction(() => window.__legion.battle.phase === 'choosing', null, { timeout: 60_000 * PACE });
 
 await group('Manual Battle', `force=${BOSS_ROUND.force}&speed=4`, async ({ page }) => {
@@ -1893,9 +1927,8 @@ const touchEvent = async (page, type, at = null) => {
   if (!cdpOf.has(page)) cdpOf.set(page, await page.context().newCDPSession(page));
   await cdpOf.get(page).send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at.x, y: at.y }] : [] });
 };
-/** A press over SPIN held `hold` ms: with the mouse (down, the hold, up) or a finger (touch start, the hold, touch end). */
-async function tapSpin(page, touch, hold = 80) {
-  const at = await spinCentre(page);
+/** A press at `at` held `hold` ms: with the mouse (down, the hold, up) or a finger (touch start, the hold, touch end). */
+async function tapAt(page, at, touch, hold = 80) {
   if (touch) {
     await touchEvent(page, 'touchStart', at);
     await page.waitForTimeout(hold);
@@ -1906,6 +1939,8 @@ async function tapSpin(page, touch, hold = 80) {
   await page.waitForTimeout(hold);
   await page.mouse.up();
 }
+/** A press over SPIN held `hold` ms (tapAt). */
+const tapSpin = async (page, touch, hold = 80) => tapAt(page, await spinCentre(page), touch, hold);
 // The tap that ends the round is a short one, or a long press (900 ms: past SPIN's own 400 ms guard): its click is the
 // overlay's however long it is held (Review Focus 1).
 for (const [touch, hold] of [[false, 80], [true, 80], [false, 900], [true, 900]]) {
@@ -1957,6 +1992,88 @@ await group('big win: a cancelled touch on the overlay eats no later click', `fo
     done && speed === 2 && (await text(page, '#speed-btn')) === S.speeds[1], JSON.stringify({ done, speed }));
   await settled(page);
   check('big win: the cancelled touch started no spin', (await save(page)).spins.length === 1, `${(await save(page)).spins.length} spins`);
+});
+// The tap after the one that lets go of an overlay (a player tapping quickly to get on) does nothing: not the lever (a paid
+// spin), not STOP (the rest of a bought Feature Spin). The guard is ROLE_GUARD_MS from that tap's release.
+const GUARD_TAP = 150; // ms from a tap's release to the next tap, well inside the guard
+for (const [touch, hold] of [[false, 60], [true, 60], [false, 900]]) {
+  const how = `${touch ? 'a finger' : 'the mouse'}${hold > 700 ? `, the last press held ${hold} ms` : ''}`;
+  await group(`tap guard: the lever after a big win, with ${how}`, `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
+    await pressSpin(page);
+    await bigWinShows(page);
+    const { rest } = await leverAt(page);
+    await tapAt(page, rest, touch, 60); // the count's end
+    await page.waitForTimeout(GUARD_TAP);
+    await tapAt(page, rest, touch, hold); // ends the round
+    await page.waitForFunction(() => window.__legion.lever); // the lever is back in play, under the finger
+    await page.waitForTimeout(GUARD_TAP);
+    await tapAt(page, rest, touch, 60);
+    await page.waitForTimeout(300);
+    const h = await hook(page);
+    check(`tap guard (${how}): a third quick tap, on the lever, starts no paid spin`, !h.playing && (await save(page)).spins.length === 1
+      && await balanceText(page) === coins(START - BET + h.spin.payout), `${(await save(page)).spins.length} spins, ${await balanceText(page)}`);
+    await page.waitForTimeout(ROLE_GUARD_MS);
+    await tapAt(page, rest, touch, 60);
+    await page.waitForFunction(() => window.__legion.playing, null, { timeout: 2000 }).catch(() => {});
+    check(`tap guard (${how}): once it has passed the same tap pulls the lever`, (await save(page)).spins.length === 2, `${(await save(page)).spins.length} spins`);
+  }, PORTRAIT, { touch });
+}
+await group('tap guard: STOP after the wheel', `force=${BOSS_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await page.waitForFunction(() => window.__legion.overlay, null, { timeout: 60_000 * PACE });
+  const n = await page.evaluate(() => window.__legion.index);
+  await tapSpin(page, false, 60); // the result plate
+  await page.waitForTimeout(GUARD_TAP);
+  await tapSpin(page, false, 60); // the wheel's end: the button under the finger is STOP again
+  const gone = !(await overlayShown(page));
+  await page.waitForTimeout(GUARD_TAP);
+  await tapSpin(page, false, 60);
+  await page.waitForTimeout(100);
+  let h = await hook(page);
+  check('tap guard: a third quick tap, on STOP as the wheel lets go, does not end the Feature Spin', gone && h.playing && h.index === n && h.seenCount === 0,
+    JSON.stringify({ gone, playing: h.playing, index: h.index, seen: h.seenCount }));
+  await page.waitForTimeout(ROLE_GUARD_MS);
+  await tapSpin(page, false, 60);
+  await settled(page);
+  h = await hook(page);
+  check('tap guard: once it has passed, STOP ends the round', !h.playing && h.seenCount === 1, JSON.stringify({ playing: h.playing, seen: h.seenCount }));
+});
+await group('tap guard: S is never guarded', `force=${BOSS_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await page.waitForFunction(() => window.__legion.overlay, null, { timeout: 60_000 * PACE });
+  await tapSpin(page, false, 60);
+  await tapSpin(page, false, 60);
+  const gone = !(await overlayShown(page));
+  await page.keyboard.press('s');
+  const h = await hook(page);
+  check('tap guard: S straight after the tap that ended the wheel skips the round', gone && !h.playing, JSON.stringify({ gone, playing: h.playing }));
+});
+// A press on the overlay that makes no click (the right button's, or one whose release never came) eats nothing later.
+await group('big win: a right-button press on the overlay eats no later key press', `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await bigWinShows(page);
+  await tapSpin(page, false, 60); // the count's end
+  const at = await spinCentre(page);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down({ button: 'right' }); // ends the round; its release is a contextmenu, never a click
+  await page.mouse.up({ button: 'right' });
+  await settled(page);
+  await page.waitForTimeout(2 * ROLE_GUARD_MS);
+  await page.focus('#spin-btn');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__legion.playing, null, { timeout: 2000 }).catch(() => {});
+  check('big win: after a right-button press on the overlay, Enter on SPIN spins (it is not eaten)', (await save(page)).spins.length === 2, `${(await save(page)).spins.length} spins`);
+});
+await group('big win: a press on the overlay whose release never came eats no later click', `force=${BIG_ROUND.force}&speed=1`, async ({ page }) => {
+  await pressSpin(page);
+  await bigWinShows(page);
+  // the mouse went down on the overlay and its release was lost (the window lost the focus)
+  await page.evaluate(() => document.getElementById('overlay').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true })));
+  await page.keyboard.press('s');
+  await settled(page);
+  await page.click('#speed-btn');
+  check('big win: after a press on the overlay whose release never came, the next click works (the speed button goes 1× → 2×)',
+    await page.evaluate(() => window.__legion.speed) === 2, await text(page, '#speed-btn'));
 });
 await group('big win: the S key skips the round', `force=${BIG_ROUND.force}&speed=2`, async ({ page }) => {
   await pressSpin(page);
@@ -2061,10 +2178,11 @@ await group('speed 4×: only the battle is sped up (Task 4b)', `force=${BIG_ROUN
 });
 
 // ---------- Part 3 Task 8: the enhancement wheel, then the power-up with the controls working ----------
-// The Boss round's first soldier: the overlay shows the wheel (it takes the taps), then lets go at its end (6800 beat ms)
-// so STOP, Auto and speed take real clicks, and a tap on the battle window jumps the power-up on to READY (14650).
+// The Boss round's first soldier: the overlay shows the wheel (it takes the taps), then lets go at its end (3400 beat ms)
+// so STOP, Auto and speed take real clicks, and a tap on the battle window jumps the power-up on to READY (7325).
 const POWER_AT = BOSS_BEATS.findIndex((e) => e.e === 'summon' && e.power?.full === true);
 const POWER_MS = beatMs(BOSS_BEATS[POWER_AT]);
+const POWER_PLAN = powerPlan(BOSS_BEATS[POWER_AT]);
 /** Waits until the power beat plays at `ms` beat ms or later. */
 const powerAt = (page, ms) => page.waitForFunction(([n, t]) => {
   const L = window.__legion;
@@ -2078,25 +2196,25 @@ const battleCentre = (page) => page.evaluate(() => {
 });
 const powerMs = (page) => page.evaluate((full) => { const L = window.__legion; return { index: L.index, ms: L.frame[2] * full, playing: L.playing }; }, POWER_MS);
 await group('power-up: the overlay lets go after the wheel; speed works, a tap on the battle jumps to READY, STOP ends the round', `force=${BOSS_ROUND.force}&speed=2`, async ({ page }) => {
-  check(`power-up: the Boss round's first soldier has the full wheel (beat ${POWER_AT}, ${POWER_MS} beat ms)`, POWER_AT > 0 && POWER_MS === 17_450, `${POWER_AT} ${POWER_MS}`);
+  check(`power-up: the Boss round's first soldier has the full wheel (beat ${POWER_AT}, ${POWER_MS} beat ms)`, POWER_AT > 0 && POWER_MS === 8725 && POWER_PLAN.wheel.end === 3400 && POWER_PLAN.ready === 7325, `${POWER_AT} ${POWER_MS}`);
   await pressSpin(page);
-  await powerAt(page, 3000);
+  await powerAt(page, 1500);
   check('power-up: over the wheel the overlay shows (and takes the taps)', await overlayShown(page) && await page.evaluate(() => window.__legion.overlay));
-  await powerAt(page, 7300);
-  check('power-up: after the wheel (6800) the overlay is hidden and takes no taps', !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)));
+  await powerAt(page, 3650);
+  check('power-up: after the wheel (3400) the overlay is hidden and takes no taps', !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)));
   // The speed button takes a real click: 2× → 4×, and the beat plays on (the full one stays 1×).
   await page.click('#speed-btn');
   const sp = await powerMs(page);
   check('power-up: a click on the speed button changes the speed (2× → 4×); the power-up plays on', await text(page, '#speed-btn') === S.speeds[2]
-    && sp.playing && sp.index === POWER_AT && sp.ms < 14_650, JSON.stringify({ speed: await text(page, '#speed-btn'), ...sp }));
+    && sp.playing && sp.index === POWER_AT && sp.ms < POWER_PLAN.ready, JSON.stringify({ speed: await text(page, '#speed-btn'), ...sp }));
   // A tap on the battle window jumps to READY FOR BATTLE.
   const c = await battleCentre(page);
   await page.evaluate(() => window.__texts.clear());
   await page.mouse.click(c.x, c.y);
   const j = await powerMs(page);
-  // READY pops from nothing at 14650 itself, so its words are first drawn a frame later.
+  // READY pops from nothing at 7325 itself, so its words are first drawn a frame later.
   await page.waitForFunction((str) => window.__texts.has(str), S.readyForBattle, { timeout: 1000 }).catch(() => {});
-  check('power-up: a tap on the battle window jumps to READY (14650 beat ms) and READY FOR BATTLE is drawn', j.index === POWER_AT && j.ms >= 14_650 - 1e-6 && j.ms < 14_650 + 1_000
+  check('power-up: a tap on the battle window jumps to READY (7325 beat ms) and READY FOR BATTLE is drawn', j.index === POWER_AT && j.ms >= POWER_PLAN.ready - 1e-6 && j.ms < POWER_PLAN.ready + 800
     && (await drawnTexts(page)).includes(S.readyForBattle) && !(await overlayShown(page)), JSON.stringify(j));
   // STOP takes a real click: the round folds to its end, seen once.
   await page.click('#spin-btn.stop:not(.settling)');
@@ -2217,11 +2335,30 @@ for (const size of [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }]) {
   }, size);
 }
 
+// ---------- The stage banner sweeps over the ground, where a landscape page shows its line: the line steps out of its way ----------
+const LINE_BEATS = playbackBeats(FX_ROUNDS.stage.events);
+const LINE_AT = LINE_BEATS.findIndex((b) => b.ahead?.stageInfo);
+for (const size of [LANDSCAPE, PORTRAIT]) {
+  const sz = `${size.width}x${size.height}`;
+  await group(`a replay's line and the stage banner ${sz}`, `force=${FX_ROUNDS.stage.force}&speed=1&beat=${LINE_AT}`, async ({ page }) => {
+    await pressSpin(page);
+    await page.waitForFunction((n) => window.__legion.paused === n, LINE_AT);
+    await page.reload({ waitUntil: 'networkidle' }); // unseen: it replays, held on the same beat, with its line
+    await page.waitForFunction((n) => window.__legion?.paused === n, LINE_AT);
+    const line = () => page.$eval('#line', (el) => { const r = el.getBoundingClientRect(); return { text: el.textContent, seen: !el.hidden && getComputedStyle(el).opacity === '1', top: r.top, bottom: r.bottom }; });
+    const during = await line();
+    await page.evaluate((n) => window.__legion.show(n, 0.05), LINE_AT);
+    const before = await line();
+    check(`a replay's line ${sz}: ${size === LANDSCAPE ? 'hidden while the banner crosses the ground it lies on, shown before it' : 'between the cabinet and the window, so the banner leaves it alone'}`,
+      during.text === S.replaying && before.seen && during.seen === (size !== LANDSCAPE), JSON.stringify({ during, before }));
+  }, size);
+}
+
 // ---------- Part 3's shots at a phone's pixel ratio (DPR 3): every demo screen, held on a beat and drawn with __legion.show ----------
 // shots/part3-<screen>-<phase>-<size>.png at 390×844, 844×390 and 320×568. Each moment comes from src/playback.js's own
 // timelines, a little after its pop, flash and shake, so the words can be read. The forced rounds: BIG_ROUND, then mega,
-// epic, legendary (a tier 3 Feature Spin that fells the Giant) and bossFail3 of tools/force-round.mjs.
-const P3_ROUNDS = { big: BIG_ROUND, mega: findRound('mega'), epic: findRound('epic'), legendary: findRound('legendary'), failed: findRound('bossFail3') };
+// epic, legendary (a tier 3 Feature Spin that fells the Giant), bossFail3 and legionUp of tools/force-round.mjs.
+const P3_ROUNDS = { big: BIG_ROUND, mega: findRound('mega'), epic: findRound('epic'), legendary: findRound('legendary'), failed: findRound('bossFail3'), legionUp: findRound('legionUp') };
 const P3_BEATS = Object.fromEntries(Object.entries(P3_ROUNDS).map(([k, r]) => [k, playbackBeats(r.events)]));
 P3_BEATS.max = MAX_BEATS; // BIG_ROUND's, capped (capNextSpin)
 const P3_SIZES = [PORTRAIT, LANDSCAPE, { width: 320, height: 568 }];
@@ -2256,7 +2393,7 @@ const recordDrawn = (page) => page.evaluate(async () => {
     return drawImage.call(this, src, ...a);
   };
 });
-/** Draws beat n at `ms` beat ms with __legion.show: { drawn (recordDrawn's), hash (both canvases' pixels), overlay (shown), win, lane and meter (the scene layout's, device px) }. */
+/** Draws beat n at `ms` beat ms with __legion.show: { drawn (recordDrawn's), hash (both canvases' pixels), overlay (shown), win, lane, meter and speed (the scene layout's, device px; speed null when the button is in the top bar), feet (the line the fighters stand on) }. */
 const p3Draw = (page, n, ms, ev) => page.evaluate(([n, t]) => {
   window.__drawn.length = 0;
   window.__legion.show(n, t);
@@ -2267,10 +2404,10 @@ const p3Draw = (page, n, ms, ev) => page.evaluate(([n, t]) => {
     const all = new Uint32Array(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.buffer);
     for (let i = 0; i < all.length; i++) hash = Math.imul(hash ^ all[i], 16777619);
   }
-  const { window: win, lane, meter } = window.__legion.layout;
+  const { window: win, lane, meter, speed, lord } = window.__legion.layout;
   const dev = (b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v * devicePixelRatio]));
   const over = document.getElementById('overlay');
-  return { drawn: window.__drawn.slice(), hash, overlay: window.__legion.overlay, size: [over.width, over.height], win: dev(win), lane: dev(lane), meter: dev(meter) };
+  return { drawn: window.__drawn.slice(), hash, overlay: window.__legion.overlay, size: [over.width, over.height], win: dev(win), lane: dev(lane), meter: dev(meter), speed: speed && dev(speed), feet: (lord.y + lord.h) * devicePixelRatio };
 }, [n, ms / beatMs(ev)]);
 /** The pixels [r, g, b] of a w × h block of canvas `id` at (x, y) device px, in rows. */
 const p3Pixels = (page, id, x, y, w, h) => page.evaluate(([id, x, y, w, h]) => {
@@ -2281,20 +2418,35 @@ const p3Pixels = (page, id, x, y, w, h) => page.evaluate(([id, x, y, w, h]) => {
 const boxOf = (f, str) => f.drawn.findLast((d) => d.text === str);
 const centreOf = (b) => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
 const missingOf = (f, want) => want.filter((x) => !boxOf(f, x));
+/** The longest side of `color` on a coin, a gem or a spark (6 of its pixels, at most 10 design px each: overlay.js piece), and a little. */
+const PIECE = 64;
 /**
- * `want` drawn on the overlay, and `color` on both sides of `by` (one of them) on one of the canvas rows across its box:
- * the ring of the plaque or panel it stands in (a coin or a gem can cover a side on some of them).
+ * `want` drawn on the overlay, and the ring of the plaque or panel `by` (one of them) stands in: on at least two of its
+ * four sides a straight run of `color` longer than any coin or gem of the same colour can make (PIECE), within the
+ * text's own height of it. Coins can cover a side, but never stand in for one.
  */
 const ringed = async (page, f, want, by, color) => {
   const missing = missingOf(f, want);
   const at = boxOf(f, by);
-  const seen = [];
-  for (let k = 0; at && k <= 8; k++) {
-    const row = (await p3Pixels(page, 'overlay', 0, at.y0 + (k / 8) * (at.y1 - at.y0), f.size[0], 1))[0];
-    seen.push([row.findIndex((p) => isRgb(p, color)), row.findLastIndex((p) => isRgb(p, color))]);
-  }
-  return [f.overlay && missing.length === 0 && seen.some(([a, z]) => a >= 0 && a < at.x0 && z > at.x1),
-    `missing ${missing.join(', ')}; ${color} at ${JSON.stringify(seen)} on ${by}'s rows`];
+  if (!at) return [false, `missing ${missing.join(', ')}`];
+  const [w, h] = f.size;
+  const px = h > w ? Math.min(w / 1080, h / 1920) : Math.min(w / 1920, h / 1080); // device px per design px (overlay.js)
+  const runs = await page.evaluate(([at, rgb]) => {
+    const c = document.getElementById('overlay'), reach = at.y1 - at.y0;
+    const top = Math.max(0, Math.floor(at.y0 - reach)), rows = Math.min(c.height, Math.ceil(at.y1 + reach)) - top;
+    const d = c.getContext('2d').getImageData(0, top, c.width, rows).data;
+    const on = (x, y) => { const i = (y * c.width + x) * 4; return rgb.every((v, k) => Math.abs(v - d[i + k]) <= 6); };
+    const longest = (lines, length, hit) => {
+      let best = 0;
+      for (let a = lines[0]; a < lines[1]; a++) for (let b = 0, run = 0; b < length; b++) { run = hit(a, b) ? run + 1 : 0; if (run > best) best = run; }
+      return best;
+    };
+    const down = (x, y) => on(x, y), across = (y, x) => on(x, y);
+    return { left: longest([0, Math.floor(at.x0)], rows, down), right: longest([Math.ceil(at.x1), c.width], rows, down),
+      top: longest([0, Math.floor(at.y0) - top], c.width, across), bottom: longest([Math.ceil(at.y1) - top, rows], c.width, across) };
+  }, [at, rgbOf(color)]);
+  const sides = Object.values(runs).filter((n) => n > PIECE * px).length;
+  return [f.overlay && missing.length === 0 && sides >= 2, `missing ${missing.join(', ')}; runs of ${color} round ${by}: ${JSON.stringify(runs)}, over ${(PIECE * px).toFixed(0)} px on ${sides} sides`];
 };
 /** The round's big win beat: { n, big } (its end's or its Feature result's, which plays first in its beat). */
 const bigOf = (beats) => { const n = beats.findIndex((x) => x.big || x.result?.big); return { n, big: beats[n].big ?? beats[n].result.big }; };
@@ -2342,18 +2494,22 @@ const bannerShot = (phase, color, at, lines) => ({ screen: 'banner', phase, roun
   const column = (await p3Pixels(page, 'scene', f.lane.x + f.lane.w / 2, f.win.y, 1, f.win.h)).map((r) => isRgb(r[0], color, 3));
   const word = boxOf(f, want[0]);
   const above = word ? column.findIndex((on, y) => on && f.win.y + y < word.y0) : -1, below = word ? column.findLastIndex((on, y) => on && f.win.y + y > word.y1) : -1;
-  return [`${want.map((x) => `"${x}"`).join(', ')} between two borders in ${color}`, missing.length === 0 && above >= 0 && below > above, `missing ${missing.join(', ')}; borders ${above}, ${below}`];
+  // along the window's bottom, under the fighters' feet (in CSS px: its top below them, its foot over the frame)
+  const css = (v) => (v / 3).toFixed(1);
+  const clear = f.win.y + above - f.feet, foot = f.lane.bottom - (f.win.y + below + 1);
+  return [`${want.map((x) => `"${x}"`).join(', ')} between two borders in ${color}, ${css(below + 1 - above)} px tall, ${css(clear)} px under the fighters' feet, on the window's bottom`,
+    missing.length === 0 && above >= 0 && below > above && clear >= 0 && Math.abs(foot) <= 1, `missing ${missing.join(', ')}; borders ${above}, ${below}; feet ${f.feet - f.win.y}; foot ${foot}`];
 } });
 const powerN = (b) => b.findIndex((x) => x.power?.full === true);
 const tokenWord = (kind, p) => (kind === 'atk' ? S.atkMult(p.atk) : kind === 'hp' ? S.hpMult(p.hp) : S.legionToken(p.legion));
 /** A power-up token at rest, dropped in and about to fly: its word on its chip's colour, right of the soldier's middle. */
-const tokenShot = (kind, color) => ({ screen: 'power', phase: kind, round: 'legendary',
-  at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).tokens.find((tk) => tk.kind === kind).at + TL.power.enter }; },
+const tokenShot = (kind, color, { phase = kind, round = 'legendary', is = () => true } = {}) => ({ screen: 'power', phase, round,
+  at: (b) => { const n = powerN(b), p = powerPlan(b[n]); return { n, ms: p.tokens.find((tk) => tk.kind === kind).at + TL.power.enter / p.pace }; },
   see: async ({ page, f, ev }) => {
     const str = tokenWord(kind, ev.power), b = boxOf(f, str);
     const fill = b ? (await p3Pixels(page, 'scene', b.x0 - 0.15 * b.px, centreOf(b).y, 1, 1))[0][0] : [0, 0, 0];
     const sol = f.drawn.findLast((d) => d.picture?.startsWith('soldier-'));
-    return [`"${str}" on ${color}, over the soldier`, !!b && !f.overlay && isRgb(fill, color) && !!sol && centreOf(b).x > centreOf(sol).x, `${JSON.stringify(b)} ${fill}`];
+    return [`"${str}" on ${color}, over the soldier`, is(ev.power) && !!b && !f.overlay && isRgb(fill, color) && !!sol && centreOf(b).x > centreOf(sol).x, `${JSON.stringify(b)} ${fill}`];
   } });
 const firstMonster = (b) => b.findIndex((x) => x.e === 'monster');
 /** The soldier's or the monster's picture as drawn, `left` and `right` its own art's edges (a sheet's frame has wide margins round it). */
@@ -2395,7 +2551,8 @@ const P3_SHOTS = [
     await p3Draw(page, n, ms, ev);
     const p = popupOf(f, ev), to = boxOf(f, mult(ev.total - ev.pay));
     const way = p && held && to ? (held.y - p.y) / (held.y - centreOf(to).y) : NaN;
-    return [`the popup is on its way to TOTAL (${(way * 100).toFixed(0)} % up), smaller`, way > 0.1 && way < 0.95 && p.v.px < held.v.px, JSON.stringify({ way, p, held, to })];
+    const behind = p && f.speed ? [p.v, p.c].some((b) => b.x0 < f.speed.x + f.speed.w && b.x1 > f.speed.x && b.y0 < f.speed.y + f.speed.h && b.y1 > f.speed.y) : false;
+    return [`the popup is on its way to TOTAL (${(way * 100).toFixed(0)} % up), smaller, and clear of the speed button`, way > 0.1 && way < 0.95 && p.v.px < held.v.px && !behind, JSON.stringify({ way, behind, p, held, to, speed: f.speed })];
   } },
   // a plain kill ends as the popup lands: TOTAL's bump plays into the beat after it, at its 1.12× peak here
   { screen: 'kill', phase: 'total', round: 'legendary', at: (b) => ({ n: killAt(b) + 1, ms: 0.35 * (POPUP.bump[1] - POPUP.bump[0]) }), see: async ({ page, f, n, ev, beats, ms }) => {
@@ -2421,20 +2578,22 @@ const P3_SHOTS = [
   bannerShot('new-tier', '#ffd04a', (b) => ({ n: b.findIndex((x) => x.ahead?.stageInfo?.tier != null), ms: 1100 }), (ev) => stageTexts(ev.ahead.stageInfo)),
   bannerShot('stronger', '#ff3a2a', (b) => ({ n: b.findLastIndex((x) => x.ahead?.stageInfo?.mult != null), ms: 1100 }), (ev) => stageTexts(ev.ahead.stageInfo)),
   bannerShot('boss', '#b46aff', (b) => ({ n: b.findIndex((x) => x.e === 'boss'), ms: 1000 }), (ev) => [S.bossWord, S.giantAwakens, S.bossOdds(ev.banner.reward, ev.banner.treasureMax)]),
-  { screen: 'wheel', phase: 'spinning', round: 'legendary', at: (b) => ({ n: powerN(b), ms: TL.power.wheel.start + 800 }), see: async ({ page, f, n, ev, ms }) => {
+  { screen: 'wheel', phase: 'spinning', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).wheel.start + 400 }; }, see: async ({ page, f, n, ev, ms }) => {
     const later = await p3Draw(page, n, ms + 60, ev);
     const again = await p3Draw(page, n, ms, ev);
     const [title, plate] = [S.wheelTitle, S.atkMult(ev.power.atk)];
     return ['its title and tier, no result yet; the rings turn (the canvas changes in 60 ms, and back to the same frame)',
       f.overlay && missingOf(f, [title, S.wheelTier(ev.power.tier), S.wheelTag.atk, S.wheelTag.hp]).length === 0 && !boxOf(f, plate) && later.hash !== f.hash && again.hash === f.hash, `${f.hash} ${later.hash} ${again.hash}`];
   } },
-  { screen: 'wheel', phase: 'result', round: 'legendary', at: (b) => ({ n: powerN(b), ms: TL.power.wheel.plate + TL.power.wheel.platePop + 100 }), see: async ({ page, f, ev }) => {
+  { screen: 'wheel', phase: 'result', round: 'legendary', at: (b) => { const n = powerN(b), w = powerPlan(b[n]).wheel; return { n, ms: w.plate + w.platePop + 50 }; }, see: async ({ page, f, ev }) => {
     const [atk, hp] = [S.atkMult(ev.power.atk), S.hpMult(ev.power.hp)];
     const ring = await ringed(page, f, [atk, hp], atk, '#ffd04a');
     return [`the plate "${atk}" and "${hp}" in its gold border, the title gone`, ring[0] && !boxOf(f, S.wheelTitle), ring[1]];
   } },
-  tokenShot('atk', '#ff8a2a'), tokenShot('hp', '#5fd16a'), tokenShot('legion', '#b46aff'),
-  { screen: 'power', phase: 'ready', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).ready + 600 }; }, see: async ({ page, f, ev }) => {
+  tokenShot('atk', '#ff8a2a'), tokenShot('hp', '#5fd16a'),
+  // the LEGION token: plain grey below ×1 (the soldier gets weaker), purple above it
+  tokenShot('legion', '#a89fb8', { is: (p) => p.legion < 1 }), tokenShot('legion', '#b46aff', { phase: 'legion-up', round: 'legionUp', is: (p) => p.legion > 1 }),
+  { screen: 'power', phase: 'ready', round: 'legendary', at: (b) => { const n = powerN(b); return { n, ms: powerPlan(b[n]).ready + 300 }; }, see: async ({ page, f, ev }) => {
     const b = boxOf(f, S.readyForBattle);
     const edge = b ? (await p3Pixels(page, 'scene', b.x0 - b.px, centreOf(b).y, b.px, 1))[0] : [];
     return [`"${S.readyForBattle}" in its gold border, the soldier at its own ATK and HP`, !!b && edge.some((p) => isRgb(p, '#ffd04a'))
@@ -2473,6 +2632,9 @@ for (const size of P3_SIZES) {
         const f = await p3Draw(page, n, ms, ev);
         const [what, ok, detail] = await see({ page, f, n, ms, ev, beats, before: stateAt(beats, n - 1) });
         check(`${label}: ${what}`, ok, detail);
+        // A full-screen count never gives itself away: the battle's TOTAL is not drawn under its veil.
+        if (['bigwin', 'maxwin', 'result'].includes(screen)) check(`${label}: the stats bar behind it shows no TOTAL`, f.overlay
+          && f.drawn.some((d) => d.on === 'scene' && d.text?.startsWith('Stage ')) && !f.drawn.some((d) => d.on === 'scene' && d.text === S.total));
         // Review Focus 5: no word leaves the screen (the overlay's) or the battle window (the scene's).
         const out = f.drawn.filter((d) => d.text?.trim() && (d.on === 'overlay' ? d.x0 < 0 || d.y0 < 0 || d.x1 > f.size[0] || d.y1 > f.size[1]
           : d.x0 < f.win.x || d.y0 < f.win.y || d.x1 > f.win.x + f.win.w || d.y1 > f.win.y + f.win.h));
@@ -2493,6 +2655,7 @@ for (const size of P3_SIZES) {
       const card = document.querySelector('#modal .modal-card'), body = document.querySelector('#modal .modal-body');
       return { modal: rect(card), scrolls: [card, body].some((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1),
         cards: [...document.querySelectorAll('.buy-card')].map((c) => ({ ...rect(c), art: rect(c.querySelector('.buy-art')), parts: [...c.querySelectorAll('.buy-tier, .buy-line, .buy-go')].map(rect) })),
+        faces: [...new Set([...document.querySelectorAll('.buy-card :is(.buy-tier, .buy-line, .buy-price, .buy-cost)')].map((el) => getComputedStyle(el).fontFamily.split(',')[0]))],
         view: { x: 0, y: 0, w: innerWidth, h: innerHeight } };
     });
     const within = (a, b) => a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.w <= b.x + b.w + 0.5 && a.y + a.h <= b.y + b.h + 0.5;
@@ -2500,6 +2663,7 @@ for (const size of P3_SIZES) {
     check(`part 3 ${sz} buy-cards: three cards apart, each with its Giant and all its lines inside it, on the screen without scrolling`,
       rest.cards.length === 3 && !rest.scrolls && within(rest.modal, rest.view) && rest.cards.every((c, i) => within(c, rest.modal) && c.art.w > 20 && c.art.h > 20
         && [c.art, ...c.parts].every((p) => within(p, c)) && rest.cards.slice(i + 1).every((d) => !boxesHit(c, d))), JSON.stringify(rest));
+    check(`part 3 ${sz} buy-cards: every word on the cards is in the pixel face`, rest.faces.length === 1 && rest.faces[0] === 'Jersey', rest.faces.join(', '));
     await page.screenshot({ path: `shots/part3-buy-cards-${sz}.png` });
     await page.focus('.buy-go[data-tier="2"]');
     const sel = await look();

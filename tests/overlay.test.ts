@@ -354,6 +354,45 @@ describe('MAX WIN (a capped round)', () => {
       }
     }
   })
+  it('the gold glows lie behind the crown, the ribbon and the title, each as large as its gradient (no cut edge)', () => {
+    for (const [w, h] of [[1170, 2532], [2532, 1170], [960, 1704]]) {
+      const { calls } = callsAt(max, 5000, { w, h })
+      // each gold glow: its gradient's circle, and the rect filled with it
+      const glows: { x: number; y: number; r: number; rect: number[]; at: number }[] = []
+      let g: any = null
+      calls.forEach(([k, a], i) => {
+        if (k === 'createRadialGradient') g = { x: Number(a[0]), y: Number(a[1]), r: Number(a[5]) }
+        else if (k === 'fillRect' && g) {
+          let j = i
+          while (calls[j][0] !== '=fillStyle') j--
+          const stops = (calls[j][1][0] as any)?.stops
+          if (stops && String(stops[0][1]).startsWith('rgba(255, 208, 74')) glows.push({ ...g, rect: a.map(Number), at: i })
+          g = null
+        }
+      })
+      const tag = `${w}x${h}`
+      expect(glows, tag).toHaveLength(3) // the title's, the plaque's, the crown's
+      for (const { x, y, r, rect: [rx, ry, rw, rh] } of glows) {
+        expect(rx, tag).toBeLessThanOrEqual(Math.max(0, Math.ceil(x - r)))
+        expect(ry, tag).toBeLessThanOrEqual(Math.max(0, Math.ceil(y - r)))
+        expect(rx + rw, tag).toBeGreaterThanOrEqual(Math.min(w, Math.floor(x + r)))
+        expect(ry + rh, tag).toBeGreaterThanOrEqual(Math.min(h, Math.floor(y + r)))
+      }
+      const crown = calls.findIndex(([k, a]) => k === '=fillStyle' && a[0] === '#2a1400')
+      const ribbon = calls.findIndex(([k, a]) => k === 'fillText' && a[0] === S.maxWinRibbon)
+      const title = calls.findIndex(([k, a]) => k === 'fillText' && a[0] === S.maxWinTitle)
+      for (const at of [crown, ribbon, title]) expect(Math.max(...glows.map((x) => x.at)), tag).toBeLessThan(at)
+    }
+  })
+  it("the fire's columns meet: no gap and no overlap between two, at a phone's pixel ratio", () => {
+    for (const [w, h] of [[1170, 2532], [2532, 1170], [960, 1704], [390, 844]]) {
+      const cols = rectsOf(callsAt(max, 5000, { w, h }).calls, '#ff6a1a').sort((a, b) => a[0] - b[0])
+      expect(cols.length, `${w}x${h}`).toBeGreaterThan(50)
+      expect(cols[0][0]).toBe(0)
+      expect(cols.at(-1)![0] + cols.at(-1)![2]).toBe(w)
+      cols.slice(1).forEach((c, i) => expect(c[0], `${w}x${h} column ${i + 1}`).toBe(cols[i][0] + cols[i][2]))
+    }
+  })
   it('active while it shows; gone when the beat ends', () => {
     const o = createOverlay(fakeCanvas(390, 844, []), { reducedMotion: false })
     o.render(st, max, 0.5, 2)
@@ -593,7 +632,7 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     expect(t1.power.table).toEqual([[2, 600_000], [4, 250_000], [6, 100_000], [8, 50_000]])
     for (const tier of [1, 2, 3]) {
       const [b] = wheels(tier, { atkMult: 400, hpMult: 400 })
-      const o = at(b, 1000)
+      const o = at(b, 500)
       expect(o).toMatchObject({ screen: 'wheel', tier })
       const total = b.power.table.reduce((n: number, [, w]: number[]) => n + w, 0)
       for (const ring of [o.outer, o.inner]) {
@@ -605,14 +644,14 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
       }
     }
     // tier 1: 216°, 90°, 36°, 18°
-    const o = at(t1, 1000)
+    const o = at(t1, 500)
     const of = (v: number) => o.outer.wedges.filter((x: any) => x.v === v).reduce((n: number, x: any) => n + deg(x.a1 - x.a0), 0)
     expect([of(2), of(4), of(6), of(8)].map((d) => Math.round(d))).toEqual([216, 90, 36, 18])
   })
 
   it("the demo's SPLIT, ORDER_O and ORDER_I for the default tables; any other table one wedge per value, in value order", () => {
     const order = (tier: number, ring: 'outer' | 'inner', rules?: any, extra: object = { atkMult: 400, hpMult: 400 }) =>
-      at(wheels(tier, extra, rules)[0], 1000)[ring].wedges.map((w: any) => w.v)
+      at(wheels(tier, extra, rules)[0], 500)[ring].wedges.map((w: any) => w.v)
     expect(order(1, 'outer')).toEqual([2, 4, 2, 6, 2, 4, 2, 8])
     expect(order(1, 'inner')).toEqual([2, 6, 4, 2, 8, 2, 4, 2])
     expect(order(2, 'outer')).toEqual([4, 2, 6, 4, 8, 4, 2, 6, 10])
@@ -626,13 +665,13 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     expect(order(1, 'outer', rules, { atkMult: 800, hpMult: 300 })).toEqual([3, 5, 7, 8])
   })
 
-  it('at 4300 the outer ring stops on an ATK wedge, at 5500 the inner on an HP wedge, inside the middle 70 %; 6 turns clockwise and 7 back', () => {
+  it('at 2150 the outer ring stops on an ATK wedge, at 2750 the inner on an HP wedge, inside the middle 70 %; 6 turns clockwise and 7 back', () => {
     for (const tier of [1, 2, 3]) {
       for (const [atkMult, hpMult] of [[200, 200], [800, 200], [400, 600], [800, 800]]) {
         for (const id of [1, 2, 7]) {
           if (tier === 3 && (atkMult === 200 || hpMult === 200)) continue // tier 3 never draws ×2
           const [b, s] = wheels(tier, { atkMult, hpMult }, undefined).map((x: any) => ({ ...x, soldier: x.e === 'summon' ? { ...x.soldier, id } : x.soldier }))
-          for (const [beat, outer, inner] of [[b, 4300, 5500], [s, 2150, 2750]] as const) {
+          for (const [beat, outer, inner] of [[b, 2150, 2750], [s, 2150, 2750]] as const) {
             const o = at(beat, outer)
             const k = pointerOf(o.outer)
             expect(o.outer.wedges[k].v, `tier ${tier} ×${atkMult / 100} outer`).toBe(atkMult / 100)
@@ -644,46 +683,71 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
             expect(i.inner.wedges[pointerOf(i.inner)].v, `tier ${tier} ×${hpMult / 100} inner`).toBe(hpMult / 100)
             expect(pointerOf(i.inner)).toBe(i.inner.landed)
             // it stays there to the wheel's end
-            expect(at(beat, beat.power.full ? 6700 : 3350).outer.rot).toBeCloseTo(o.outer.rot, 9)
+            expect(at(beat, 3350).outer.rot).toBeCloseTo(o.outer.rot, 9)
           }
         }
       }
     }
     const turns = (ring: 'outer' | 'inner', stop: number) => (at(full, stop)[ring].rot - at(full, 0)[ring].rot) / TAU
-    expect(turns('outer', 4300)).toBeGreaterThanOrEqual(6)
-    expect(turns('outer', 4300)).toBeLessThan(7)
-    expect(turns('inner', 5500)).toBeLessThanOrEqual(-7)
-    expect(turns('inner', 5500)).toBeGreaterThan(-8)
-    // still before 700; turning, eased out (1 − (1 − k)^4), until each stop; the short one at double speed
-    expect(at(full, 600).outer.rot).toBe(at(full, 0).outer.rot)
-    expect(at(full, 2500).outer.rot).not.toBe(at(full, 2400).outer.rot)
-    expect(at(full, 5000).outer.stopped).toBe(true)
-    expect(at(full, 5000).inner.stopped).toBe(false)
+    expect(turns('outer', 2150)).toBeGreaterThanOrEqual(6)
+    expect(turns('outer', 2150)).toBeLessThan(7)
+    expect(turns('inner', 2750)).toBeLessThanOrEqual(-7)
+    expect(turns('inner', 2750)).toBeGreaterThan(-8)
+    // still before 350; turning, eased out (1 − (1 − k)^4), until each stop; the short one turns at the same speed
+    expect(at(full, 300).outer.rot).toBe(at(full, 0).outer.rot)
+    expect(at(full, 1250).outer.rot).not.toBe(at(full, 1200).outer.rot)
+    expect(at(full, 2500).outer.stopped).toBe(true)
+    expect(at(full, 2500).inner.stopped).toBe(false)
     const done = (beat: any, ms: number, stop: number) => (at(beat, ms).outer.rot - at(beat, 0).outer.rot) / (at(beat, stop).outer.rot - at(beat, 0).outer.rot)
-    expect(done(short, 1250, 2150)).toBeCloseTo(done(full, 2500, 4300), 9)
-    expect(done(full, 2500, 4300)).toBeCloseTo(1 - (1 - 1800 / 3600) ** 4, 9)
+    expect(done(short, 1250, 2150)).toBeCloseTo(done(full, 1250, 2150), 9)
+    expect(done(full, 1250, 2150)).toBeCloseTo(1 - (1 - 900 / 1800) ** 4, 9)
     // the same for the same beat (a replay), whatever the speed
     expect(at(short, 1000, 4)).toEqual(at(short, 1000, 1))
   })
 
-  it('the plate reads "ATK ×8   HP ×6" from 5850; the title, tags and tier before it', () => {
+  it('the plate reads "ATK ×8   HP ×6" from 2925; the title, tags and tier before it', () => {
     expect(S.wheelPlate(8, 6)).toBe('ATK ×8   HP ×6')
-    const before = texts(callsAt(full, 5800).calls)
+    const before = texts(callsAt(full, 2900).calls)
     expect(before).toEqual(expect.arrayContaining([S.wheelTitle, S.wheelTag.atk, S.wheelTag.hp, S.wheelTier(3), '×12', '×4']))
     expect(before).not.toContain('ATK ×8')
-    const after = texts(callsAt(full, 6000).calls)
+    const after = texts(callsAt(full, 3000).calls)
     expect(after).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
     expect(after).not.toContain(S.wheelTitle)
     expect(S.wheelTitle).toBe('SOLDIER ENHANCEMENT')
-    expect(S.wheelTier(3)).toBe('TIER III')
+    expect([1, 2, 3].map((n) => S.wheelTier(n))).toEqual(['TIER 1', 'TIER 2', 'TIER 3']) // tiers are in Arabic numerals everywhere
     expect(texts(callsAt(short, 2925 + 10).calls)).toEqual(expect.arrayContaining(['ATK ×8', 'HP ×6']))
   })
 
-  it('lets go when the wheel ends (6800, the short one 3400): no screen and inactive through the power-up, so the controls take their taps', () => {
-    expect(at(full, 6799)).toMatchObject({ screen: 'wheel' })
+  it("the numbers read upright at the bottom, where the pointer is: each ring's landed value stands straight, full and short", () => {
+    const at0 = (r: number) => Math.abs((((r + Math.PI) % TAU) + TAU) % TAU - Math.PI) // the angle from upright
+    for (const tier of [1, 2, 3]) for (const beat of wheels(tier, { atkMult: 400, hpMult: 600 })) {
+      const o = at(beat, 3000)
+      const { calls } = callsAt(beat, 3000)
+      // each value's turn, in drawing order: the outer ring's wedges, then the inner's
+      const turns: { v: string; r: number }[] = []
+      let r = 0
+      for (const [k, a] of calls) {
+        if (k === 'rotate') r = Number(a[0])
+        else if (k === 'fillText' && /^×\d+$/.test(String(a[0])) && turns.at(-1)?.r !== r) turns.push({ v: String(a[0]), r })
+      }
+      const wedges = [...o.outer.wedges.map((w: any) => ({ ...w, rot: o.outer.rot })), ...o.inner.wedges.map((w: any) => ({ ...w, rot: o.inner.rot }))]
+      expect(turns.map((t) => t.v)).toEqual(wedges.map((w: any) => `×${w.v}`))
+      const tag = `tier ${tier} ${beat.e}`
+      for (const [i, v] of [[o.outer.landed, 4], [o.outer.wedges.length + o.inner.landed, 6]]) {
+        expect(turns[i].v, tag).toBe(`×${v}`)
+        // it stops within the middle 70 % of its wedge of the pointer, so its turn is at most that off upright
+        expect(at0(turns[i].r), tag).toBeLessThanOrEqual(0.35 * (wedges[i].a1 - wedges[i].a0) + 1e-9)
+      }
+      // (a number's foot points out of the wheel: its turn is its wedge's middle less a quarter)
+      turns.forEach((t, i) => expect(at0(t.r - ((wedges[i].a0 + wedges[i].a1) / 2 + wedges[i].rot - Math.PI / 2)), tag).toBeLessThan(1e-9))
+    }
+  })
+
+  it('lets go when the wheel ends (3400, full and short): no screen and inactive through the power-up, so the controls take their taps', () => {
+    expect(at(full, 3399)).toMatchObject({ screen: 'wheel' })
     expect(at(short, 3399)).toMatchObject({ screen: 'wheel' })
     expect(at(short, 3399, 4)).toMatchObject({ screen: 'wheel' })
-    for (const ms of [6800, 9000, 14650, 17449]) {
+    for (const ms of [3400, 4500, 7325, 8724]) {
       expect(at(full, ms), `${ms}`).toBeNull()
       const { calls, active } = callsAt(full, ms)
       expect(active, `${ms}`).toBe(false)
@@ -697,9 +761,9 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
     // the overlay that showed the wheel clears and hides as the wheel ends
     const calls: Call[] = []
     const o = createOverlay(fakeCanvas(390, 844, calls), { reducedMotion: false })
-    o.render(st, full, 6000 / beatMs(full), 1)
+    o.render(st, full, 3000 / beatMs(full), 1)
     expect(o.active).toBe(true)
-    o.render(st, full, 6800 / beatMs(full), 1)
+    o.render(st, full, 3400 / beatMs(full), 1)
     expect(o.active).toBe(false)
     expect(calls.at(-1)?.[0]).toBe('clearRect')
     // un-annotated, a summon or takeover has no screen
@@ -716,20 +780,20 @@ describe('the enhancement wheel (Part 3 Task 8)', () => {
       return n
     }
     for (const reducedMotion of [false, true]) {
-      const c = callsAt(full, 4300 + 50, { w: W, h: H, reducedMotion }).calls
+      const c = callsAt(full, 2150 + 25, { w: W, h: H, reducedMotion }).calls
       expect(orange(c), `reduced ${reducedMotion}`).toBe(1)
       expect(flashFillsOf(c, W, H)).toEqual([])
-      expect(orange(callsAt(full, 4300 + 400, { w: W, h: H, reducedMotion }).calls)).toBe(0)
+      expect(orange(callsAt(full, 2150 + 180, { w: W, h: H, reducedMotion }).calls)).toBe(0)
     }
-    expect(JSON.stringify(callsAt(full, 2000, { reducedMotion: true }).calls)).not.toBe(JSON.stringify(callsAt(full, 2100, { reducedMotion: true }).calls))
-    expect(JSON.stringify(callsAt(full, 2000, { reducedMotion: true }).calls)).toBe(JSON.stringify(callsAt(full, 2000, { reducedMotion: false }).calls))
+    expect(JSON.stringify(callsAt(full, 1000, { reducedMotion: true }).calls)).not.toBe(JSON.stringify(callsAt(full, 1050, { reducedMotion: true }).calls))
+    expect(JSON.stringify(callsAt(full, 1000, { reducedMotion: true }).calls)).toBe(JSON.stringify(callsAt(full, 1000, { reducedMotion: false }).calls))
   })
 
   it('draws nothing outside the canvas at 390×844, 844×390 and 320×568: the rings, the plate and the title', () => {
     const [big] = wheels(3, { atkMult: 1200, hpMult: 1200 })
     for (const [w, h] of [[390, 844], [844, 390], [320, 568]]) {
       for (const beat of [full, big]) {
-        for (const ms of [0, 100, 270, 450, 2000, 4350, 5600, 5850 + 100, 5850 + 240, 6700]) {
+        for (const ms of [0, 50, 135, 225, 1000, 2175, 2800, 2925 + 50, 2925 + 120, 3350]) {
           const { calls } = callsAt(beat, ms, { w, h })
           // (a wedge's value is drawn turned with its ring, inside it: the arcs below)
           const out = boxes(calls).filter(({ what, box: [x0, y0, x1, y1] }) => !/^text ×\d+$/.test(what) && (x0 < -0.5 || y0 < -0.5 || x1 > w + 0.5 || y1 > h + 0.5))

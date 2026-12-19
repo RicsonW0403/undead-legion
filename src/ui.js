@@ -431,6 +431,8 @@ export function showLine(line, note = null) {
   el.querySelector('.line-note').textContent = note ?? '';
   el.querySelector('.line-note').hidden = !note;
 }
+/** Hides the line while `on`: a banner sweeps over the ground it lies on (landscape: placeLine), then it is back. */
+export const sweepLine = (on) => { $('#line').classList.toggle('swept', on); };
 export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) => s.textContent).filter(Boolean).join(' · ');
 
 /**
@@ -486,7 +488,7 @@ export function buyCards({ prices, bet, balance, ranges, quotas, prizes }) {
       + `<div class="buy-info"><span class="buy-tier">${esc(S.buyCardTier(k + 1))}</span>`
       + `<span class="buy-line">${esc(S.buySoldiers(ranges[k]))}</span><span class="buy-line">${esc(S.buyKills(quotas[k]))}</span>`
       + `<span class="buy-line buy-reward">${esc(S.buyReward(prizes[k]))}</span>`
-      + `<button class="buy-go" data-tier="${k + 1}" aria-label="${esc(S.buy)} ${esc(S.buyCardTier(k + 1))}"${balance == null || balance < cost ? ' disabled' : ''}>`
+      + `<button class="buy-go" data-tier="${k + 1}" aria-label="${esc(S.buyLabel(k + 1, price, coins(cost)))}"${balance == null || balance < cost ? ' disabled' : ''}>`
       + `<span class="buy-price">${esc(S.buyPrice(price))}</span><span class="buy-cost">${esc(S.buyCost(coins(cost)))}</span></button></div></li>`;
   }).join('');
   return rows;

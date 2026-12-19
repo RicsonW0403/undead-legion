@@ -122,8 +122,8 @@ Object.assign(S, {
   wheelTitle: 'SOLDIER ENHANCEMENT',
   /** The rings' tags: the outer ring spins ATK, the inner HP. */
   wheelTag: { atk: 'ATK', hp: 'HP' },
-  /** The hub's tier, in Roman numerals as the demo has it: "TIER III". */
-  wheelTier: (n) => `TIER ${['I', 'II', 'III'][n - 1] ?? n}`,
+  /** The hub's tier, in Arabic numerals as everywhere in the game (the demo has "TIER III"): "TIER 3". */
+  wheelTier: (n) => `TIER ${n}`,
   /** A wedge's value: "×8". */
   wheelValue: (v) => `×${v}`,
   /** The space between the result plate's two halves. */
@@ -217,6 +217,8 @@ Object.assign(S, {
   // Part 3 Task 7: the Buy Feature cards (the demo's `buy`): a card per tier, its Giant, three rows, the price button.
   buyModalTitle: 'BUY FEATURE',
   buyCardTier: (t) => `TIER ${t}`,
+  /** The card's button for a screen reader: what it buys and what it costs: "Buy TIER 2, 248×, 248 coins". */
+  buyLabel: (t, p, c) => `${S.buy} ${S.buyCardTier(t)}, ${S.buyPrice(p)}, ${S.buyCost(c)}`,
   buySoldiers: (r) => `SOLDIERS ${range(r)}`,
   buyKills: (quota) => `KILLS TO BOSS ${grouped(quota)}`,
   /** The tier's Clear Prize (hundredths of a bet): "BOSS REWARD 532×", as the Feature result writes it. */

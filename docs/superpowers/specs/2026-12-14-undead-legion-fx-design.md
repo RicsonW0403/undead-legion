@@ -116,6 +116,10 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
       STOP jumps to the result. It plays in place of the end banner on a round that wins ≥ 10×, and replaces the spec's
       Big / Huge / Super Win (K9), boss wins included. At 2× it runs twice as fast; at 4× it shows the final number and
       tier for 0.9 s. It has sounds: ticks while counting and a fanfare per tier-up.
+      - 2026-12-18, correcting the line above: since the owner's 2026-12-17 request the speed button speeds up only the
+        battle, so the big win (and every other full-screen screen but a takeover's short wheel) plays at 1× and counts in
+        full at every speed; there is no 4× short cut. While it counts, the stats bar behind it hides TOTAL, so the win is not
+        given away; the same for MAX WIN and the Feature result.
     - **One big win per round:** it plays before a Feature result, counting the Feature Spin's win when that is ≥ 10×.
       At the round's end it plays again only if the round total reached a higher tier, counting on from the earlier
       number.
@@ -138,6 +142,8 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
       - Stages 2–5: "STAGE n · NEW STAGE · MORE TIER-k MONSTERS", where k is the highest monster tier the stage adds.
       - From stage 6: "STAGE n · MONSTERS GROW STRONGER · REWARD ×m · HP ×m", in red, with m the stage multiplier.
       - The boss: "BOSS · THE ARMORED GIANT AWAKENS · REWARD n× · TREASURE UP TO ×5", in purple, with a shake.
+      - 2026-12-18 (the owner): they run along the bottom of the battle window, over the ground, not across its middle, where
+        they hid the soldier's head, the Giant's chest and, at 320×568, the HP number.
     - **Buy Feature cards:** three cards pop in 0.12 s apart, each with the tier's Giant, SOLDIERS, KILLS TO BOSS, BOSS
       REWARD and the price as a breathing button. The selected card grows to 105 % and glows. Keep today's warning and
       show no RTP figure.
@@ -149,6 +155,12 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
         stretches, then "READY FOR BATTLE" shows and it marches in.
       - The first soldier of a Feature Spin gets the full show. Later ones get the wheel at double speed and a short
         power-up.
+      - 2026-12-18 (the owner): the HP bar no longer stretches; a "SOLDIER POWER-UP" panel in the middle of the window
+        shows the sums as they land, under bigger tokens. "CRIT!" stands level, and the total is a framed plaque.
+      - 2026-12-18 (the owner): the full show plays twice as fast, about 13 s real instead of 26, so both wheels now turn at
+        the same speed (the spins above take 1.8 s and 2.4 s of beat time). The wheel's numbers read upright at the bottom,
+        at the pointer (the demo's are upside down there), and its hub says "TIER 3", not "TIER III". A LEGION token below ×1
+        is plain grey: it flies in and the numbers roll down, with no flash, sparks, aura, growth or chime.
 
 ## Goals
 

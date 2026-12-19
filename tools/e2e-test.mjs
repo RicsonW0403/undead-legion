@@ -336,7 +336,9 @@ try {
     await frame.click('#buy-btn');
     await frame.click('.buy-go[data-tier="1"]');
     await waitPlaying(frame);
-    await waitEnded(frame, 100_000 * PACE); // the bought Feature Spin lasts about 91 s at 1× (its wheel, its battle, its result)
+    const from = performance.now();
+    await waitEnded(frame, 150_000); // real ms: the bought Feature Spin plays for about 78 s at 1× (its wheel, its battle, its result)
+    console.log(`the bought Feature Spin played for ${((performance.now() - from) / 1000).toFixed(1)} s`);
     await sleep(500);
     const moved = platform.moves.slice(movesBefore);
     const [row] = (await spinsRows()).slice(-1);
