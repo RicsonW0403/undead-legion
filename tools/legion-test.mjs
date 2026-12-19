@@ -2465,7 +2465,7 @@ const units = (x) => Math.round(x * PAY_UNIT);
 const BIG_COLORS = ['#ffd04a', '#b46aff', '#ff8a2a', '#ff3a2a']; // each tier's ring round its plaque
 /** A tier's shot: 900 beat ms after the count reaches it (its flash over, its burst of coins clear of the number), still counting. */
 const tierShot = (key, tier) => ({ screen: 'bigwin', phase: key, round: key,
-  at: (b) => { const { n, big } = bigOf(b); return { n, ms: bigWinUps(big, bigWinPlan(big.from, big.to)).at(-1).ms + 900 }; },
+  at: (b) => { const { n, big } = bigOf(b), plan = bigWinPlan(big.from, big.to); return { n, ms: Math.min(bigWinUps(big, plan).at(-1).ms + 900, plan.count - 100) }; },
   see: async ({ page, f, beats }) => {
     const { big } = bigOf(beats);
     const title = S.bigWinTiers[tier];
@@ -2584,14 +2584,14 @@ const P3_SHOTS = [
     return [`TOTAL is the new ${total}, bumped to ${grown.toFixed(2)}×`, grown > 1.07 && grown < 1.16 && Math.abs(rest.x1 - b.x1 - 0.38 * (b.px - rest.px)) <= 1.5, // its frame grows inward from the right edge, its padding (0.38 of the letters) too
       JSON.stringify({ b, rest })];
   } },
-  { screen: 'giant', phase: 'hit', round: 'legendary', at: (b) => ({ n: bossHitAt3(b, false), ms: TL.hit.contact + 180 }), see: async ({ page, f, ev, before }) => {
+  { screen: 'giant', phase: 'hit', round: 'legendary', at: (b) => ({ n: bossHitAt3(b, false), ms: TL.hit.contact + 160 }), see: async ({ page, f, ev, before }) => {
     const missing = missingOf(f, [S.giantBar(before.featureTier), S.lordHp(ev.bossHp, before.boss.maxHp), S.lordDamage(ev.dmg)]);
     const bar = await giantBarRead(page, f);
     const want = { red: ev.bossHp / before.boss.maxHp, ghost: (before.boss.hp - ev.bossHp) / before.boss.maxHp };
     return [`its bar is red to ${(want.red * 100).toFixed(1)} % with a pale ghost of the ${(want.ghost * 100).toFixed(1)} % just lost, "${S.lordDamage(ev.dmg)}", no CRIT!`,
       missing.length === 0 && !boxOf(f, S.critShout) && Math.abs(bar.red - want.red) < 0.01 && Math.abs(bar.ghost - want.ghost) < 0.01, JSON.stringify({ missing, bar, want })];
   } },
-  { screen: 'giant', phase: 'crit', round: 'legendary', at: (b) => ({ n: bossHitAt3(b, true), ms: TL.hit.contact + TL.hit.bossCritStop + 140 }), see: async ({ page, f, ev, before }) => {
+  { screen: 'giant', phase: 'crit', round: 'legendary', at: (b) => ({ n: bossHitAt3(b, true), ms: TL.hit.contact + TL.hit.bossCritStop + 120 }), see: async ({ page, f, ev, before }) => {
     const missing = missingOf(f, [S.lordHp(ev.bossHp, before.boss.maxHp), S.critShout, S.lordDamage(ev.dmg)]);
     const shout = boxOf(f, S.critShout), dmg = boxOf(f, S.lordDamage(ev.dmg));
     const inside = shout ? (await p3Pixels(page, 'scene', shout.x0, shout.y0, shout.x1 - shout.x0, shout.y1 - shout.y0)).flat().filter((p) => isRgb(p, '#ff2a1a', 2)).length : 0;
