@@ -97,7 +97,8 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
     **Legion Strength** (`featureSoldiers.strength`, by tier and count; a lone soldier is stronger than each of four),
     then a Boost (×2 to ×12, from the tier's own row of weights) and an attack floor (`minAtk`). The soldiers fight the
     Feature Spin monsters (the same undead, in hell) in turn: a soldier who falls leaves its wounded monster to the next.
-    A purple chest adds a Reinforcement (a Boost, no Legion Strength) to the back of the queue. When the kills reach the
+    A purple chest adds a Reinforcement (a Boost, no Legion Strength) to the back of the queue:
+    the reels spin and land on the soldier who joins (the spin only shows the soldier already drawn). When the kills reach the
     tier's quota (15 / 25 / 35, `boss.quota`) the Boss fight starts.
   - **Boss fight.** The soldiers trade blows with the **Armored Giant** (HP 4,320 / 9,890 / 26,090; it strikes back for
     300 / 450 / 600). Each turn the **War Horn** may bring a Reinforcement (`boss.hornPpm`), then the soldier strikes
@@ -134,7 +135,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
 - **Playback.** The page shows the stored events one beat at a time. The 1× / 2× / 4× button speeds up only the battle
   (`BATTLE_BEATS`, `beatSpeed` in `src/playback.js`): the hits, kills, monsters, chests and stage banners, the fight
   with the Giant, and the Feature Spin soldiers who take over, fall, revive or come as Reinforcements (a later soldier's
-  short wheel too). The spins, the opening summons, the way into Feature Spin and every other full-screen screen always
+  short wheel and a purple chest's slot spin too). The other spins, the opening summons, the way into Feature Spin and every other full-screen screen always
   play at 1×. The button sits in the battle window's top-right corner, or in the top bar on a phone up to 340 px wide or
   wherever it would cover the monster's HP. **STOP** (the Spin button while
   a round plays; the S and Esc keys) jumps to the end and shows the total. **Auto** plays 10, 25, 50 or 100 spins and

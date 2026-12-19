@@ -302,7 +302,7 @@ export const realMs = (ms, speed = 1) => (ms * PACE) / speed;
 /**
  * The battle's beats (the owner, 2026-12-17: "only the battle progress is affected by the play speed"): the hits,
  * counters and kills, the monsters and chests, the Armored Giant's fight, and the Feature Spin soldiers' changes. Only
- * they (and a Reinforcement's summon: annotate's `reinforcement`) follow the 1× / 2× / 4× button; the spins, the
+ * they (and a Reinforcement's spin and summon: `reinforcement`) follow the 1× / 2× / 4× button; the spins, the
  * opening summons, the legion, the Feature entry and result, and the end (the big win, MAX WIN) always play at 1×.
  * A banner riding on a battle beat (a stage's on its kill, the boss banner) plays at that beat's speed.
  */
@@ -314,7 +314,7 @@ export const BATTLE_BEATS = new Set(['monster', 'hit', 'counter', 'kill', 'heal'
  * realMs(beatMs(ev, s), s) real ms, s = beatSpeed(ev, speed)).
  */
 export const beatSpeed = (ev, speed = 1) =>
-  (typeof ev?.e === 'string' && BATTLE_BEATS.has(ev.e)) || (ev?.e === 'summon' && ev.reinforcement === true) ? speed : 1;
+  (typeof ev?.e === 'string' && BATTLE_BEATS.has(ev.e)) || ((ev?.e === 'summon' || ev?.e === 'reels') && ev.reinforcement === true) ? speed : 1;
 export const DEFAULT_BEAT_MS = 400; // an event with no timing here (unknown, or a name like 'toString') still gets a beat
 
 /**
@@ -912,17 +912,30 @@ function wheelTable(rules, tier, drawn) {
   return table.sort((a, b) => a[0] - b[0]);
 }
 
-// Expand only the opening legion. These cosmetic draws never consume game RNG.
-// Keep annotate one-to-one for tools that address the original event indexes.
+/**
+ * The beats as the player plays them: annotate's, with the recruitment spins put in. In a V7.2 Feature Spin the reels
+ * spin up each opening soldier, then come up empty; and a purple chest's soldier (the owner, 2026-12-19) is spun up
+ * too, right after its chest, at the battle's speed (`reinforcement`). These cosmetic draws never consume game RNG: the
+ * soldier is the round's own. annotate stays one-to-one for tools that address the original event indexes.
+ */
 export function playbackBeats(events, rules) {
   const beats = [];
   let remaining = 0;
+  let chest = false; // the beat before was a Feature chest
   for (const ev of annotate(events, rules)) {
+    const fromChest = chest;
+    chest = ev?.e === 'featureChest';
+    const spins = (seed, more = {}) => {
+      const draw = seededDraw(seed);
+      return result => ({ e: 'reels', world: 'feature', recruit: true, ...more, cells: layoutReels(result, draw) });
+    };
     if (ev?.e === 'legion') remaining = ev.count;
-    else if (remaining > 0 && ev?.e === 'summon' && ev.world === 'feature') {
+    else if (fromChest && ev?.e === 'summon' && ev.reinforcement === true) {
       const { id, type, level } = ev.soldier;
-      const draw = seededDraw(id * 7919 + level * 101 + type + remaining);
-      const spin = result => ({ e: 'reels', world: 'feature', recruit: true, cells: layoutReels(result, draw) });
+      beats.push(spins(id * 7919 + level * 101 + type, { reinforcement: true })({ kind: 'soldier', type, level }));
+    } else if (remaining > 0 && ev?.e === 'summon' && ev.world === 'feature') {
+      const { id, type, level } = ev.soldier;
+      const spin = spins(id * 7919 + level * 101 + type + remaining);
       beats.push(spin({ kind: 'soldier', type, level }), ev);
       if (--remaining === 0) beats.push(spin({ kind: 'blank' }));
       continue;

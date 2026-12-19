@@ -89,6 +89,35 @@ describe('the kill reward: the streak multiplies it, its chests play, then it go
   })
 })
 
+describe('a Feature chest\'s soldier is spun up on the reels (the owner, 2026-12-19)', () => {
+  const bought = (seed: number) => playRound(RULES, seededDraw(seed), { record: true, reelDraw: seededDraw(seed + 1000), buy: 3 }).events!
+  it('every purple chest in a Feature Spin: one spin that lands on the soldier who then joins; a War Horn\'s still walks in; the round itself is untouched', () => {
+    let chests = 0, horns = 0
+    for (let seed = 1; seed <= 150; seed++) {
+      const events = bought(seed)
+      const beats = playbackBeats(events)
+      beats.forEach((b: any, i: number) => {
+        if (b.e === 'horn' && beats[i + 1]?.e === 'summon') horns++
+        if (b.e !== 'featureChest' || b.world !== 'feature') return
+        chests++
+        const [spin, summon] = [beats[i + 1], beats[i + 2]]
+        expect(spin).toMatchObject({ e: 'reels', world: 'feature', recruit: true, reinforcement: true })
+        expect(summon).toMatchObject({ e: 'summon', queued: true, reinforcement: true })
+        expect(readBoard(spin.cells)).toMatchObject({ win: summon.soldier.type, level: summon.soldier.level })
+        expect(beats[i + 3].recruit).toBeUndefined() // no empty spin after it
+      })
+      // taking the cosmetic spins out leaves annotate's own beats
+      expect(beats.filter((b: any) => !b.recruit)).toEqual(annotate(events))
+    }
+    expect(chests).toBeGreaterThan(20)
+    expect(horns).toBeGreaterThan(0)
+  })
+  it('its spin is the battle\'s: it follows the speed button, the opening soldiers\' spins do not', () => {
+    expect(beatSpeed({ e: 'reels', world: 'feature', recruit: true, reinforcement: true, cells: [] }, 4)).toBe(4)
+    expect(beatSpeed({ e: 'reels', world: 'feature', recruit: true, cells: [] }, 4)).toBe(1)
+  })
+})
+
 describe('resultLine against the cost', () => {
   it('payout 4,000 on a 9,500 cost is "Won back 40" (info, no win); ≥ cost is a win', () => {
     const buy = { bet: 100, cost: 9_500, refunded: false, total: 1 }
@@ -316,9 +345,9 @@ describe('beatSpeed: the speed button speeds up only the battle (Task 4b, the ow
       expect(b.reinforcement === true).toBe(k >= count)
       expect(beatSpeed(b, 4)).toBe(k >= count ? 4 : 1)
     })
-    // a Reinforcement follows a purple chest or the War Horn
+    // a Reinforcement follows the War Horn, or a purple chest and its spin
     beats.forEach((b: any, k: number) => {
-      if (b.reinforcement) expect(['horn', 'featureChest']).toContain(beats[k - 1].e)
+      if (b.reinforcement && b.e === 'summon') expect(beats[k - 1].e === 'horn' || (beats[k - 1].reinforcement && beats[k - 2].e === 'featureChest')).toBe(true)
     })
     // the normal world's opening summon: 1×
     const normal = playbackBeats(round(5).events!).find((b: any) => b.e === 'summon')
