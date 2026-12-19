@@ -314,7 +314,7 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
   color: #efe6d2;
   text-shadow: 0 1px #07040a;
 }
-#controls .ctl-acts > .spin-btn.stop .act-name { font-size: 18px; line-height: 1; }
+#controls .ctl-acts > .spin-btn.stop .act-name { font-size: 28px; line-height: 1; }
 #controls .ctl-acts > .spin-btn.stop .act-price { color: #efe6d2; font-size: 12px; font-weight: 900; letter-spacing: .08em; }
 #controls .ctl-acts > .spin-btn.pressed:not(.strike) { animation: sink 80ms; }
 @keyframes sink { from, to { transform: translateY(4px); } }
@@ -326,7 +326,7 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
 @media (orientation: landscape) and (max-height: 560px) {
   #controls .ctl-acts > .spin-btn:not(.strike):not(.stop) .act-name { font-size: 24px; }
   #controls .ctl-acts > .spin-btn:not(.strike):not(.stop) .act-price { line-height: 1; }
-  #controls .ctl-acts > .spin-btn.stop .act-name { font-size: 14px; }
+  #controls .ctl-acts > .spin-btn.stop .act-name { font-size: 20px; }
 }
 /* WIN glows gold once a round's win shows, as it rolls up to it (ui.js showWin: .rolling) and after. */
 #win.won { border-color: #ffd04a; box-shadow: inset 2px 2px #130f19, 0 0 12px rgb(255 208 74 / .7); }
