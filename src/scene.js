@@ -29,7 +29,7 @@
 // READY FOR BATTLE, and it marches to the middle), else by popups beside it. Reinforcements walk to the
 // back of the queue with a banner (after the War Horn's), and a Revival rises where its soldier fell and walks back.
 // The Undead Lord (the Armored Giant, twice a monster's height) fills the lane right of the middle, where it rises;
-// its bar spans the window's top (Part 3 Task 5: "ARMORED GIANT · TIER n" and its HP,
+// its bar spans the window's top (Part 3 Task 5: "UNDEAD LORD · TIER III" and its HP,
 // "24,829 / 26,090", never a percentage, over the red fill and its pale ghost). It sinks back into the ground at its
 // bossFall while the total rolls; the Feature result (cleared or failed) is the full-screen overlay's
 // (src/overlay.js), drawn over the exitFeature beat while the normal world returns under it. A round capped at bossFall
@@ -272,19 +272,21 @@ export function bannerBand(L, scale = 1.6) {
  */
 function giantMeter(L) {
   const unit = Math.max(1, Math.round(L.dpr));
-  const margin = Math.round(L.font * 0.5);
-  const speed = L.speedOut ? 0 : L.speedWidth || 64 * L.dpr; // no room kept once the button is in the top bar
-  const border = Math.max(unit, Math.round(L.font * 0.1));
-  const ring = Math.max(unit, Math.round(L.font * 0.08));
+  // Centre the frame across 80% of the lane, shifting left only to clear the speed control.
+  const speed = L.speedOut ? 0 : L.speedWidth || 64 * L.dpr;
+  const frameW = Math.min(Math.round(L.laneW * 0.8), L.laneW - speed - L.pad);
+  const border = Math.max(unit, Math.round(frameW * 0.005));
+  const ring = Math.max(unit, Math.round(frameW * 0.003));
   const pad = border + 2 * ring;
-  const x = L.laneX + margin + pad;
-  const room = Math.floor(L.laneX + L.laneW - margin - speed - pad - x);
+  const x = L.laneX + Math.round(Math.min((L.laneW - frameW) / 2, L.laneW - speed - frameW)) + pad;
+  const room = Math.floor(frameW - 2 * pad);
   const w = room >= 4 * L.font ? room : 0; // a lane too narrow for its title and HP draws none
   const top = L.laneTop + L.hudH + 3 * unit;
-  const rowH = Math.round(L.font * 0.8);
+  const size = Math.max(Math.round(L.font * 0.95), Math.round(w * 0.036));
+  const rowH = Math.round(size * 0.8);
   const trackY = top + rowH + unit + pad;
-  const trackH = Math.round(L.font * 0.7);
-  return { unit, x, w, top, nameY: top + Math.round(rowH / 2), size: Math.round(L.font * 0.95), trackY, trackH, border, ring, pad,
+  const trackH = Math.max(Math.round(L.font * 0.7), Math.round(w * 0.032));
+  return { unit, x, w, top, nameY: top + Math.round(rowH / 2), size, trackY, trackH, border, ring, pad,
     bottom: trackY + trackH + pad + 2 * unit };
 }
 
@@ -2391,7 +2393,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   /**
    * The Armored Giant's bar (bossMeter; the demo's `boss`): its glow, the #8a2020 ring and the #07040a border round the
    * dark track; the pale ghost to `trail` behind the red fill to `fill` (its stripes, and its light and dark rows); over
-   * it "ARMORED GIANT · TIER n" in red on the left and "hp / max" on the right, in Jersey with #07040a outlines (both
+   * it "UNDEAD LORD · TIER III" in red on the left and "hp / max" on the right, in Jersey with #07040a outlines (both
    * smaller where they would not fit side by side). Nothing in a lane too narrow for it.
    */
   function drawGiantBar(boss, hp, fill, trail) {
@@ -2415,9 +2417,13 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (gw > fw) rect(x + fw, y, gw - fw, h, GIANT.ghost);
     if (fw > 0) {
       rect(x, y, fw, h, GIANT.fill);
-      // 28 red to 4 dark (of the demo's 64 px track): a stripe of p every 8 p, from the bar's left
-      const p = Math.max(u, Math.round(h / 16));
-      for (let sx = 7 * p; sx < fw; sx += 8 * p) rect(x + sx, y, Math.min(p, fw - sx), h, GIANT.stripe);
+      // Fixed divisions keep the segments stationary while the red fill drains.
+      const stripe = Math.max(1, Math.round(w / (46 * 8)));
+      for (let i = 1; i < 46; i++) {
+        const sx = Math.round(i * w / 46) - stripe;
+        if (sx >= fw) break;
+        rect(x + sx, y, Math.min(stripe, fw - sx), h, GIANT.stripe);
+      }
       const inset = Math.max(u, Math.round((h * 10) / 64));
       rect(x, y, fw, inset, GIANT.light);
       rect(x, y + h - inset, fw, inset, GIANT.dark);

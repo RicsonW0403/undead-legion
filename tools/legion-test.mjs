@@ -1072,7 +1072,7 @@ async function v72Round(label, tag, shape, size, ended, beats) {
 
 const legionBanner = (ev) => (ev.count === 1 ? S.loneSoldier(ev.strength) : S.legionStrength(ev.strength));
 const lordOf = (events) => events.find((e) => e.e === 'boss');
-/** Whether the Armored Giant's bar title (Part 3 Task 5: "ARMORED GIANT · TIER n") is among the drawn texts. */
+/** Whether the Armored Giant's bar title (Part 3 Task 5: "UNDEAD LORD · TIER III") is among the drawn texts. */
 const giantBarIn = (drawn) => [1, 2, 3].some((t) => drawn.includes(S.giantBar(t)));
 const COFFIN_BEATS = [
   { name: 'legion', texts: (ev) => [legionBanner(ev)], state: (st) => st.world === 'feature' && st.coffins === 0 },
