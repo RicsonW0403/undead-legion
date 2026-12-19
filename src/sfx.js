@@ -144,10 +144,11 @@ export function horn() {
 }
 /**
  * The Lord falls: a falling roar into a low crash, then a bright fanfare for the Clear Prize. It is written for the
- * beat at 1× (2.4 s); in a shorter beat (`sec`, at 2× or 4×) its delays and lengths shrink to fit.
+ * beat's 2400 beat ms; its delays and lengths scale to the beat's real length `sec` (longer at 1× with PACE, shorter
+ * at 2× or 4×), so the fanfare lands with the Clear Prize.
  */
 export function bossFall(sec = 2.4) {
-  const k = Math.min(1, sec / 2.4);
+  const k = sec / 2.4;
   tone(220, 0.8 * k, { type: 'sawtooth', vol: 0.12, slide: -170 });
   noise(0.9 * k, { freq: 160, q: 0.6, vol: 0.28, type: 'lowpass', delay: 0.2 * k });
   [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, 0.3 * k, { type: 'triangle', vol: 0.12, delay: (1 + i * 0.09) * k }));
@@ -170,6 +171,8 @@ const nz = (dur, freq, to, o, opts) => noise(dur, { ...fx(o), freq, slide: to - 
 export function rise(o) { nz(0.4, 200, 600, o, { type: 'lowpass', vol: 0.12 }); t(70, 110, 0.4, o, { type: 'sawtooth', vol: 0.1 }); }
 /** L-20 a swing: a noise sweep 2500 to 5000 Hz and a short 800 Hz square. */
 export function swing(o) { nz(0.08, 2500, 5000, o, { vol: 0.12 }); t(800, 800, 0.05, o, { type: 'square', vol: 0.04 }); }
+/** A footstep of a fighter walking in (Part 3 Task 9): a soft, short low thud with a little grit. */
+export function footstep(o) { t(95, 60, 0.06, o, { vol: 0.07 }); nz(0.04, 420, 260, o, { type: 'lowpass', vol: 0.05 }); }
 /** L-21 an impact: low-pass noise and a square 160 to 90 Hz; Heavy Armour (`o.heavy`) is duller. */
 export function impact(o) {
   nz(0.1, o?.heavy ? 500 : 1200, o?.heavy ? 500 : 1200, o, { type: 'lowpass', vol: o?.heavy ? 0.12 : 0.2 });
@@ -218,11 +221,15 @@ export function soldierFall(o) {
   [392, 329.63, 261.63, 196].forEach((f, k) => t(f, f, 0.2, { ...o, at: (o?.at ?? 0) + k * 0.12 }, { type: 'triangle', vol: 0.1 }));
   nz(0.5, 300, 300, o, { type: 'lowpass', vol: 0.1 });
 }
-/** L-40 a chest drops (`o.kind`): heal a falling sine, gold a falling square and a hiss, feature a noise sweep. */
+/**
+ * L-40 a chest drops (`o.kind`): heal a falling sine, gold a falling square and a hiss, feature a noise sweep. Each
+ * falls over `o.sec`, the chest's flight to its landing in real seconds (src/cues.js); without it, its own length.
+ */
 export function chestDrop(o) {
-  if (o?.kind === 'gold') { t(2200, 600, 0.3, o, { type: 'square', vol: 0.05 }); nz(0.3, 6000, 6000, o, { type: 'highpass', vol: 0.05 }); }
-  else if (o?.kind === 'feature') nz(0.5, 3000, 300, o, { vol: 0.14 });
-  else t(2400, 900, 0.4, o, { vol: 0.08 });
+  const len = (own) => Math.max(0.05, o?.sec ?? own);
+  if (o?.kind === 'gold') { t(2200, 600, len(0.3), o, { type: 'square', vol: 0.05 }); nz(len(0.3), 6000, 6000, o, { type: 'highpass', vol: 0.05 }); }
+  else if (o?.kind === 'feature') nz(len(0.5), 3000, 300, o, { vol: 0.14 });
+  else t(2400, 900, len(0.4), o, { vol: 0.08 });
 }
 /** L-41 a chest lands (`o.kind`): heal a soft thud, gold a metallic clank and ding, feature a deep sub. */
 export function chestLand(o) {
@@ -261,10 +268,14 @@ export function reelStop(o) {
 }
 /** L-04 an empty spin: a low square puff. */
 export function emptySpin(o) { t(110, 90, 0.15, o, { type: 'square', vol: 0.07 }); }
-/** L-05 the near miss's riser: a square 150 to 600 Hz over 0.7 s and two 55 Hz heartbeat drums. */
+/**
+ * L-05 the near miss's riser: a square 150 to 600 Hz over `o.sec` (column 3's slow stop in real seconds, src/cues.js;
+ * 0.7 without it) and two 55 Hz heartbeat drums, the second 3/7 of the way in (0.3 s of 0.7).
+ */
 export function nearMissRiser(o) {
-  t(150, 600, 0.7, o, { type: 'square', vol: 0.06 });
-  [0, 0.3].forEach((d) => t(55, 55, 0.14, { ...o, at: (o?.at ?? 0) + d }, { vol: 0.3 }));
+  const sec = Math.max(0.05, o?.sec ?? 0.7);
+  t(150, 600, sec, o, { type: 'square', vol: 0.06 });
+  [0, (0.3 / 0.7) * sec].forEach((d) => t(55, 55, 0.14, { ...o, at: (o?.at ?? 0) + d }, { vol: 0.3 }));
 }
 /** L-06 the near miss fails: a triangle D5 to G#4. */
 export function nearMissFail(o) { t(587.33, 415.3, 0.5, o, { type: 'triangle', vol: 0.15 }); }
@@ -272,8 +283,8 @@ export function nearMissFail(o) { t(587.33, 415.3, 0.5, o, { type: 'triangle', v
 export function countTick(o) { const f = 523.25 * 2 ** ((2 * (o?.k ?? 0)) / 12); t(f, f, 0.08, o, { type: 'square', vol: 0.06 }); }
 /** L-08 the orbs leave: noise swept 400 to 2000 Hz over 0.3 s. */
 export function orbWhoosh(o) { nz(0.3, 400, 2000, o, { q: 1.2, vol: 0.14 }); }
-/** L-09 the merged orb flies: a sine 500 to 1400 Hz. */
-export function orbFly(o) { t(500, 1400, 0.45, o, { vol: 0.1 }); }
+/** L-09 the merged orb flies: a sine 500 to 1400 Hz over `o.sec`, its flight in real seconds (src/cues.js; 0.45 without it). */
+export function orbFly(o) { t(500, 1400, Math.max(0.05, o?.sec ?? 0.45), o, { vol: 0.1 }); }
 /** L-10 the soldier lands (`o.level` 1-3): a square arpeggio of 2 / 3 / 4 notes and a low boom. */
 export function summonLand(o) {
   const level = Math.min(3, Math.max(1, o?.level ?? 1));
@@ -290,4 +301,88 @@ export function levelThree(o) {
 export function crystalFeature(o) {
   t(55, 55, 1, o, { vol: 0.3 });
   [[110, 0.99], [130.81, 1.01], [164.81, 1]].forEach(([f, d]) => t(f * d, f * d, 1, o, { type: 'sawtooth', vol: 0.06 }));
+}
+
+// The big win (decision 18), same { at, pitch } options.
+/** A big win's count tick: a short high square blip. */
+export function bigWinTick(o) { t(1568, 1568, 0.035, o, { type: 'square', vol: 0.035 }); }
+/** A big win's tier-up (`o.tier` 0-3): a rising square fanfare and a bright chord, a whole tone higher per tier. */
+export function bigWinTier(o) {
+  const up = 2 ** ((2 * Math.min(3, Math.max(0, o?.tier ?? 0))) / 12);
+  const at = o?.at ?? 0;
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, k) => t(f * up, f * up, 0.12, { ...o, at: at + k * 0.08 }, { type: 'square', vol: 0.06 }));
+  [523.25, 659.25, 783.99].forEach((f) => t(f * up, f * up, 0.7, { ...o, at: at + 0.32 }, { type: 'triangle', vol: 0.07 }));
+  nz(0.4, 5000, 9000, { ...o, at: at + 0.32 }, { type: 'highpass', vol: 0.04 });
+}
+
+// The Feature result, same { at, pitch } options.
+/** A row of the result pops in: a short square pop falling a fifth and a soft click. */
+export function resultRow(o) { t(660, 440, 0.07, o, { type: 'square', vol: 0.06 }); nz(0.03, 2500, 2500, o, { vol: 0.04 }); }
+/** A step of the Giant's Treasure flip: a dry high tick. */
+export function treasureFlip(o) { t(1760, 1760, 0.025, o, { type: 'square', vol: 0.035 }); }
+/** The treasure settles: a bright chime (a major triad up to the octave, ringing on). */
+export function treasureSettle(o) {
+  const at = o?.at ?? 0;
+  [1046.5, 1318.5, 1568, 2093].forEach((f, k) => t(f, f, 0.5, { ...o, at: at + k * 0.04 }, { vol: 0.07 }));
+  nz(0.3, 7000, 10000, o, { type: 'highpass', vol: 0.03 });
+}
+/** COLLECT appears: a soft bell (a sine and its fifth above the octave, fading slowly). */
+export function collect(o) {
+  t(880, 880, 1.2, o, { vol: 0.08 });
+  t(1318.5, 1318.5, 0.9, o, { vol: 0.03 });
+}
+
+// MAX WIN (a capped round), same { at, pitch } options.
+/** "MAX WIN" slams down: a low boom falling to a sub, and a crash of noise. */
+export function maxWinSlam(o) {
+  t(90, 30, 0.9, o, { vol: 0.35 });
+  t(180, 45, 0.5, o, { type: 'sawtooth', vol: 0.08 });
+  nz(0.7, 5000, 600, o, { vol: 0.2 });
+  nz(0.5, 300, 120, o, { type: 'lowpass', vol: 0.22 });
+}
+/** MAX WIN's count tick: a short square blip that rises an octave over the count (`o.k` 0..1). */
+export function maxWinCount(o) {
+  const f = 1046.5 * 2 ** Math.min(1, Math.max(0, o?.k ?? 0));
+  t(f, f, 0.04, o, { type: 'square', vol: 0.04 });
+}
+/** MAX WIN reached: a fanfare (C major up to C6, then a held chord over a low C) and a bright shimmer. */
+export function maxWinDone(o) {
+  const at = o?.at ?? 0;
+  [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, k) => t(f, f, 0.14, { ...o, at: at + k * 0.09 }, { type: 'square', vol: 0.07 }));
+  [523.25, 659.25, 783.99, 1046.5].forEach((f) => t(f, f, 1.4, { ...o, at: at + 0.45 }, { type: 'triangle', vol: 0.07 }));
+  t(65.41, 65.41, 1.4, { ...o, at: at + 0.45 }, { type: 'sawtooth', vol: 0.06 });
+  nz(0.9, 6000, 10000, { ...o, at: at + 0.45 }, { type: 'highpass', vol: 0.05 });
+}
+/** Thunder with a lightning step's bolts: a crack of noise and a low rumble rolling off. */
+export function thunder(o) {
+  nz(0.12, 3000, 1500, o, { vol: 0.12 });
+  nz(0.9, 400, 90, { ...o, at: (o?.at ?? 0) + 0.04 }, { type: 'lowpass', vol: 0.16 });
+}
+
+// The enhancement wheel and the soldier's power-up (Part 3 Task 8), same { at, pitch } options.
+/** A stud step while the wheel turns: a short, dry click. */
+export function wheelTick(o) { t(2200, 1800, 0.025, o, { type: 'square', vol: 0.03 }); nz(0.02, 3000, 3000, o, { vol: 0.03 }); }
+/** A ring stops (`o.ring` 0 the outer, 1 the inner, a little lower): a heavy wooden thunk and a short ring. */
+export function wheelStop(o) {
+  const f = o?.ring ? 0.85 : 1;
+  t(120 * f, 50 * f, 0.25, o, { vol: 0.3 });
+  nz(0.12, 400 * f, 150 * f, o, { type: 'lowpass', vol: 0.2 });
+  t(660 * f, 660 * f, 0.12, o, { type: 'square', vol: 0.04 });
+}
+/** A token drops in: a falling whoosh over `o.sec`, its drop in real seconds (src/cues.js; 0.55 without it). */
+export function tokenIn(o) { nz(Math.max(0.05, o?.sec ?? 0.55), 4000, 900, o, { q: 1.5, vol: 0.08 }); }
+/** A token reaches the soldier (`o.k` 0-2): a bright rising chime, a major third higher for each, over a soft boom. */
+export function powerUp(o) {
+  const up = 2 ** ((4 * Math.min(2, Math.max(0, o?.k ?? 0))) / 12);
+  const at = o?.at ?? 0;
+  [523.25, 783.99, 1046.5].forEach((f, k) => t(f * up, f * up * 1.02, 0.2, { ...o, at: at + k * 0.05 }, { type: 'triangle', vol: 0.08 }));
+  t(90, 45, 0.3, o, { vol: 0.2 });
+  nz(0.3, 2000, 6000, o, { type: 'highpass', vol: 0.03 });
+}
+/** READY FOR BATTLE: a brass call rising G C E G, then a held chord over a low G. */
+export function readyFanfare(o) {
+  const at = o?.at ?? 0;
+  [392, 523.25, 659.25, 783.99].forEach((f, k) => t(f, f, 0.14, { ...o, at: at + k * 0.1 }, { type: 'sawtooth', vol: 0.06 }));
+  [523.25, 659.25, 783.99].forEach((f) => t(f, f, 0.9, { ...o, at: at + 0.4 }, { type: 'square', vol: 0.04 }));
+  t(98, 98, 0.9, { ...o, at: at + 0.4 }, { type: 'sawtooth', vol: 0.06 });
 }

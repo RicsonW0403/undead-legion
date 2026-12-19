@@ -19,7 +19,7 @@
 //   ?force=<label:value,...>  forces the local backend's draws (src/local-backend.js forcedDraw), for the round and,
 //                       with the 'reel' label, its reel layout; the queues carry over from one spin to the next;
 //   ?speed=1|2|4        the playback speed (else the saved one);
-//   ?beat=N             each round that starts pauses on beat N at t = 0.5 instead of playing (for screenshots);
+//   ?beat=N             each round that starts pauses on beat N (of the player's beats, playbackBeats) at t = 0.5 instead of playing (for screenshots);
 //   window.__legion     the game's state and controls for tools/legion-test.mjs and tools/perf-check.mjs (with
 //                       advanceBattle(ms): the Boss fight's clock jumps ahead, for the 10 s choice; draw(state, beat, t):
 //                       any scene state drawn as a frame, for the art shots).
@@ -49,7 +49,7 @@ import { createHubLink } from './hub.js';
 import { featureForce, soldierRange, spinControls } from './game.js';
 import { createLocalBackend, forcedDraw, localRules, RULES_KEY } from './local-backend.js';
 import { openPaytable } from './paytable.js';
-import { annotate, initialState, SPEEDS, stateAt } from './playback.js';
+import { beatMs, beatSpeed, initialState, playbackBeats, SPEEDS, stateAt, tapMarks, tapsBattle } from './playback.js';
 import { createPlayer } from './player.js';
 import { createRounds, errorLine } from './rounds.js';
 import { cryptoInt } from './random.js';
@@ -57,9 +57,10 @@ import { createScene, leverHit } from './scene.js';
 import { createServerBackend, sessionToken } from './server-backend.js';
 import * as sfx from './sfx.js';
 import { loadArt, withTimeout } from './sprites.js';
-import { beatCues, lagCues } from './cues.js';
+import { beatCues, cuesFrom, lateCues } from './cues.js';
+import { createOverlay } from './overlay.js';
 import { S } from './strings.js';
-import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, showLine, toggleAutoMenu } from './ui.js';
+import { autoMenuOpen, blockPage, closeAutoMenu, closeModal, createUI, lineText, modalOpen, openBuy, placeBattle, placeLine, render, ROLE_GUARD_MS, showLine, sweepLine, toggleAutoMenu } from './ui.js';
 
 /** After a round in which Manual Battle was used, Spin ignores clicks and Space/Enter this long (ms). */
 const SPIN_LOCK_MS = 600;
@@ -136,16 +137,26 @@ kingdom.src = new URL('./art/kingdom.webp', import.meta.url).href;
 const hellfire = new Image();
 hellfire.src = new URL('./art/hellfire.webp', import.meta.url).href;
 
-/** Draws the scene again when a background arrives after boot stopped waiting for it (the scene then paints it in). */
-const whenLate = (draw) => { for (const art of [kingdom, hellfire]) if (!art.naturalWidth) art.addEventListener('load', draw, { once: true }); };
+/** The pixel face (style.css's @font-face Jersey), asked for by name: nothing in the page's first words may use it yet. */
+const FACE = '16px Jersey';
+const loadFace = () => document.fonts.load(FACE).catch(() => null);
+
+/**
+ * Draws the scene again when a background, or the pixel face, arrives after boot stopped waiting for it (the scene then
+ * paints it in; an idle canvas is not drawn again by itself, so its words would stay in the fallback face).
+ */
+const whenLate = (draw) => {
+  for (const art of [kingdom, hellfire]) if (!art.naturalWidth) art.addEventListener('load', draw, { once: true });
+  if (!document.fonts.check(FACE)) void loadFace().then(draw);
+};
 
 /** The games site, once /api/status has named it (server mode): the block screens tell it they are up, too. */
 let link = null;
 
 async function boot() {
-  // The pictures and both backgrounds, each waited for at most 8 s (loadArt's own timeout, withTimeout's): a stalled
-  // one never keeps the game from starting. The motion sheets load after (loadArt).
-  await Promise.all([loadArt(), withTimeout(kingdom.decode().catch(() => null)), withTimeout(hellfire.decode().catch(() => null))]);
+  // The pictures, both backgrounds and the pixel face, each waited for at most 8 s (loadArt's own timeout,
+  // withTimeout's): a stalled one never keeps the game from starting. The motion sheets load after (loadArt).
+  await Promise.all([loadArt(), withTimeout(kingdom.decode().catch(() => null)), withTimeout(hellfire.decode().catch(() => null)), withTimeout(loadFace())]);
   const launch = q.get('launch');
   const forceLocal = q.get('mode') === 'local';
   // meant for server mode: in an iframe (the hub's) or opened with a launch token
@@ -206,10 +217,30 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', S.sceneLabel);
   const scene = createScene(canvas, { lineRoom: LINE_ROOM, kingdom, hellfire });
-  let frame = [initialState(), null, 0]; // the last frame drawn, so a resize (or a late background) draws it again
+  // The full-screen overlay (src/overlay.js: the big win), over everything but the dialogs (#modal), drawn with every
+  // scene frame. It shows, and takes taps, only while one of its screens does: a tap on it jumps the beat to its next
+  // tap mark (player.jump) and never reaches what is under it.
+  const overlayEl = document.getElementById('overlay');
+  const overlay = createOverlay(overlayEl);
+  let frame = [initialState(), null, 0, 1]; // the last frame drawn (and its beat's speed), so a resize (or a late background) draws it again
   whenLate(() => scene.render(...frame));
   let frames = 0; // frames the player drew (for the test hook)
-  const show = (state, beat = null, t = 0) => { frame = [state, beat, t]; scene.render(state, beat, t); };
+  /** The overlay for the frame on screen: only while a round plays, or is held on ?beat (else none). */
+  function drawOverlay(live) {
+    const [state, beat, t, speed] = frame;
+    overlay.render(state, live ? beat : null, t, speed);
+    if (overlayEl.hidden !== overlay.active) return;
+    overlayEl.hidden = !overlay.active;
+    if (overlay.active) { overlay.resize(); overlay.render(state, beat, t, speed); } // sized now that it shows
+  }
+  // `speed`: the beat's (beatSpeed): the player passes it; any other caller (the ?beat pause, the test hooks) gets the
+  // beat's own speed at the button's setting.
+  const show = (state, beat = null, t = 0, speed = beatSpeed(beat, st.speed), live = player.playing || st.paused) => {
+    frame = [state, beat, t, speed];
+    scene.render(state, beat, t, speed);
+    sweepLine(scene.sweeping && scene.layout().landscape); // a stage or boss banner plays where the line lies
+    drawOverlay(live);
+  };
   const sounds = test ? [] : null; // the sounds played, for the test hook only
 
   // The Boss fight's pacing. Its clock is real time (never the playback speed); `skew` moves it ahead (test hook only).
@@ -224,7 +255,13 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   }
 
   let spinLockedUntil = 0; // a Spin click or Space/Enter before this (performance.now()) is ignored
-  const spinLocked = () => performance.now() < spinLockedUntil;
+  // A tap that made the overlay let go, or ended the round, guards what is now under the finger: for ROLE_GUARD_MS from it
+  // (and from its release) no press starts a spin (SPIN, the lever, Space/Enter) and STOP does nothing, so the next of
+  // several quick taps costs no bet and skips no Feature Spin. The keys S and Esc, which skip on purpose, are not guarded.
+  let tapGuardUntil = 0;
+  const guardTap = () => { tapGuardUntil = performance.now() + ROLE_GUARD_MS; };
+  const tapGuarded = () => performance.now() < tapGuardUntil;
+  const spinLocked = () => performance.now() < spinLockedUntil || tapGuarded();
 
   const player = createPlayer({
     scene: { render(...args) { frames++; show(...args); } },
@@ -316,18 +353,73 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     });
   }
 
-  /** Sounds for the beat on screen; none for the beats a late frame passed over (only the last one started sounds). */
   /**
-   * The sound of beat i: src/cues.js says which sounds play at which ms from player.state, the state before it.
+   * The sounds of beat i as it comes on screen: src/cues.js says which play at which ms, from player.state, the state
+   * before it. None for the beats a late frame passed over (only the last one started sounds).
    */
   function beatSound(i, ev, late, over = 0) {
     if (late || !ev) return;
-    // A frame that came `over` ms after the beat's start is that much into it: its cues shift earlier by as much.
-    const cues = lagCues(beatCues(ev, player.state, { i, speed: player.speed }), over);
+    // A frame that came `over` ms after the beat's start is that much into it: its cues shift earlier by as much (an
+    // overlay beat's passed ones are dropped: lateCues).
+    const speed = beatSpeed(ev, player.speed); // the speed the beat plays at (the player fixed it as it started)
+    const cues = lateCues(ev, beatCues(ev, player.state, { i, speed }), over, speed);
     if (!cues.length) return;
     sounds?.push(ev.e);
     for (const c of cues) sfx[c.sfx](...c.args);
   }
+
+  /**
+   * A tap on the overlay (or, during a power-up after its wheel, on the battle window: tapBattle): the beat jumps to its
+   * next tap mark (player.jump). Its sounds are cut and, if it stays on the
+   * beat, only those from the mark on play again; one that ends the beat starts the next one's (or the round's end).
+   * One that makes the overlay let go, or ends the round, guards the next tap (guardTap). Returns whether it did.
+   */
+  function tapOverlay() {
+    const [, ev, , speed] = frame;
+    if (!player.playing || !tapMarks(ev, speed).length) return false;
+    const i = player.beat;
+    const shown = overlay.active;
+    sfx.hush();
+    const ms = player.jump();
+    const letGo = (shown && !overlay.active) || !player.playing;
+    if (letGo) guardTap();
+    if (ms == null || !(ms > 0) || !player.playing || player.beat !== i) return letGo;
+    for (const c of cuesFrom(beatCues(ev, player.state, { i, speed }), ms)) sfx[c.sfx](...c.args);
+    return letGo;
+  }
+  // The overlay swallows its taps, tied to the gesture, not to a time: its pointerdown is taken here, and the click
+  // that pointer's release makes (wherever it lands, even if the overlay hid in between, as when the tap ended the
+  // round, however long the press) is dropped, so SPIN, Buy and Auto never get it. A cancelled pointer makes no click,
+  // and any new press or key ends the wait: no later click, a pointer's or a key's on a button, is ever eaten.
+  let tapPointer = null; // the pointer that went down on the overlay, until it is released or cancelled
+  let tapLetGo = false; // its tap made the overlay let go (tapOverlay): its release, after a long press, guards again
+  let swallowClick = false; // that pointer was released: the click it makes is the overlay's
+  // A new gesture: the last one's click has come, or never will. A first finger, or the mouse, going down: the last pointer
+  // is gone too, even if its release never arrived (the window lost the focus mid-press).
+  document.addEventListener('pointerdown', (e) => { swallowClick = false; if (e.isPrimary) tapPointer = null; }, true);
+  // (A key, not the click's `detail`, tells a key's click: a finger's has detail 0 too.)
+  document.addEventListener('keydown', () => { swallowClick = false; }, true);
+  overlayEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    tapPointer = e.pointerId;
+    sfx.unlock();
+    tapLetGo = tapOverlay();
+  });
+  document.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== tapPointer) return;
+    tapPointer = null;
+    swallowClick = true;
+    if (tapLetGo) guardTap();
+  }, true);
+  document.addEventListener('pointercancel', (e) => { if (e.pointerId === tapPointer) tapPointer = null; }, true);
+  document.addEventListener('click', (e) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  addEventListener('resize', () => { overlay.resize(); drawOverlay(player.playing || st.paused); });
 
   document.addEventListener('visibilitychange', () => {
     // The battle's clock ticks at each change, so a hidden stretch (no frames) is never counted.
@@ -354,7 +446,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     });
   }
 
-  /** Spin pressed (the button, or the lever): a Strike while one is pending, else a spin unless the lock holds. */
+  /** Spin pressed (the button, or the lever): a Strike while one is pending, else a spin unless a lock holds (spinLocked). */
   function pressSpin() {
     if (striking()) return void game.strike();
     if (spinLocked()) return;
@@ -363,6 +455,21 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
   }
   /** The cabinet's lever: Spin's rules and handler, only when Spin could start a spin (never a Strike). */
   const pullLever = () => { if (controls().lever) pressSpin(); };
+  /**
+   * A tap on the battle window during a soldier's power-up (Part 3 Task 8, tapsBattle): the overlay let go after the
+   * wheel so STOP, Auto, Buy and speed work, and a tap on the battle itself jumps on as the overlay's would. Returns
+   * whether it took the tap.
+   */
+  function tapBattle(e) {
+    const [, ev, t, speed] = frame;
+    const win = scene.layout()?.window;
+    const r = canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    if (!player.playing || !win || x < win.x || x > win.x + win.w || y < win.y || y > win.y + win.h) return false;
+    if (!tapsBattle(ev, t * beatMs(ev, speed))) return false;
+    tapOverlay();
+    return true;
+  }
   /** A point (a pointer event) over the lever, from the scene's layout. */
   const onLever = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -379,9 +486,11 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       sfx.click();
       game.chooseBattle(mode);
     },
-    // A tap on the lever pulls it (and does nothing else, even while a Strike is pending); anywhere else it strikes.
+    // A tap on the lever pulls it (and does nothing else, even while a Strike is pending); on the battle window during a
+    // power-up it jumps on (tapBattle); anywhere else it strikes.
     sceneTap(e) {
       if (onLever(e)) return pullLever();
+      if (tapBattle(e)) return;
       if (striking()) game.strike();
     },
     auto() {
@@ -403,7 +512,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       void game.spin();
     } : undefined,
     speed: () => game.setSpeed(SPEEDS[(SPEEDS.indexOf(st.speed) + 1) % SPEEDS.length]),
-    skip: () => game.skip(), // the Spin button pressed while it reads STOP (a round playing)
+    skip: () => { if (!tapGuarded()) game.skip(); }, // the Spin button pressed while it reads STOP (a round playing)
     topUp: () => void game.topUp(),
     paytable: () => { if (st.rules) openPaytable(st.rules); },
     history,
@@ -411,7 +520,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
       const r = st.rules;
       if (!r?.buyFeature?.enabled || !spinAllowed() || st.auto || st.retry) return;
       // the row passes the price it showed: if the rules change while the dialog is open, the buy says so instead
-      openBuy({ prices: r.buyFeature.price, bet: st.bet, balance: st.shown, ranges: [1, 2, 3].map((t) => soldierRange(r, t)) }, (t, price) => { sfx.click(); void game.buy(t, price); });
+      openBuy({ prices: r.buyFeature.price, bet: st.bet, balance: st.shown, ranges: [1, 2, 3].map((t) => soldierRange(r, t)), quotas: r.boss.quota, prizes: r.boss.prize }, (t, price) => { sfx.click(); void game.buy(t, price); });
     },
     mute: () => { if (sfx.toggleMute()) sfx.hush(); draw(); },
     // ⌂ in the hub's iframe asks the hub to close the game; opened directly it is a plain link to the games site
@@ -457,6 +566,8 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     get events() { return trace.events; },
     get done() { return trace.done; },
     get endState() { return trace.endState; },
+    /** Whether the full-screen overlay shows (the big win). */
+    get overlay() { return overlay.active; },
     get paused() { return trace.paused; },
     get seen() { return trace.seen; },
     get seenCount() { return trace.seenCount; },
@@ -485,7 +596,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     setSpeed: (s) => game.setSpeed(s),
     reload: () => game.load(),
     /** Draws beat n of the round on screen at progress t, as ?beat=n does (for screenshots). */
-    show(n, t = 0.5) { const beats = annotate(trace.events); show(stateAt(beats, n - 1), beats[n], t); },
+    show(n, t = 0.5) { const beats = playbackBeats(trace.events, st.rules); show(stateAt(beats, n - 1), beats[n], t, beatSpeed(beats[n], st.speed), true); },
     /** Draws any scene state (with its beat at progress t) on screen, as show does (for the art shots). */
     draw(state, beat = null, t = 0) { show(state, beat, t); },
   };

@@ -95,6 +95,13 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
     clearer what they are getting". Effects hold the round instead of overlapping the next beat, so the kill popup and
     the stage banner lengthen their beats. Part 2's spin and summon use the spec's full timings. The 90th percentile of
     seeds 1–2000 at 1× must be at most 20 s. The 2× and 4× speeds stay for players who want it faster.
+    - 2026-12-17: the owner found it too fast ("slow the game process down", "everything") and chose 50 % slower:
+      every beat of a round plays `PACE` = 1.5 times its beat ms in real time at every speed (`realMs(beatMs, speed)`
+      = beat ms × 1.5 / speed, `src/playback.js`), its animation and sounds with it. Beat ms stay the design's units.
+      The limit is now 30 s: the 90th percentile of seeds 1–2000 at 1×, in real ms, must be at most 30 s. The Boss
+      fight's 10 s choice and 8 s Strike, Auto's waits and the idle SPIN button keep their real time.
+    - 2026-12-18: the owner raised the limit from 30 s to 33 s (the same 90th percentile, real ms), so each fighter keeps
+      a clear half-second walk-in to the middle of the window (Part 3). It measures 32,865 ms.
 17. **Part 2 also takes the demo's "转轴" (reels) and "SPIN 按钮" (SPIN button).**
     - The reels: losing cells dim to 35 %; winning cells get a gold frame and bounce twice, 120 ms apart; then the
       banner "INFANTRY LV1 SUMMONED!". This replaces R5's count label. A crystal near miss gives column 3 a pulsing
@@ -109,6 +116,10 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
       STOP jumps to the result. It plays in place of the end banner on a round that wins ≥ 10×, and replaces the spec's
       Big / Huge / Super Win (K9), boss wins included. At 2× it runs twice as fast; at 4× it shows the final number and
       tier for 0.9 s. It has sounds: ticks while counting and a fanfare per tier-up.
+      - 2026-12-18, correcting the line above: since the owner's 2026-12-17 request the speed button speeds up only the
+        battle, so the big win (and every other full-screen screen but a takeover's short wheel) plays at 1× and counts in
+        full at every speed; there is no 4× short cut. While it counts, the stats bar behind it hides TOTAL, so the win is not
+        given away; the same for MAX WIN and the Feature result.
     - **One big win per round:** it plays before a Feature result, counting the Feature Spin's win when that is ≥ 10×.
       At the round's end it plays again only if the round total reached a higher tier, counting on from the earlier
       number.
@@ -118,6 +129,15 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
     - **Kill popups, replacing Part 1's flying coins:** "+0.92×" pops over the monster with a chip above it ("STREAK 4
       ×1.25", gold below streak 6 and red from 6; "GOLD CHEST ×10"). It holds 0.4 s, flies to TOTAL in the stats bar,
       and TOTAL bumps to 112 %, flashes white and counts up.
+      **Changed by the owner, 2026-12-19:** the streak and its rate always show at the battle window's top left (first in
+      the stats bar) instead of on the chip. After a kill the monster's own reward pops; the streak's rate flies to it and
+      multiplies it; the reward then waits while the kill's chests drop and play their effects; a gold chest's rate flies
+      to it and multiplies it too; only then does it fly to TOTAL. The gold chest's multiplier is no longer shown before
+      it opens. Plain kills keep their timing and the round stays within the 33 s limit (p90 at 1×).
+      Also 2026-12-19: a purple chest in Feature Spin and the War Horn spin the reels for their soldier, as the opening legion's are, at the
+      battle's speed; it lands on the soldier the round drew, with no empty spin after it.
+      Also 2026-12-19: every soldier of a Feature Spin shares the first one's power-up (a rules change), so there is one wheel
+      per Feature Spin; a later soldier takes over with its tokens only, and no "?" is shown over the queue.
     - **Feature result:** "BOSS DEFEATED", then rows 0.35 s apart: MONSTERS SLAIN · n, BOSS REWARD, GIANT'S TREASURE
       (flipping ×? → its value; this is now the treasure reveal), BOSS TOTAL. Then TOTAL WIN rolls up, and COLLECT
       breathes, ending on a tap or after 3 s. The Giant's fall still plays before it, but the "Armored Giant falls!" and
@@ -131,6 +151,8 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
       - Stages 2–5: "STAGE n · NEW STAGE · MORE TIER-k MONSTERS", where k is the highest monster tier the stage adds.
       - From stage 6: "STAGE n · MONSTERS GROW STRONGER · REWARD ×m · HP ×m", in red, with m the stage multiplier.
       - The boss: "BOSS · THE ARMORED GIANT AWAKENS · REWARD n× · TREASURE UP TO ×5", in purple, with a shake.
+      - 2026-12-18 (the owner): they run along the bottom of the battle window, over the ground, not across its middle, where
+        they hid the soldier's head, the Giant's chest and, at 320×568, the HP number.
     - **Buy Feature cards:** three cards pop in 0.12 s apart, each with the tier's Giant, SOLDIERS, KILLS TO BOSS, BOSS
       REWARD and the price as a breathing button. The selected card grows to 105 % and glows. Keep today's warning and
       show no RTP figure.
@@ -142,6 +164,12 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
         stretches, then "READY FOR BATTLE" shows and it marches in.
       - The first soldier of a Feature Spin gets the full show. Later ones get the wheel at double speed and a short
         power-up.
+      - 2026-12-18 (the owner): the HP bar no longer stretches; a "SOLDIER POWER-UP" panel in the middle of the window
+        shows the sums as they land, under bigger tokens. "CRIT!" stands level, and the total is a framed plaque.
+      - 2026-12-18 (the owner): the full show plays twice as fast, about 13 s real instead of 26, so both wheels now turn at
+        the same speed (the spins above take 1.8 s and 2.4 s of beat time). The wheel's numbers read upright at the bottom,
+        at the pointer (the demo's are upside down there), and its hub says "TIER 3", not "TIER III". A LEGION token below ×1
+        is plain grey: it flies in and the numbers roll down, with no flash, sparks, aura, growth or chime.
 
 ## Goals
 

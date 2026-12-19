@@ -22,17 +22,23 @@ export const S = {
   soldiers: ['Infantry', 'Heavy Armour', 'Knight'],
   feature: 'Feature Spin',
   stage: (n) => `Stage ${n}`,
-  streak: (n) => `Streak ${n}`,
   sceneLabel: 'The reels and the battle lane',
 };
 Object.assign(S, {
   refunded: "This round couldn't be played. Your bet was returned.",
   won: (amount) => `You won ${amount}!`,
-  bigWin: (amount) => `BIG WIN ${amount}!`,
+  // The big win's tiers (decision 18) and its result line, e.g. "MEGA WIN 63.20×!".
+  bigWinTiers: ['BIG WIN', 'MEGA WIN', 'EPIC WIN', 'LEGENDARY'],
+  bigWinLine: (title, multiplier) => `${title} ${multiplier}!`,
+  // MAX WIN (a capped round, src/overlay.js): its title, ribbon, plaque line and count, e.g. "5,000×".
+  maxWinTitle: 'MAX WIN',
+  maxWinRibbon: 'THE LEGION CONQUERS',
+  maxWinReached: 'MAXIMUM WIN REACHED',
+  maxWinCount: (x) => `${x.toLocaleString('en-US', { maximumFractionDigits: 2 })}×`,
+  maxWinLine: (multiplier) => `MAX WIN ${multiplier}!`, // its result line, e.g. "MAX WIN 5,000.00×!"
 });
 Object.assign(S, {
   // Drawn on the canvas during playback.
-  crit: 'CRIT',
   damage: (n) => `−${n}`,
   healed: (n) => `+${n}`,
   reward: (multiplier) => `+${multiplier}`,
@@ -46,7 +52,6 @@ Object.assign(S, {
   summoned: (type, level) => `${(S.soldiers[type] ?? '').toUpperCase()} LV${level} SUMMONED!`, // the winning cells framed
   levelThreeBanner: (type) => `LV3 ${(S.soldiers[type] ?? '').toUpperCase()} · ALL NINE!`, // a level 3 soldier lands
   totalBanner: (multiplier) => `Total ${multiplier}`,
-  maxWin: (multiplier) => `MAX WIN ${multiplier}`,
 });
 /** A whole number grouped by thousands: 26090 → "26,090". */
 const grouped = (n) => Math.trunc(n).toLocaleString('en');
@@ -58,11 +63,23 @@ Object.assign(S, {
   // V7.2: the coffins, the Boss fight, Revival and the War Horn (drawn on the canvas).
   loneSoldier: (strength) => `Lone Soldier ${strengthX(strength)}`,
   legionStrength: (strength) => `Legion Strength ${strengthX(strength)}`,
-  notReached: (kills, quota) => `The Giant was not reached · ${grouped(kills)} / ${grouped(quota)} kills`,
-  lordSurvives: (hp, max) => `Armored Giant survives · ${grouped(hp)} / ${grouped(max)} HP`,
-  lordFalls: 'Armored Giant falls!',
-  /** `prize` in pay units (by mult(), a whole multiple without ".00"), `treasure` in hundredths. */
-  clearPrize: (prize, treasure) => `Clear Prize ${mult(prize).replace(/\.00×$/, '×')} · Giant's Treasure ${treasureX(treasure)}`,
+  // The Feature result (the full-screen overlay at a V7.2 Feature Spin's end): cleared, or failed.
+  resultCleared: 'BOSS DEFEATED',
+  resultFailed: 'THE LEGION FALLS',
+  resultSlain: (n) => `MONSTERS SLAIN · ${grouped(n)}`,
+  resultReward: 'BOSS REWARD',
+  resultTreasure: "GIANT'S TREASURE",
+  resultBossTotal: 'BOSS TOTAL',
+  resultTotal: 'TOTAL WIN',
+  resultCollect: 'COLLECT',
+  /** A failed Feature Spin's Giant left standing: "BOSS · 3,210 / 26,090 HP LEFT". */
+  resultBossLeft: (hp, max) => `BOSS · ${grouped(hp)} / ${grouped(max)} HP LEFT`,
+  /** A failed Feature Spin's kills short of the quota: "KILLS 12 / 35". */
+  resultKills: (kills, quota) => `KILLS ${grouped(kills)} / ${grouped(quota)}`,
+  /** A whole multiple without ".00", `units` in pay units: "1,101×" (else as mult: "325.50×"). */
+  resultWhole: (units) => mult(units).replace(/\.00×$/, '×'),
+  /** The Giant's Treasure in hundredths: 200 → "×2", 150 → "×1.5". */
+  resultTreasureX: (h) => treasureX(h),
   revival: '👻 Revival',
   warHorn: '📯 War Horn',
   lordHp: (hp, max) => `${grouped(hp)} / ${grouped(max)}`,
@@ -78,22 +95,67 @@ Object.assign(S, {
   battleTreasure: (x) => `${x}×`,
   strike: 'Strike ⚔',
   strikeLeft: (s) => `${s} s`,
-  critTimes: (x) => `${S.crit} ×${x}`,
   boostHidden: '?',
 });
 Object.assign(S, {
   // FX Part 1: the hit feel's words over the fighters (B3, B4, K4–K6).
-  critKill: 'Critical! One hit!',
-  /** A crit on the Armored Giant: "−360!" (thousands grouped). */
-  critDamage: (n) => `−${grouped(n)}!`,
-  /** A hit on the Armored Giant: "−24,829". */
+  /** A hit on the Armored Giant: "−24,829" (a crit's too, under its "CRIT!"). */
   lordDamage: (n) => `−${grouped(n)}`,
 });
 Object.assign(S, {
-  // FX Part 1: the kill's streak line over its reward (B6) and the stage banner that comes with a kill (B8).
-  /** "3 kills ×1.25": the soldier's kills in a row and the streak multiplier `x` (a string such as "1.25"). */
-  streakLine: (n, x) => `${n} kills ×${x}`,
-  stageBanner: (n) => `Stage ${n} · Monsters grow stronger`,
+  // Part 3 Task 5: the Armored Giant's bar across the battle window's top, and a crit's word over its number.
+  /** The bar's title: "ARMORED GIANT · TIER 3". */
+  giantBar: (tier) => `ARMORED GIANT · TIER ${tier}`,
+  critShout: 'CRIT!',
+});
+Object.assign(S, {
+  // The stats bar's TOTAL and kill streak, and the rate that flies from the streak (or a gold chest) to a kill's "+x×".
+  total: 'TOTAL',
+  /** "STREAK 4 ×1.25": the soldier's kills in a row and the streak multiplier `m` (a number: 1.25, 2). */
+  streakChip: (n, m) => `STREAK ${n} ×${m}`,
+  /** "×1.25", "×10": a multiplier `m` (a number). */
+  rate: (m) => `×${m}`,
+});
+Object.assign(S, {
+  // Part 3 Task 8: the enhancement wheel (the full-screen overlay) and the soldier's power-up (in the battle window).
+  wheelTitle: 'SOLDIER ENHANCEMENT',
+  /** The rings' tags: the outer ring spins ATK, the inner HP. */
+  wheelTag: { atk: 'ATK', hp: 'HP' },
+  /** The hub's tier, in Arabic numerals as everywhere in the game (the demo has "TIER III"): "TIER 3". */
+  wheelTier: (n) => `TIER ${n}`,
+  /** A wedge's value: "×8". */
+  wheelValue: (v) => `×${v}`,
+  /** The space between the result plate's two halves. */
+  wheelGap: '   ',
+  /** The result plate: "ATK ×8   HP ×6" (drawn as its two coloured halves). */
+  wheelPlate: (atk, hp) => `${S.atkMult(atk)}${S.wheelGap}${S.hpMult(hp)}`,
+  /** The Legion Strength token (a number: 1.2): "LEGION ×1.20". */
+  legionToken: (x) => `LEGION ${strengthX(Math.round(x * 100))}`,
+  soldierPower: 'SOLDIER POWER-UP',
+  powerFactor: x => `Both stats ${strengthX(Math.round(x * 100))}`,
+  powerStep: (i, kind) => `STEP ${i} · ${String(kind).toUpperCase()}`,
+  readyForBattle: 'READY FOR BATTLE',
+});
+/** A multiplier without trailing zeros, grouped: 1.69 → "×1.69", 1.3 → "×1.3", 1234.5 → "×1,234.5". */
+const timesX = (m) => `×${m.toLocaleString('en', { maximumFractionDigits: 2 })}`;
+Object.assign(S, {
+  // Part 3 Task 6: the banners that sweep across the battle window (the demo's `banners`): a stage's with its kill, the
+  // boss's as the Armored Giant rises. The big word, then two lines on its right.
+  /** "STAGE 7". */
+  stageWord: (n) => `STAGE ${n}`,
+  newStage: 'NEW STAGE',
+  /** Stages 2–5: "MORE TIER-2 MONSTERS", the highest tier the stage adds. */
+  moreTier: (tier) => `MORE TIER-${tier} MONSTERS`,
+  growStronger: 'MONSTERS GROW STRONGER',
+  /** From stage 6: "REWARD ×1.69 · HP ×1.69", the stage's multiplier `m` (a number) on the monsters' pay and HP. */
+  stageMults: (m) => `REWARD ${timesX(m)} · HP ${timesX(m)}`,
+  bossWord: 'BOSS',
+  giantAwakens: 'THE ARMORED GIANT AWAKENS',
+  /**
+   * "REWARD 1,101× · TREASURE UP TO ×5": the tier's Clear Prize and the highest Treasure (multipliers), the reward as
+   * the Feature result writes it (S.resultWhole: "1,101×", "325.50×").
+   */
+  bossOdds: (reward, treasure) => `REWARD ${S.resultWhole(Math.round(reward * 100) * 100)} · TREASURE UP TO ${timesX(treasure)}`,
 });
 Object.assign(S, {
   // FX Part 1: the type line over a fighter's HP number and health bar (the labels stand over its head).
@@ -151,6 +213,15 @@ Object.assign(S, {
   buyTier: (t, r) => `Tier ${t} · ${range(r)} ${r.max === 1 ? 'soldier' : 'soldiers'}`,
   buyPrice: (p) => `${p}×`,
   buyCost: (c) => `${c} coins`,
+  // Part 3 Task 7: the Buy Feature cards (the demo's `buy`): a card per tier, its Giant, three rows, the price button.
+  buyModalTitle: 'BUY FEATURE',
+  buyCardTier: (t) => `TIER ${t}`,
+  /** The card's button for a screen reader: what it buys and what it costs: "Buy TIER 2, 248×, 248 coins". */
+  buyLabel: (t, p, c) => `${S.buy} ${S.buyCardTier(t)}, ${S.buyPrice(p)}, ${S.buyCost(c)}`,
+  buySoldiers: (r) => `SOLDIERS ${range(r)}`,
+  buyKills: (quota) => `KILLS TO BOSS ${grouped(quota)}`,
+  /** The tier's Clear Prize (hundredths of a bet): "BOSS REWARD 532×", as the Feature result writes it. */
+  buyReward: (prize) => `BOSS REWARD ${S.resultWhole(prize * 100)}`,
   /** Under Spin: what a spin costs; under Buy Feature: what the cheapest tier costs. */
   spinCost: (c) => `${c} ${c === '1' ? 'coin' : 'coins'}`,
   buyFrom: (c) => `from ${c} ${c === '1' ? 'coin' : 'coins'}`,
@@ -221,7 +292,7 @@ Object.assign(S, {
     `The soldier strikes first. An attack that would not kill may crit and kill at once. A monster that survives a hit strikes back for the HP it has left.`,
     `Every ${p.stageLength.normal} kills (${p.stageLength.feature} in ${S.feature}) the stage rises and stronger monsters come more often. From stage 6, their HP and pay grow ${p.growth} every stage.`,
     'After each kill a chest may drop: green heals the soldier, gold multiplies that kill\'s pay, and purple opens Feature Spin.',
-    `${S.feature} starts with Conquest. ${ptBrings(p.soldierRanges)}; with fewer soldiers each is stronger (Legion Strength; one alone is the Lone Soldier). Each soldier's HP and attack are boosted (${ptMultRange(p.featureMultRange)}). The soldiers fight the Feature Spin monsters in turn: a soldier who falls leaves its wounded monster to the next. Its first ${p.protectedKills.feature} monsters always fall, and a purple chest there adds a Reinforcement.`,
+    `${S.feature} starts with Conquest. ${ptBrings(p.soldierRanges)}; with fewer soldiers each is stronger (Legion Strength; one alone is the Lone Soldier). One wheel boosts the HP and attack of every soldier in it (${ptMultRange(p.featureMultRange)}). The soldiers fight the Feature Spin monsters in turn: a soldier who falls leaves its wounded monster to the next. Its first ${p.protectedKills.feature} monsters always fall, and a purple chest there adds a Reinforcement.`,
     'When the soldiers have killed enough monsters for their tier (the kills to reach the Giant, above), Conquest ends and the Boss fight starts: the soldiers trade blows with the Armored Giant until it falls or no soldier is left. The Giant loses HP across soldiers and strikes back after each hit that leaves it standing.',
     "When the Armored Giant falls, the round wins the Clear Prize times the Giant's Treasure, and Feature Spin ends. If every soldier falls first, Feature Spin ends and the round keeps only what it won. Then the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends.",
     "Revival: a soldier who falls, if it has not come back before, may return once at the back of the queue with part of its HP and attack, and keeps its streak. War Horn: each Boss fight turn the horn may bring a Reinforcement.",

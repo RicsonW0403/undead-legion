@@ -91,7 +91,7 @@ Unchanged from V6.1: the opening, soldier HP and attack, the Feature Spin type, 
 Changed or new:
 
 - **Cap:** `maxWin` 500,000 (5,000×; was 10,000×).
-- **Buy Feature prices:** 95 / 248 / **512** (was 513).
+- **Buy Feature prices:** 95 / 248 / **512** (was 513). *(Since 2026-12-19: 95 / 248 / 524, for the shared power-up.)*
 - **Feature Spin pays** (§2.4, hundredths, table order): 27 41 67 70 81 | 97 108 113 121 124 | 162 172 186 194 207 | 216 230 243 257 270 | 280 294 307 318 332.
 - **Soldier count** (§3.1, ppm for 1 / 2 / 3 / 4): tier 1 700,000 / 250,000 / 50,000 / 0; tier 2 200,000 / 450,000 / 300,000 / 50,000; tier 3 50,000 / 250,000 / 450,000 / 250,000.
 - **Legion Strength** (hundredths for 1 / 2 / 3 / 4): tier 1 113 / 84 / 71 / 100 (the PDF's "—": unused while its weight is 0); tier 2 141 / 105 / 88 / 76; tier 3 163 / 120 / 99 / 87.
@@ -101,7 +101,7 @@ Changed or new:
 
 ## Rules of play (changes to R1–R13 and V6.1)
 
-- **R3 Feature Spin soldier:** type, level, HP boost and attack boost are drawn as in V6.1. HP = base HP × HP boost; attack = max(`minAtk`, level attack × attack boost), both in points (exact: boosts are whole). An **opening** soldier then takes Legion Strength: HP = roundHalfUp(HP × s / 100), attack = roundHalfUp(attack × s / 100). A Reinforcement takes no Legion Strength. Its summoned HP is kept for Revival.
+- **R3 Feature Spin soldier:** type, level, HP boost and attack boost are drawn as in V6.1. *(Changed by the owner, 2026-12-19: one HP boost and one attack boost are drawn on entry, after the soldier count, and every soldier of that Feature Spin has them, Reinforcements too.)* HP = base HP × HP boost; attack = max(`minAtk`, level attack × attack boost), both in points (exact: boosts are whole). An **opening** soldier then takes Legion Strength: HP = roundHalfUp(HP × s / 100), attack = roundHalfUp(attack × s / 100). A Reinforcement takes no Legion Strength. Its summoned HP is kept for Revival.
 - **R4 Feature Spin entry** (any way: reels, purple chest, buy): `draw(PPM, 'soldierCount')` picks N from `count[T-1]`; s = `strength[T-1][N-1]`; N soldiers are summoned, the first fighting, the others queued. Kills, stage and protection start from 0 (as V6.1).
 - **Conquest:** fights as V6.1's Feature Spin (R5–R7, the Feature Spin monster table, 5 kills a stage, the first 5 protected). A soldier who falls leaves its monster, wounded, to the next (q). After a kill's chests (heal, gold, then purple only while the world's kills are below `quota[T-1]`, reading (n)), when the kills have reached the quota the **Boss fight** starts; no monster is left on the lane.
 - **Boss fight:** turns until the Lord falls or no soldier is left. Each turn:

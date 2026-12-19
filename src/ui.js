@@ -431,6 +431,8 @@ export function showLine(line, note = null) {
   el.querySelector('.line-note').textContent = note ?? '';
   el.querySelector('.line-note').hidden = !note;
 }
+/** Hides the line while `on`: a banner sweeps over the ground it lies on (landscape: placeLine), then it is back. */
+export const sweepLine = (on) => { $('#line').classList.toggle('swept', on); };
 export const lineText = () => [...$('#line').querySelectorAll('span')].map((s) => s.textContent).filter(Boolean).join(' · ');
 
 /**
@@ -473,17 +475,33 @@ export function placeLine(layout) {
 }
 
 /**
- * The Buy Feature dialog: a row per tier (soldiers, price in bets, cost in coins) with a Buy button, disabled when the
- * balance can't cover it, then the note. `buy` = { prices, bet, balance, ranges } in cents, `ranges` the { min, max } soldiers of tier 1, 2, 3; onBuy(tier, price) runs after the
- * dialog has closed, with the price (× the bet) the row showed.
+ * The Buy Feature cards (the demo's `buy`): per tier a card with the tier's Giant, then SOLDIERS, KILLS TO BOSS and BOSS
+ * REWARD, then the price button (the price in bets and the cost in coins), disabled when the balance can't cover it.
+ * `ranges` = { min, max } soldiers, `quotas` = kills to the Giant, `prizes` = its Clear Prize in hundredths; `bet`,
+ * `balance` in cents, `prices` in bets, each indexed by tier 1..3.
  */
-export function openBuy({ prices, bet, balance, ranges }, onBuy) {
+export function buyCards({ prices, bet, balance, ranges, quotas, prizes }) {
   const rows = prices.map((price, k) => {
     const cost = bet * price;
-    return `<li class="buy-row"><span class="buy-tier">${esc(S.buyTier(k + 1, ranges[k]))}</span><span class="buy-price">${esc(S.buyPrice(price))}</span>`
-      + `<span class="buy-cost">${esc(S.buyCost(coins(cost)))}</span><button class="buy-go" data-tier="${k + 1}"${balance == null || balance < cost ? ' disabled' : ''}>${esc(S.buy)}</button></li>`;
+    const art = new URL(`./art/boss-${k + 1}.png`, import.meta.url).href;
+    return `<li class="buy-row buy-card t${k + 1}" style="--i:${k}"><img class="buy-art" src="${esc(art)}" alt="" draggable="false">`
+      + `<div class="buy-info"><span class="buy-tier">${esc(S.buyCardTier(k + 1))}</span>`
+      + `<span class="buy-line">${esc(S.buySoldiers(ranges[k]))}</span><span class="buy-line">${esc(S.buyKills(quotas[k]))}</span>`
+      + `<span class="buy-line buy-reward">${esc(S.buyReward(prizes[k]))}</span>`
+      + `<button class="buy-go" data-tier="${k + 1}" aria-label="${esc(S.buyLabel(k + 1, price, coins(cost)))}"${balance == null || balance < cost ? ' disabled' : ''}>`
+      + `<span class="buy-price">${esc(S.buyPrice(price))}</span><span class="buy-cost">${esc(S.buyCost(coins(cost)))}</span></button></div></li>`;
   }).join('');
-  const body = openModal(S.buyTitle, `<ul class="buy-list">${rows}</ul><p class="rules-text">${esc(S.buyNote)}</p>`);
+  return rows;
+}
+
+/**
+ * The Buy Feature dialog: the cards (buyCards), then the note. onBuy(tier, price) runs after the dialog has closed, with
+ * the price (× the bet) the card showed.
+ */
+export function openBuy(buy, onBuy) {
+  const { prices } = buy;
+  const body = openModal(S.buyModalTitle, `<ul class="buy-list">${buyCards(buy)}</ul><p class="rules-text">${esc(S.buyNote)}</p>`);
+  $('#modal').classList.add('buy-modal');
   body.querySelector('.buy-list').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-tier]');
     if (!b || b.disabled) return;
@@ -494,6 +512,7 @@ export function openBuy({ prices, bet, balance, ranges }, onBuy) {
 }
 
 export function openModal(title, html) {
+  $('#modal').classList.remove('buy-modal');
   $('#modal-title').textContent = title;
   $('#modal .modal-body').innerHTML = html;
   $('#modal').hidden = false;

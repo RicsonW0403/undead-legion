@@ -95,12 +95,15 @@ export function sparks(path, ms, { every = 20, life = 300, seed = 0, jitter = 0 
   return out;
 }
 
-/** A bar's trail: `from` until `hold`, then eased (in-out) to `to` by hold + drain. */
-export function trailValue(from, to, ms, { hold, drain }) {
+/** Easings of u in 0..1: in-out (smoothstep), and in (slow first, as CSS's ease-in). */
+export const easeInOut = (u) => u * u * (3 - 2 * u);
+export const easeIn = (u) => u * u;
+
+/** A bar's trail: `from` until `hold`, then eased (in-out, unless `ease` says otherwise) to `to` by hold + drain. */
+export function trailValue(from, to, ms, { hold, drain }, ease = easeInOut) {
   if (ms <= hold) return from;
   if (ms >= hold + drain) return to;
-  const u = (ms - hold) / drain;
-  return lerp(from, to, u * u * (3 - 2 * u));
+  return lerp(from, to, ease((ms - hold) / drain));
 }
 
 /** A hit's knock-back: push 0 to 1 by 30 % of len, back past rest with a small overshoot, rest from len. */

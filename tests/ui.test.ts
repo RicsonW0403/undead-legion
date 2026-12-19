@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error plain JS module without types
-import { pressCounts, ROLE_GUARD_MS, ROLL_MS, rollsWin, rollWin, SPIN_PALETTES, spinFace, spinPixel } from '../src/ui.js'
+import { buyCards, pressCounts, ROLE_GUARD_MS, ROLL_MS, rollsWin, rollWin, SPIN_PALETTES, spinFace, spinPixel } from '../src/ui.js'
 // @ts-expect-error plain JS module without types
 import { coins } from '../src/format.js'
 // @ts-expect-error plain JS module without types
@@ -111,5 +111,47 @@ describe('the WIN box', () => {
     expect(rollsWin({ from: S.placeholder, to: '4.52', played: false })).toBe(false) // the page loaded on the last round's win
     expect(rollsWin({ from: '4.52', to: '4.52', played: true })).toBe(false) // unchanged
     expect(rollsWin({ from: '1', to: S.placeholder, played: true })).toBe(false) // the next round started
+  })
+})
+
+describe('the Buy Feature cards', () => {
+  const buy = { prices: [60, 248, 700], bet: 100, balance: 30000, ranges: [{ min: 1, max: 2 }, { min: 1, max: 4 }, { min: 1, max: 4 }], quotas: [12, 25, 40], prizes: [20000, 53200, 110100] }
+  const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+  const cards = (html: string) => html.split('<li ').slice(1)
+
+  it('is three cards, each with its Giant, soldiers, kills to boss, reward, price and cost', () => {
+    const list = cards(buyCards(buy))
+    expect(list).toHaveLength(3)
+    for (const c of list) expect(c).toContain('class="buy-row buy-card')
+    expect(list.map((c) => /boss-(\d)\.png/.exec(c)?.[1])).toEqual(['1', '2', '3'])
+    const two = text(list[1])
+    expect(two).toContain('TIER 2')
+    expect(two).toContain('SOLDIERS 1–4')
+    expect(two).toContain('KILLS TO BOSS 25')
+    expect(two).toContain('BOSS REWARD 532×')
+    expect(two).toContain('248×')
+    expect(list[1]).toMatch(/<span class="buy-price">248×<\/span>/)
+    expect(list[1]).toMatch(new RegExp(`<span class="buy-cost">${S.buyCost(coins(24800))}</span>`))
+    expect(text(list[2])).toContain('BOSS REWARD 1,101×')
+  })
+
+  it('disables the button of a card the balance cannot pay', () => {
+    const list = cards(buyCards({ ...buy, balance: 20000 }))
+    expect(list.map((c) => /<button[^>]* disabled/.test(c))).toEqual([false, true, true])
+    expect(cards(buyCards({ ...buy, balance: null })).every((c) => /<button[^>]* disabled/.test(c))).toBe(true)
+  })
+
+  it("its button's label says what it costs, in bets and in coins, as the button does", () => {
+    const labels = cards(buyCards(buy)).map((c) => /<button[^>]* aria-label="([^"]*)"/.exec(c)?.[1])
+    expect(labels).toEqual(buy.prices.map((p, k) => `${S.buy} TIER ${k + 1}, ${S.buyPrice(p)}, ${S.buyCost(coins(buy.bet * p))}`))
+    expect(labels[1]).toContain('248')
+  })
+
+  it('has one buy button per card, with its tier, and no RTP text', () => {
+    const html = buyCards(buy)
+    expect([...html.matchAll(/<button[^>]*class="buy-go"[^>]*data-tier="(\d)"/g)].map((m) => m[1])).toEqual(['1', '2', '3'])
+    expect(html).not.toMatch(/RTP/i)
+    expect(S.buyNote).not.toMatch(/RTP/i)
+    expect(S.buyModalTitle).toBe('BUY FEATURE')
   })
 })

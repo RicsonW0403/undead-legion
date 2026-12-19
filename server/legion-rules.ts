@@ -208,7 +208,7 @@ export const RULES: Rules = {
     ],
     featurePpm: { normal: 1_085, feature: 6_000 },
   },
-  buyFeature: { enabled: true, price: [95, 248, 512] },
+  buyFeature: { enabled: true, price: [95, 248, 524] },
 }
 
 const MAX_TOTAL = 2 ** 48

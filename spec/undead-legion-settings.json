@@ -1,6 +1,6 @@
 {
  "notes": {
-  "source": "Undead_Legion_V7.2_完整游戏逻辑.pdf (Undead Legion V7.2 · 完整游戏逻辑, 4 pages, the merged V7.1 + V7.2 rules) with Undead_Legion_V7.1至V7.2_改动清单.pdf, as restated in docs/superpowers/specs/2026-12-12-undead-legion-v72-design.md. Units: probabilities in ppm (1/1,000,000), round money in pay units (1/10,000 of the bet), multipliers, pays, Legion Strength and prizes in hundredths of the bet, HP, attack, quota and counter in integer points.",
+  "source": "Undead_Legion_V7.2_完整游戏逻辑.pdf (Undead Legion V7.2 · 完整游戏逻辑, 4 pages, the merged V7.1 + V7.2 rules) with Undead_Legion_V7.1至V7.2_改动清单.pdf, as restated in docs/superpowers/specs/2026-12-12-undead-legion-v72-design.md, with the owner's change of 2026-12-19 (one shared power-up per Feature Spin; buy tier 3 at 524x; buy targets as measured in docs/rtp/2026-12-19-shared-power-up.md). Units: probabilities in ppm (1/1,000,000), round money in pay units (1/10,000 of the bet), multipliers, pays, Legion Strength and prizes in hundredths of the bet, HP, attack, quota and counter in integer points.",
   "soldierTypes": "index 0 Infantry, 1 Heavy Armour, 2 Knight; opening.soldier[type][level-1]; opening.feature[tier-1]; featureSoldiers.count and strength [tier-1][n-1]",
   "stageMultipliers": {
    "6": 130,
@@ -14,19 +14,19 @@
    "rtpNormal": 66.4,
    "rtpFeature": 28.4,
    "buyMean": [
-    90,
-    235,
-    484.5
+    89,
+    233.7,
+    495.6
    ],
    "buyRtp": [
-    94.7,
-    94.7,
+    93.6,
+    94.2,
     94.6
    ],
    "clear": [
-    17.8,
-    19.1,
-    19.4
+    17.7,
+    19.5,
+    20.3
    ]
   }
  },
@@ -612,7 +612,7 @@
    "price": [
     95,
     248,
-    512
+    524
    ]
   }
  }
