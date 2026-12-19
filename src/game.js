@@ -164,7 +164,7 @@ function featureRows(rules) {
  * - crit, maxWin, growth (per stage from stage 6), protectedKills, stageLength;
  * - monsterRows: [{ name: "Slime Lv4" … "Death Knight Lv8", normalHp, normalPay, featureHp, featurePay }], the 25 monsters in table order;
  * - feature: the Feature Spin section as display strings, tiers 1 / 2 / 3 joined by " / ": countOdds (chance of 1 to 4 opening soldiers),
- *   strength (Legion Strength by soldier count), quota, bossHp, counter, prize, treasure (Giant's Treasure with chances), plus
+ *   strength (Legion Strength by soldier count), quota, bossHp, counter, prize, treasure (Lord's Treasure with chances), plus
  *   legion [tier][n-1] { chance, strength } and countRows / strengthRows by tier and the numbers critMult, horn, revival (strings);
  * - soldierRanges: [{ min, max }] the soldiers a Feature Spin of tier 1, 2, 3 can bring; featureMultRange: { min, max } of the soldiers' HP and attack multipliers (×).
  */

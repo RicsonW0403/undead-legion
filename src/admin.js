@@ -81,7 +81,7 @@ function drawSections() {
     const extra = s.name === 'Bet steps'
       ? '<div class="steps-actions"><button class="btn" id="step-add">Add a bet step</button><button class="btn" id="step-remove">Remove the last</button></div>' : '';
     const note = s.name === 'Boss & Legion'
-      ? '<p class="hint">The first table is how likely a Feature Spin of each tier is to bring 1 to 4 soldiers; the second is the Legion Strength each takes. Then the Armored Giant, its Clear Prize and Giant\'s Treasure, and Revival. A Legion Strength is used only while that soldier count has a chance above 0.</p>' : '';
+      ? '<p class="hint">The first table is how likely a Feature Spin of each tier is to bring 1 to 4 soldiers; the second is the Legion Strength each takes. Then the Undead Lord, its Clear Prize and Lord\'s Treasure, and Revival. A Legion Strength is used only while that soldier count has a chance above 0.</p>' : '';
     return `<section class="card${wide}"><h2>${esc(s.name)}</h2>${note}${extra}${s.tables.map((t) => tableHtml(t.list)).join('')}</section>`;
   }).join('');
   drawSums();

@@ -21,7 +21,7 @@ The first phase of Feature Spin: the soldiers must kill a quota of monsters (by 
 _Avoid_: campaign, quest, 征伐 phase
 
 **Boss fight**:
-The second phase of Feature Spin: the soldiers trade blows with the Armored Giant until it falls or every soldier has fallen.
+The second phase of Feature Spin: the soldiers trade blows with the Undead Lord until it falls or every soldier has fallen.
 _Avoid_: boss battle, final battle
 
 **Buy Feature**:
@@ -58,16 +58,16 @@ _Avoid_: wave, level
 
 ## Boss and rewards
 
-**Armored Giant** (code: `boss`, `lord`):
+**Undead Lord** (code: `boss`, `lord`):
 The Boss of Feature Spin. Its HP carries across soldiers; it strikes back for a fixed amount each turn.
-_Avoid_: Undead Lord (its old name), Boss (as a name)
+_Avoid_: Armored Giant (its name until 2026-12-19, and still its pictures'), Boss (as a name)
 
 **Clear Prize**:
-The pay for felling the Armored Giant, a fixed multiple of the bet by tier, before the Giant's Treasure multiplies it.
+The pay for felling the Undead Lord, a fixed multiple of the bet by tier, before the Lord's Treasure multiplies it.
 _Avoid_: jackpot, base prize, boss prize
 
-**Giant's Treasure**:
-The multiplier drawn when the Armored Giant falls, applied to the Clear Prize.
+**Lord's Treasure**:
+The multiplier drawn when the Undead Lord falls, applied to the Clear Prize.
 _Avoid_: boss multiplier, treasure bonus
 
 **Big win**:
@@ -131,7 +131,7 @@ The Boss fight plays on its own.
 _Avoid_: auto mode (that is Auto spin)
 
 **Manual Battle**:
-The player taps Strike for each of the soldiers' attacks on the Armored Giant. It changes only the pacing; the outcome is the same as Auto Battle.
+The player taps Strike for each of the soldiers' attacks on the Undead Lord. It changes only the pacing; the outcome is the same as Auto Battle.
 _Avoid_: skill mode, timing mode
 
 **Strike**:

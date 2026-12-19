@@ -610,7 +610,7 @@ describe('V7.2 copy', () => {
     expect([S.stageWord(2), S.newStage, S.moreTier(2)]).toEqual(['STAGE 2', 'NEW STAGE', 'MORE TIER-2 MONSTERS'])
     expect([S.stageWord(7), S.growStronger, S.stageMults(1.69)]).toEqual(['STAGE 7', 'MONSTERS GROW STRONGER', 'REWARD ×1.69 · HP ×1.69'])
     expect([S.stageMults(1.3), S.stageMults(1_234.5)]).toEqual(['REWARD ×1.3 · HP ×1.3', 'REWARD ×1,234.5 · HP ×1,234.5'])
-    expect([S.bossWord, S.giantAwakens, S.bossOdds(1_101, 5)]).toEqual(['BOSS', 'THE ARMORED GIANT AWAKENS', 'REWARD 1,101× · TREASURE UP TO ×5'])
+    expect([S.bossWord, S.giantAwakens, S.bossOdds(1_101, 5)]).toEqual(['BOSS', 'THE UNDEAD LORD AWAKENS', 'REWARD 1,101× · TREASURE UP TO ×5'])
     // the reward as the Feature result writes it (S.resultWhole): "325.50×", "217×"
     expect([S.bossOdds(325.5, 1.5), S.bossOdds(217, 2)]).toEqual(['REWARD 325.50× · TREASURE UP TO ×1.5', 'REWARD 217× · TREASURE UP TO ×2'])
   })
@@ -749,7 +749,7 @@ describe('V7.2 beats', () => {
   })
 
   it('the old banners are gone: no "Armored Giant falls!", no Clear Prize line, no failure banner in the window (the Feature result says it)', () => {
-    const giantLine = (s: string) => /falls!|Clear Prize|Giant's Treasure|survives|not reached|^\+/.test(s)
+    const giantLine = (s: string) => /falls!|Clear Prize|Lord's Treasure|survives|not reached|^\+/.test(s)
     for (const t of [0.05, 0.2, 0.5, 0.7, 0.9]) {
       expect(drawn(cases[14][1], cases[14][2], t).every((x) => !x.some(giantLine)), `bossFall at ${t}`).toBe(true)
       for (const k of [15, 16]) expect(drawn(cases[k][1], cases[k][2], t).every((x) => !x.some(giantLine)), `${cases[k][0]} at ${t}`).toBe(true)
@@ -764,7 +764,7 @@ describe('V7.2 beats', () => {
     const end = apply(cases[14][1], cases[14][2])
     expect(end.boss).not.toBe(null)
     const beat = { e: 'end', total: 2_300 * PAY_UNIT, normal: 0, feature: 2_300 * PAY_UNIT, capped: true, spent: PAY_UNIT }
-    expect(nowhere(end, beat, 1, 'Armored Giant')).toBe(true)
+    expect(nowhere(end, beat, 1, 'UNDEAD LORD')).toBe(true)
   })
 
   it('a capped round draws no "MAX WIN" (nor "Total") banner in the window: MAX WIN is the overlay\'s (src/overlay.js)', () => {
@@ -3003,7 +3003,7 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
   const knight = { id: 1, type: 2, level: 3, hp: 900, atk: 120, maxHp: 900 }
   const giantSt = { ...initialState(), world: 'feature', featureTier: 3, legion: { count: 1, strength: 100 }, soldier: knight }
   const [bossEv] = annotate([{ e: 'boss', tier: 3, hp: RULES.boss.hp[2], counter: RULES.boss.counter[2] }])
-  const BOSS_TEXTS = ['BOSS', 'THE ARMORED GIANT AWAKENS', 'REWARD 1,101× · TREASURE UP TO ×5']
+  const BOSS_TEXTS = ['BOSS', 'THE UNDEAD LORD AWAKENS', 'REWARD 1,101× · TREASURE UP TO ×5']
   const STAGE7 = ['STAGE 7', 'MONSTERS GROW STRONGER', 'REWARD ×1.69 · HP ×1.69']
 
   /** One render at `ms` into the beat, `w`×`h` CSS px at `dpr` (measured at 0.6 em a letter); its calls and layout. */
@@ -3070,7 +3070,7 @@ describe('the stage banners and the boss banner (Part 3 Task 6)', () => {
     expect(texts(frame(st, { ...killEv, ahead: { chests: [], stage: 7 } }, 1000).calls)).not.toContain('STAGE 7')
   })
 
-  it('the boss beat: "BOSS", "THE ARMORED GIANT AWAKENS", "REWARD 1,101× · TREASURE UP TO ×5" in #b46aff over 0–1900, with S2 at 600 ms', () => {
+  it('the boss beat: "BOSS", "THE UNDEAD LORD AWAKENS", "REWARD 1,101× · TREASURE UP TO ×5" in #b46aff over 0–1900, with S2 at 600 ms', () => {
     const { calls } = frame(giantSt, bossEv, 800)
     expect(texts(calls)).toEqual(expect.arrayContaining(BOSS_TEXTS))
     expect(styleOf(calls, 'BOSS')!.fill).toBe('#b46aff')

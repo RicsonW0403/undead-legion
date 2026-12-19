@@ -193,11 +193,11 @@ describe('paytableRows', () => {
     expect(p.monsters[0].normal[0]).toEqual({ hp: 50, pay: '0.43×' })
     expect(p.monsters[4].feature[4]).toEqual({ hp: 923, pay: '10.17×' })
   })
-  it('names a monster per tier from S.monsters, the same in both modes, and the soldiers and the Giant', () => {
+  it('names a monster per tier from S.monsters, the same in both modes, and the soldiers and the Lord', () => {
     expect(S.monsters).toEqual(['Slime', 'Skeleton', 'Zombie', 'Demon', 'Death Knight'])
     expect(p.monsters.map((t: { tier: number }) => S.monsters[t.tier - 1])).toEqual(S.monsters)
     expect(S.soldiers).toEqual(['Infantry', 'Heavy Armour', 'Knight'])
-    expect(S.undeadLord).toBe('Armored Giant')
+    expect(S.undeadLord).toBe('Undead Lord')
     expect(S).not.toHaveProperty('beasts')
     expect(S).not.toHaveProperty('demons')
   })
@@ -240,9 +240,9 @@ describe('the paytable\'s Feature Spin and cap lines follow the rules', () => {
     expect(lines).toContain('the normal fight resumes if the Feature Spin came from a chest; a round that opened on Feature Spin ends')
     expect(lines).not.toContain('forest fight goes on')
   })
-  it('describes Conquest, the Armored Giant, Revival (streak kept), the War Horn and Auto / Manual Battle in plain words', () => {
+  it('describes Conquest, the Undead Lord, Revival (streak kept), the War Horn and Auto / Manual Battle in plain words', () => {
     const lines = S.ptRuleLines(paytableRows(RULES)).join('\n')
-    for (const w of ['Conquest', 'Boss fight', 'Armored Giant', 'Clear Prize', "Giant's Treasure", 'Revival', 'War Horn', 'Auto Battle', 'Manual Battle', 'The result is the same either way']) expect(lines).toContain(w)
+    for (const w of ['Conquest', 'Boss fight', 'Undead Lord', 'Clear Prize', "Lord's Treasure", 'Revival', 'War Horn', 'Auto Battle', 'Manual Battle', 'The result is the same either way']) expect(lines).toContain(w)
     expect(lines).toContain('keeps its streak')
     expect(lines).not.toMatch(/streak (is )?reset|resets/)
   })

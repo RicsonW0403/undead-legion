@@ -6,7 +6,7 @@ in platform mode the coins are the games site's shared wallet (the same balance 
 inside game-hub's iframe. The game is not for real money: real-money play needs an independent maths and compliance
 review (see "RTP").
 
-The rules are V7.2's: V6.1 plus Conquest and a Boss fight against the Armored Giant (the sheet is not in the repo). The V7.2 design
+The rules are V7.2's: V6.1 plus Conquest and a Boss fight against the Undead Lord (the sheet is not in the repo). The V7.2 design
 (`docs/superpowers/specs/2026-12-12-undead-legion-v72-design.md`) extends the V6.1 design
 (`docs/superpowers/specs/2026-12-11-undead-legion-v61-design.md`) and the first design
 (`docs/superpowers/specs/2026-12-10-undead-legion-design.md`); every table is in `spec/undead-legion-settings.json`;
@@ -103,19 +103,19 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
     A purple chest adds a Reinforcement (the shared Boost, no Legion Strength) to the back of the queue:
     the reels spin and land on the soldier who joins (the spin only shows the soldier already drawn). When the kills reach the
     tier's quota (15 / 25 / 35, `boss.quota`) the Boss fight starts.
-  - **Boss fight.** The soldiers trade blows with the **Armored Giant** (HP 4,320 / 9,890 / 26,090; it strikes back for
+  - **Boss fight.** The soldiers trade blows with the **Undead Lord** (HP 4,320 / 9,890 / 26,090; it strikes back for
     300 / 450 / 600). Each turn the **War Horn** may bring a Reinforcement (`boss.hornPpm`; the reels spin for it too), then the soldier strikes
-    (a crit does ×3 damage). When the Giant falls the round wins the **Clear Prize** (217× / 532× / 1,101×) times the
-    **Giant's Treasure** (×1 to ×5, drawn), and Feature Spin ends. If every soldier falls first it ends with only what was won.
+    (a crit does ×3 damage). When the Lord falls the round wins the **Clear Prize** (217× / 532× / 1,101×) times the
+    **Lord's Treasure** (×1 to ×5, drawn), and Feature Spin ends. If every soldier falls first it ends with only what was won.
   - **Revival.** A fallen soldier that has not come back before returns once (15%, `revival`) at the back of the
     queue with 50% of its summoned HP and 50% of its attack, and keeps its streak.
-  - **Auto Battle / Manual Battle.** Before the Giant appears the page asks (10 s, then Auto Battle); in Manual Battle
+  - **Auto Battle / Manual Battle.** Before the Lord appears the page asks (10 s, then Auto Battle); in Manual Battle
     each hit waits for **Strike**. The result is the same either way: it only sets the pace.
   - When Feature Spin ends the normal world resumes with a fresh monster if it came from a purple chest; a round that
     opened on Feature Spin ends there.
 - **Buy Feature.** The Buy Feature button (in the bottom panel beside Spin, showing the cheapest tier's cost) opens a
   dialog with three cards: Feature Spin tier 1, 2 or 3 for **95×, 248× or 524×** the bet. Each card has the tier's
-  Armored Giant, SOLDIERS (how many it can bring), KILLS TO BOSS, BOSS REWARD (the Clear Prize) and a price button with
+  Undead Lord, SOLDIERS (how many it can bring), KILLS TO BOSS, BOSS REWARD (the Clear Prize) and a price button with
   the cost in coins, all from the live rules; the card under the pointer or the keyboard grows to 1.05× and glows, and
   its price breathes. Under them a note says that most buys win back less than their price. A buy skips the opening
   draw and plays like a spin (the debit is `bet × price`, the win is paid against that cost); Auto never buys. A tier's
@@ -137,7 +137,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   request and every minute, with the same transaction ids, so nothing is charged or paid twice.
 - **Playback.** The page shows the stored events one beat at a time. The 1× / 2× / 4× button speeds up only the battle
   (`BATTLE_BEATS`, `beatSpeed` in `src/playback.js`): the hits, kills, monsters, chests and stage banners, the fight
-  with the Giant, and the Feature Spin soldiers who take over, fall, revive or come as Reinforcements (a later soldier's
+  with the Lord, and the Feature Spin soldiers who take over, fall, revive or come as Reinforcements (a later soldier's
   short wheel and a Reinforcement's slot spin too). The other spins, the opening summons, the way into Feature Spin and every other full-screen screen always
   play at 1×. The button sits in the battle window's top-right corner, or in the top bar on a phone up to 340 px wide or
   wherever it would cover the monster's HP. **SKIP** (the Spin button while
@@ -154,7 +154,7 @@ There is no `?auto` parameter. In server mode every test parameter is ignored.
   whole legion stands, the wheel spins for it. A round that wins less
   than it cost has no celebration, jingle or win line (just "Won back X").
 - **Scenes.** The normal world is a forest and Feature Spin is hell, both with the same undead monsters. The fighters,
-  the Armored Giants, the chests and the soldiers' reel symbols are the owner's pictures (see Art below); the rest of
+  the Undead Lords, the chests and the soldiers' reel symbols are the owner's pictures (see Art below); the rest of
   the art is pixel art drawn in code (`src/sprites.js`), all behind an asset manifest (`src/assets.js`).
 
 ### Art
@@ -173,7 +173,7 @@ unit-tested. Pictures and roles:
   Lv4 to Lv8 by `config % 5` (`monster-<tier>-<lv>`), 1.00 to 1.32 fighter heights, facing left; their lines read
   "Zombie Lv6 · 1.01×". A monster wider than half the lane is scaled down to that width; a monster or giant is moved
   left so its right edge stays in the lane.
-- **The Armored Giant** of each boss tier (`boss-1` to `boss-3`; it was the Undead Lord) stands up to 2.6 fighter heights,
+- **The Undead Lord** of each boss tier (`boss-1` to `boss-3`; it was the Undead Lord) stands up to 2.6 fighter heights,
   at least 2.0 (or its width in the lane's right half, if more) unless the stats bar and the boss meter under it leave
   less: the window's height wins (about 2.1 at 390×844, 1.9 at 320×568 and 844×390 at DPR 3), facing left.
 - **Chests** (`chest-heal`, `-gold`, `-feature`), 16 art px wide, and the three soldiers' **reel symbols**
@@ -206,9 +206,9 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
 - **The fighters meet in the middle.** A new fighter walks in from its side, its labels with it and a footstep on each
   step (`walkOf`): the opening soldier once it has landed and a monster once it has risen, each over 500 ms; a soldier
   taking over from its place in the queue, over 800 ms, or over the march of its power-up. The two stop face to
-  face in the middle of the window, so a blow is a short lunge, not a dash across the lane. The Armored Giant rises
+  face in the middle of the window, so a blow is a short lunge, not a dash across the lane. The Undead Lord rises
   where it fights.
-- **Hit feel.** A hit (the counter, the Giant's too) winds up, lunges, lands at contact and steps back. The
+- **Hit feel.** A hit (the counter, the Lord's too) winds up, lunges, lands at contact and steps back. The
   hit-stop at contact (40 ms, 60 on a crit) is a time warp inside the beat (`beatClock`), not a clock pause, so the
   speeds still divide the beat. Only the battle window shakes, for battle events: S1 on a hit, a counter or a monster
   breaking out of the ground, S2 on a crit, a small one as a chest lands. The struck body flashes (a monster white,
@@ -227,17 +227,17 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
   chest's rate ("×10") flies up into the reward and multiplies it, a Feature Spin chest announces itself. Only after the
   last one does it fly to TOTAL, clear of the speed button; TOTAL shows the old total until then, and takes the new one
   with a flash and a bump to 1.12×. A kill's beat ends as its reward lands, so the bump plays on into the next beat
-  (`payIn`), except before the Armored Giant. `rewardPlan(beat)` in `src/playback.js` has every step's time.
+  (`payIn`), except before the Undead Lord. `rewardPlan(beat)` in `src/playback.js` has every step's time.
 - **The stage banners** sweep from the left along the bottom of the battle window, over the ground, hold 1 s and leave
   to the right. They cover no fighter, name or HP: where the ground is short (320×568) the band is as low as its 9 px
   lines allow. In landscape the page's own line ("Replaying your last round") lies there too, and hides while one
   passes. A kill that raises the stage brings one, with the stats bar's new stage: for stages 2 to 5 in gold ("STAGE
   2", "NEW STAGE", "MORE TIER-2 MONSTERS"), from stage 6 in red ("STAGE 7", "MONSTERS GROW STRONGER", "REWARD ×1.69 ·
-  HP ×1.69": that stage's multiplier). The boss banner is purple ("BOSS", "THE ARMORED GIANT AWAKENS", and the tier's
-  Clear Prize and highest Treasure) and comes as the window darkens and the Giant rises.
-- **The Boss fight.** The Giant's bar runs across the top of the battle window, with "ARMORED GIANT · TIER n" and its HP.
+  HP ×1.69": that stage's multiplier). The boss banner is purple ("BOSS", "THE UNDEAD LORD AWAKENS", and the tier's
+  Clear Prize and highest Treasure) and comes as the window darkens and the Lord rises.
+- **The Boss fight.** The Lord's bar runs across the top of the battle window, with "UNDEAD LORD · TIER III" and its HP.
   A hit drops the red at once; a pale ghost of what was lost stays 0.4 s, then drains over 0.5 s. A hit shows a white
-  number; a crit a slash across the Giant, a red flash and "CRIT!" over its number. It falls in slow motion,
+  number; a crit a slash across the Lord, a red flash and "CRIT!" over its number. It falls in slow motion,
   flashes white and breaks up before its pay rolls into TOTAL.
 - **The enhancement wheel and the power-up.** In a Feature Spin, once the whole opening legion has risen (the
   `empower` beat, which `playbackBeats` adds), the first soldier gets the full one: a full-screen
@@ -254,8 +254,8 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
   boost: a "?" over it in the queue, and a short wheel as it took over.) The wheel takes the taps on the whole page (a tap jumps to its result, then to its end); after it
   every button works, and a tap on the battle window skips ahead (to READY FOR BATTLE, then to the end).
 - **The Feature result** closes a Feature Spin, full screen. "BOSS DEFEATED": MONSTERS SLAIN, BOSS REWARD (the Clear
-  Prize), GIANT'S TREASURE (flipping through the Treasure's values to the one drawn) and BOSS TOTAL come one by one;
-  "THE LEGION FALLS": MONSTERS SLAIN and the Giant's HP left (or the kills, if it never came). Then TOTAL WIN counts up
+  Prize), LORD'S TREASURE (flipping through the Treasure's values to the one drawn) and BOSS TOTAL come one by one;
+  "THE LEGION FALLS": MONSTERS SLAIN and the Lord's HP left (or the kills, if it never came). Then TOTAL WIN counts up
   and COLLECT shows. It goes on by itself 3 s after COLLECT, or on a tap. (A V6.1 Feature Spin watched from
   History has neither the wheel nor this result.)
 - **The round's end.** By what the round won, × the bet:
@@ -288,7 +288,7 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
   played 50 % slower: `PACE` was 1.5, now 1). Over seeds 1–2000 the 90th percentile of a round at 1× (`timeline` over the
   beats the player plays, `playbackBeats(events)`) is 20.2 s; a test pins it at 21 s or less.
 - **`annotate(events, rules)`** gives the beats their look-ahead without changing the script: a kill learns the chests
-  after it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Armored Giant comes next (`ahead.boss`),
+  after it (`ahead.chests`), a stage rise (`ahead.stage`) and whether the Undead Lord comes next (`ahead.boss`),
   which set its length and what it draws; the end its big win or MAX WIN, a Feature Spin's exit its result, the boss
   its banner, and a soldier entering the fight its wheel and power-up; the first chest is marked `dropped` (its kill
   already dropped it), the last one `pays` (the reward goes to TOTAL in its beat), and chests between a stage kill and its monster carry `stageAhead`. It is applied wherever beats
@@ -446,7 +446,7 @@ tools other than `e2e-test.mjs` need the dev server up (`npm run dev`).
 |---|---|
 | `tools/env.sh` | sets the Chromium path and libraries for Playwright |
 | `node tools/simulate.mjs [rounds] [seed] [--caps=…] [--rules=file.json] [--payouts=file.u32]` | measured vs target return per cap, with standard errors |
-| `node tools/force-round.mjs [shape] [maxSeed]` | finds a seeded round of that shape and prints a `?force=` string and the beats worth a screenshot. Shapes: `long`, `takeover`, `chest`, `feature`, `boss`, `bossFail`, `revive`, `horn`, and for the hit feel `crit` (a normal-world crit), `counter` (a monster's counter), `stage` (a kill with a stage rise), `woundedHeal` (a heal on a wounded soldier whose pale-green gain covers at least 25% of the bar); for Part 3's screens `bigWin`, `mega` and `epic` (a round whose only big win ends on that tier), `legendary` (a tier 3 Feature Spin that fells the Giant and wins 1,000× or more; it looks through seeds 1–200000), `bossFail3` (a tier 3 one that fails) and `legionUp` (a first Feature Spin soldier with a Legion Strength above ×1) |
+| `node tools/force-round.mjs [shape] [maxSeed]` | finds a seeded round of that shape and prints a `?force=` string and the beats worth a screenshot. Shapes: `long`, `takeover`, `chest`, `feature`, `boss`, `bossFail`, `revive`, `horn`, and for the hit feel `crit` (a normal-world crit), `counter` (a monster's counter), `stage` (a kill with a stage rise), `woundedHeal` (a heal on a wounded soldier whose pale-green gain covers at least 25% of the bar); for Part 3's screens `bigWin`, `mega` and `epic` (a round whose only big win ends on that tier), `legendary` (a tier 3 Feature Spin that fells the Lord and wins 1,000× or more; it looks through seeds 1–200000), `bossFail3` (a tier 3 one that fails) and `legionUp` (a first Feature Spin soldier with a Legion Strength above ×1) |
 | `node tools/legion-test.mjs` | the local game in a browser: forced wins, reloads during and after playback, Auto stops, layout, the Boss fight, the hit feel (frames held at a ms into a beat; `shots/fx-*.png`), and the art at a phone's pixel ratio (DPR 3, at 390×844, 844×390 and 320×568: each monster tier at Lv4 and Lv8, the three giants with their heights, the three chests; `shots/art-*.png`), and every Part 3 screen at the same sizes (`shots/part3-<screen>-<phase>-<size>.png`) |
 | `node tools/perf-check.mjs` | a long round plays smoothly at 4×, and SKIP in Feature Spin lands on the end banner |
 | `node tools/admin-test.mjs` | the stand-in admin page changes the open game's rules; bad tables are refused |

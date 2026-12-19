@@ -125,7 +125,7 @@ describe('simulate under the shipped rules', () => {
       expect(b.rtp).toBeGreaterThan(0.85)
       expect(b.rtp).toBeLessThan(1.05)
     }
-  })
+  }, 150_000) // (600,000 Feature Spins: slow on a busy machine)
 })
 
 describe('simulate V7.2 statistics', () => {

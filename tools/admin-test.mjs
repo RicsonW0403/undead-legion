@@ -97,11 +97,11 @@ await idle(game);
 await game.waitForTimeout(300);
 check('after the round the game has the new rules (7.00%)', (await paytable()).includes('7.00%'));
 
-// a Boss & Legion value saved takes effect on the next round: Tier 1 Armored Giant HP 4,320 → 4,000 shows in the game's Paytable
+// a Boss & Legion value saved takes effect on the next round: Tier 1 Undead Lord HP 4,320 → 4,000 shows in the game's Paytable
 const bossFields = await admin.$$eval('#sections h2', (hs) => hs.map((h) => h.textContent));
 check('the admin has a "Boss & Legion" section', bossFields.includes('Boss & Legion'), JSON.stringify(bossFields));
 const lordHp = `${RULES.boss.hp[0] - 320}`;
-await setField('Tier 1 Armored Giant HP', lordHp);
+await setField('Tier 1 Undead Lord HP', lordHp);
 await save();
 check('the Lord HP saved in the test rules', (await admin.evaluate(() => JSON.parse(localStorage.getItem('undead-legion-test-rules-v2')).boss.hp[0])) === Number(lordHp));
 await game.waitForTimeout(500);

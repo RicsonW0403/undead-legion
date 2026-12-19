@@ -493,7 +493,7 @@ export function placeLine(layout) {
 /**
  * The Buy Feature cards (the demo's `buy`): per tier a card with the tier's Giant, then SOLDIERS, KILLS TO BOSS and BOSS
  * REWARD, then the price button (the price in bets and the cost in coins), disabled when the balance can't cover it.
- * `ranges` = { min, max } soldiers, `quotas` = kills to the Giant, `prizes` = its Clear Prize in hundredths; `bet`,
+ * `ranges` = { min, max } soldiers, `quotas` = kills to the Lord, `prizes` = its Clear Prize in hundredths; `bet`,
  * `balance` in cents, `prices` in bets, each indexed by tier 1..3.
  */
 export function buyCards({ prices, bet, balance, ranges, quotas, prizes }) {
