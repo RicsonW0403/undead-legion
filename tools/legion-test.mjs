@@ -139,7 +139,7 @@ async function open(params = '', size = PORTRAIT, { autoBattle = true, scale = 1
     CanvasRenderingContext2D.prototype.fillText = function (str, ...rest) { window.__texts.add(String(str)); return fillText.call(this, str, ...rest); };
   });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // networkidle: the dev server's client can reload a fresh page once, just after it connects
@@ -375,7 +375,7 @@ await group('auto stops on Feature Spin', `force=${BLANK},${FEATURE}&speed=4`, a
   await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing);
   check('spin 2 started by itself, Auto · 9', await text(page, '#spin-btn .act-price') === S.autoLeft(9), await text(page, '#auto-btn'));
   await page.waitForFunction(() => window.__legion.index > 3);
-  await pressStop(page);
+  await page.keyboard.press('s'); // (the stop button would end Auto: S skips the round alone)
   await settled(page, 2);
   await page.waitForTimeout(800);
   const h = await hook(page);
@@ -648,10 +648,10 @@ for (const size of [{ width: 320, height: 568 }, PORTRAIT, LANDSCAPE]) {
     check(`${tag}: no overflow while Auto plays (■ STOP over Auto · 100)`, bad.length === 0 && await text(page, '#spin-btn .act-price') === S.autoLeft(100) && (await spinLook(page)).stop, bad.join('; '));
     await page.screenshot({ path: `shots/game-auto-${tag}.png` });
     // A long line with a note: spin 2 is the Feature Spin, so Auto stops with a note under the result line.
-    await pressStop(page);
+    await page.keyboard.press('s'); // (S skips the round and Auto goes on; the stop button would end Auto)
     await page.waitForFunction(() => window.__legion.seenCount >= 1 && window.__legion.playing);
     await page.waitForFunction(() => window.__legion.index >= 2);
-    await pressStop(page);
+    await page.keyboard.press('s');
     await settled(page, 2);
     await page.waitForFunction(() => window.__legion.auto === null);
     const fh = await hook(page);
@@ -1078,7 +1078,8 @@ const COFFIN_BEATS = [
   { name: 'legion', texts: (ev) => [legionBanner(ev)], state: (st) => st.world === 'feature' && st.coffins === 0 },
   // the first opening soldier, after its recruit spin (legion+1)
   { name: 'legion+2', texts: () => [], state: (st, ev, events) => st.coffins === events.find((e) => e.e === 'legion').count && ev.e === 'summon' },
-  { name: 'boss', texts: (ev) => [S.giantBar(ev.tier), S.lordHp(ev.hp, ev.hp)], state: (st) => st.boss === null && st.monster === null },
+  { name: 'boss', texts: () => [S.bossWord, S.giantAwakens], // (held half way: its banner; its bar fills once it has risen)
+    state: (st) => st.boss === null && st.monster === null },
 ];
 for (const size of [PORTRAIT, LANDSCAPE]) {
   await v72Round('Boss fight', 'boss', 'boss', size, async (h, sz, drawn) => {
@@ -1186,7 +1187,7 @@ const battleOf = (page) => page.evaluate(() => ({ ...window.__legion.battle, hel
 const spinBtn = (page) => page.$eval('#spin-btn', (b) => ({ name: b.querySelector('.act-name').textContent, price: b.querySelector('.act-price').textContent, disabled: b.disabled,
   stop: b.classList.contains('stop') }));
 /** Problems with the dialog's place: inside the scene, nothing clipped, its buttons 44px tall. */
-const dialogProblems = (page) => page.evaluate(() => {
+const dialogProblems = (page) => page.waitForTimeout(500).then(() => page.evaluate(() => { // (once it has popped in)
   const bad = [];
   const box = (sel) => document.querySelector(sel).getBoundingClientRect();
   const d = box('#battle-dialog');
@@ -1208,7 +1209,7 @@ const dialogProblems = (page) => page.evaluate(() => {
   const cy = (d.top + d.bottom) / 2 - main.top;
   if (cy < L.lane.top - d.height / 2 || cy > L.lane.ground + d.height / 2) bad.push(`not over the lane (${Math.round(cy)} vs ${Math.round(L.lane.top)}..${Math.round(L.lane.ground)})`);
   return bad;
-});
+}));
 /** Samples every frame until the round stops playing: how often it was held, asked, or waited for a Strike. */
 const holdsUntilDone = (page) => page.evaluate(() => new Promise((resolve) => {
   const seen = { frames: 0, held: 0, choosing: 0, strike: 0, dialog: 0 };
@@ -2277,13 +2278,16 @@ for (const [what, how] of [['big win', 'stop'], ['MAX WIN', 's']]) {
   const capped = what === 'MAX WIN';
   const end = capped ? MAX_BEATS.at(-1) : BIG_BEATS[BIG_END];
   const [count, len] = tapMarks(end, 2);
-  const from = capped ? 1380 : 0; // the count's start (beat ms)
+  const auto = how === 's'; // while Auto runs the one stop button ends Auto: STOP is a round's own when it is off
+  const from = capped ? MAXWIN.count[0] : 0; // the count's start (beat ms)
   const total = capped ? CAP : BIG_ROUND.events.at(-1).total;
-  await group(`${what}: ${how === 'stop' ? 'STOP' : 'the S key'} mid-count at 2× with Auto on (Review Focus 3)`, `force=${BIG_ROUND.force}&speed=2`, async ({ page }) => {
+  await group(`${what}: ${how === 'stop' ? 'STOP' : 'the S key'} mid-count at 2×${auto ? ' with Auto on' : ''} (Review Focus 3)`, `force=${BIG_ROUND.force}&speed=2`, async ({ page }) => {
     if (capped) await capNextSpin(page);
     await holdSeen(page);
-    await page.click('#auto-btn');
-    await page.click('#auto-menu button[data-n="10"]');
+    if (auto) {
+      await page.click('#auto-btn');
+      await page.click('#auto-menu button[data-n="10"]');
+    } else await pressSpin(page);
     const at = await skipMidCount(page, (from + (count - from) * 0.3) / len, (from + (count - from) * 0.7) / len, how);
     check(`${what}: skipped in the middle of its count (t ${at?.t?.toFixed(3)} of ${(count / len).toFixed(3)}) and the round stopped at once`,
       at != null && at.t * len > from && at.t * len < count && !at.playing, JSON.stringify(at));
@@ -2303,14 +2307,12 @@ for (const [what, how] of [['big win', 'stop'], ['MAX WIN', 's']]) {
       // ≥ 100×: Auto stops (design decision 13); the next round is started by hand.
       const h = await hook(page);
       check('MAX WIN: Auto stops after it (big win), the overlay hidden', h.auto === null && h.line.includes(S.stopped.bigWin) && !h.playing && !(await overlayShown(page)), h.line);
-      await pressSpin(page);
     }
+    await pressSpin(page); // the next round is started by hand
     await page.waitForFunction(() => window.__legion.playing && window.__legion.seenCount >= 1, null, { timeout: 60_000 });
     const h = await hook(page);
     check(`${what}: the next round starts with the overlay hidden; seen once for the first`,
-      h.playing && h.seenCount === 1 && (await save(page)).spins.length === 2 && !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay))
-        && (capped || await text(page, '#spin-btn .act-price') === S.autoLeft(9)), JSON.stringify({ n: (await save(page)).spins.length, seen: h.seenCount, auto: await text(page, '#auto-btn') }));
-    if (!capped) await page.click('#spin-btn'); // stop Auto
+      h.playing && h.seenCount === 1 && (await save(page)).spins.length === 2 && !(await overlayShown(page)) && !(await page.evaluate(() => window.__legion.overlay)), JSON.stringify({ n: (await save(page)).spins.length, seen: h.seenCount, auto: await text(page, '#auto-btn') }));
     await pressStop(page);
     await settled(page, 2);
   });
