@@ -16,8 +16,6 @@ export const S = {
   win: 'Win',
   spin: 'Spin',
   auto: 'Auto',
-  stop: 'STOP', // the Spin button while a round plays: its press skips to the round's end
-  stopMark: '■',
   speeds: ['1×', '2×', '4×'],
   soldiers: ['Infantry', 'Heavy Armour', 'Knight'],
   feature: 'Feature Spin',
@@ -188,10 +186,10 @@ Object.assign(S, {
   speed: 'Playback speed',
   autoMenu: 'Auto-spin: how many spins',
   autoCount: (n) => `${n}`,
-  /** Under the Spin button's ■ STOP while Auto runs: the spins left. */
-  autoLeft: (n) => `Auto · ${n}`,
+  /** The Auto button while Auto runs: the spins left; its press ends Auto. */
+  autoLeft: (n) => `AUTO · ${n}`,
   stopAuto: 'Stop Auto',
-  /** The Auto button through a Manual fight: ends the round at once. */
+  /** The Spin button while a round plays, and the Auto button through a Manual fight: skips to the round's end. */
   skip: 'SKIP',
   featureTests: 'Test: force a Feature Spin',
   featureTest: (k) => (k === 'chest' ? 'From a chest' : `Tier ${k}`),

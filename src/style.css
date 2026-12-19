@@ -294,7 +294,7 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
 /* The SPIN button (the owner's demo, spinBtn and btnCanvas): the round pixel button ui.js draws on two pixelated
    canvases behind its labels (drawSpin: the face, a dark outline and two-step shading; the glow, a stepped ring
    outside it). Idle it is gold and its glow breathes (1.6 s); pressed it sinks 4 px for 80 ms in its darker colours;
-   while a round plays it is STOP, grey ("■" over STOP), without the glow. Strike keeps its own look. */
+   while a round plays it is SKIP, grey, without the glow. Strike keeps its own look. */
 #controls .ctl-acts > .spin-btn { position: relative; }
 #controls .ctl-acts > .spin-btn:not(.strike) {
   border: 0;
@@ -336,7 +336,8 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
   box-shadow: inset 0 3px #ba80c4,inset 3px 0 #9961a8,inset -3px -4px #442451,0 2px #170d17;
   color:#ffe7ab;
 }
-#controls .auto-btn.skip {color:#ffce6a}
+#controls .auto-btn.skip,#controls .auto-btn.on {color:#ffce6a;border-color:var(--ember)}
+#controls .auto-btn.on {font-size:17px;white-space:normal;line-height:1.05}
 #controls .act-name,.auto-btn {font-size:21px;letter-spacing:.035em;line-height:.92}
 #controls .spin-btn .act-name {font-size:30px}
 .act-price {font-size:11px;line-height:1.15}

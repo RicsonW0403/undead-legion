@@ -28,7 +28,7 @@
 // Nothing spends coins on load: a round starts only from Spin or Auto (or replays the unseen one).
 //
 // One spin: Spin (or Space/Enter, or a tap on the cabinet's lever) → backend.spin({ key, bet }) → the balance shows shownBalance(balance, spin, false)
-// (the bet taken off, the win held back), WIN the placeholder and Spin "■ STOP" while the events play → on the end (or
+// (the bet taken off, the win held back), WIN the placeholder and Spin SKIP while the events play → on the end (or
 // Skip: STOP, or the keys S and Esc) the real balance, WIN rolling up to the win and the result line, the jingle on a
 // win, then seen(id). A spin the backend has not marked seen (a reload mid-round) is replayed on load with the banner
 // "Replaying your last round" and marked seen after.

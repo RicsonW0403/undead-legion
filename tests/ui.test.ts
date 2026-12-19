@@ -12,8 +12,7 @@ describe('the Spin button', () => {
     expect(idle).toEqual({ state: 'spin', name: S.spin, price: S.spinCost(coins(100)), disabled: false, press: 'spin' })
     // a round playing: no spin can start (canSpin false), yet the button is enabled as STOP and its press skips
     const playing = spinFace({ playing: true, canSpin: false, bet: 100, battle: { phase: 'none', mode: null, leftMs: 0 } })
-    expect(playing).toEqual({ state: 'stop', name: S.stopMark, price: S.stop, disabled: false, press: 'skip' })
-    expect(S.stop).toBe('STOP')
+    expect(playing).toEqual({ state: 'stop', name: 'SKIP', price: '', disabled: false, press: 'skip' })
     // the Auto / Manual choice open, and an Auto Battle fight: still STOP
     expect(spinFace({ playing: true, canSpin: false, bet: 100, battle: { phase: 'choosing', mode: null, leftMs: 9000 } }).state).toBe('stop')
     expect(spinFace({ playing: true, canSpin: false, bet: 100, battle: { phase: 'none', mode: 'auto', leftMs: 0 } }).state).toBe('stop')
@@ -21,12 +20,13 @@ describe('the Spin button', () => {
     expect(spinFace({ playing: false, canSpin: false, bet: 100 })).toMatchObject({ state: 'spin', disabled: true, press: 'spin' })
   })
 
-  it('one stop button: while Auto runs Spin is ■ STOP with the spins left and ends Auto; then it is STOP for the round still playing', () => {
+  it('while Auto runs Spin is still SKIP (the round only), and the Auto button shows the spins left and ends Auto; no button says STOP', () => {
     const auto = { playing: true, canSpin: false, canAuto: false, bet: 100, auto: { left: 10 }, battle: { phase: 'none', mode: 'auto', leftMs: 0 } }
-    expect(spinFace(auto)).toEqual({ state: 'autoStop', name: S.stopMark, price: 'Auto · 10', disabled: false, press: 'auto' })
-    expect(spinFace({ ...auto, playing: false }).press).toBe('auto') // between two spins too
-    expect(autoFace(auto)).toEqual({ state: 'auto', name: S.auto, disabled: true })
-    expect(spinFace({ ...auto, auto: null })).toMatchObject({ state: 'stop', price: S.stop, press: 'skip' })
+    expect(spinFace(auto)).toEqual({ state: 'stop', name: 'SKIP', price: '', disabled: false, press: 'skip' })
+    expect(autoFace(auto)).toEqual({ state: 'on', name: 'AUTO · 10', disabled: false })
+    expect(autoFace({ ...auto, playing: false })).toMatchObject({ state: 'on', disabled: false }) // between two spins too
+    expect(spinFace({ ...auto, playing: false })).toMatchObject({ state: 'spin', disabled: true })
+    for (const k of ['stop', 'stopMark']) expect(S).not.toHaveProperty(k)
   })
   it('the Auto button is SKIP through a Manual fight, when Spin is Strike; else it opens the Auto menu', () => {
     const fight = { playing: true, canSpin: true, canAuto: false, bet: 100, auto: null, battle: { phase: 'strike', mode: 'manual', leftMs: 7200 } }

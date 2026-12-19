@@ -137,7 +137,8 @@ Every screen in it is taken **except "Feature 入场"** (the Feature Spin intro)
       Also 2026-12-19: a purple chest in Feature Spin and the War Horn spin the reels for their soldier, as the opening legion's are, at the
       battle's speed; it lands on the soldier the round drew, with no empty spin after it.
       Also 2026-12-19: every time in the game is the owner's timing document's (2026-12-19-timing-document.md), which wins
-      over the times in this design; one stop button while Auto runs; SKIP in Auto's place in a Manual fight.
+      over the times in this design; no STOP: Spin is SKIP while a round
+      plays (the round only) and the Auto button ends Auto; SKIP in Auto's place in a Manual fight.
       Also 2026-12-19: every soldier of a Feature Spin shares the first one's power-up (a rules change), so there is one wheel
       per Feature Spin, spun once the whole opening legion has risen from hellfire; a later soldier takes over with its tokens only, and no "?" is shown over the queue.
     - **Feature result:** "BOSS DEFEATED", then rows 0.35 s apart: MONSTERS SLAIN · n, BOSS REWARD, GIANT'S TREASURE

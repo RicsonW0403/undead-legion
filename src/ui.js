@@ -72,8 +72,7 @@ export function createUI(on) {
       spin.classList.add('pressed');
       drawSpin();
     }
-    if (spin.dataset.press === 'auto') on.auto();
-    else if (spin.dataset.press === 'skip') on.skip();
+    if (spin.dataset.press === 'skip') on.skip();
     else on.spin();
   });
   spin.addEventListener('animationend', (e) => {
@@ -127,9 +126,8 @@ export function createUI(on) {
 
 /**
  * The Spin button from a view (render's): `state` 'strike' for the whole Manual fight (enabled with its seconds while a
- * Strike is pending, else disabled and bare), else 'autoStop' while Auto runs (the one stop button: its press ends Auto,
- * the spins left under it; the round then plays on and it reads 'stop'), else 'stop' while a round plays (enabled: its
- * press skips), else 'spin' (enabled when a spin can start). `press`: what a click does, 'auto' (on.auto), 'skip' or
+ * Strike is pending, else disabled and bare), else 'stop' while a round plays (SKIP, enabled: its press skips to the round's
+ * end, and Auto, if it runs, goes on), else 'spin' (enabled when a spin can start). `press`: what a click does, 'skip' or
  * 'spin' (on.spin: a spin, or the Strike).
  */
 export function spinFace(v) {
@@ -137,18 +135,18 @@ export function spinFace(v) {
     const pending = v.battle.phase === 'strike';
     return { state: 'strike', name: S.strike, price: pending ? S.strikeLeft(seconds(v.battle.leftMs)) : '', disabled: !v.canSpin, press: 'spin' };
   }
-  if (v.auto) return { state: 'autoStop', name: S.stopMark, price: S.autoLeft(v.auto.left), disabled: false, press: 'auto' };
-  if (v.playing) return { state: 'stop', name: S.stopMark, price: S.stop, disabled: false, press: 'skip' };
+  if (v.playing) return { state: 'stop', name: S.skip, price: '', disabled: false, press: 'skip' };
   return { state: 'spin', name: S.spin, price: S.spinCost(coins(v.bet)), disabled: !v.canSpin, press: 'spin' };
 }
 
 /**
  * The Auto button from a view: 'skip' through a Manual fight (Spin is Strike then: this ends the round at once, as S and
- * Esc do), else 'auto' (opens the Auto menu; disabled while Auto runs: the Spin button stops it).
+ * Esc do), else 'on' while Auto runs (the spins left; its press ends Auto), else 'auto' (opens the Auto menu).
  */
 export function autoFace(v) {
   if (v.playing && v.battle?.mode === 'manual') return { state: 'skip', name: S.skip, disabled: false };
-  return { state: 'auto', name: S.auto, disabled: !!v.auto || !v.canAuto };
+  if (v.auto) return { state: 'on', name: S.autoLeft(v.auto.left), disabled: false };
+  return { state: 'auto', name: S.auto, disabled: !v.canAuto };
 }
 
 /** After the Spin button changes role (Spin, STOP, Strike) it ignores presses this long (ms): a tap never changes meaning under the finger. */
@@ -327,11 +325,10 @@ export function render(v) {
   spin.disabled = face.disabled;
   spin.dataset.press = face.press;
   spin.classList.toggle('strike', face.state === 'strike');
-  spin.classList.toggle('stop', face.state === 'stop' || face.state === 'autoStop');
+  spin.classList.toggle('stop', face.state === 'stop');
   spin.querySelector('.act-name').textContent = face.name;
   spin.querySelector('.act-price').textContent = face.price;
-  if (face.state === 'stop') label(spin, S.stop);
-  else if (face.state === 'autoStop') label(spin, S.stopAuto);
+  if (face.state === 'stop') label(spin, S.skip);
   else { spin.removeAttribute('title'); spin.removeAttribute('aria-label'); }
   drawSpin();
   const dialog = $('#battle-dialog');
@@ -358,6 +355,9 @@ export function render(v) {
   auto.textContent = second.name;
   auto.disabled = second.disabled;
   auto.classList.toggle('skip', second.state === 'skip');
+  auto.classList.toggle('on', second.state === 'on');
+  if (second.state === 'on') label(auto, S.stopAuto);
+  else { auto.removeAttribute('title'); auto.removeAttribute('aria-label'); }
 
   if (v.auto || !v.canAuto) closeAutoMenu();
   $('#speed-btn').textContent = v.speedText;
