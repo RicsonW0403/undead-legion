@@ -691,8 +691,6 @@ const CHEST_KINDS = ['heal', 'gold', 'feature'];
 const CHEST_OF = { heal: 'heal', gold: 'gold', featureChest: 'feature' }; // a chest beat's kind
 const isChestKind = k => typeof k === 'string' && Object.hasOwn(CHEST_GLOW, k);
 const CHEST = 16; // a chest picture's width, art px (its height in its own proportion)
-const LORD_RISE = [0.05, 0.4]; // the Undead Lord rises out of the ground
-const FALL_BANNER = 0.4; // bossFall: the Lord has sunk by here; the total rolls after it
 const REVIVE_GLOW = '#b8f4ff';
 /**
  * Part 3 Task 8 (the demo's soldier): the power-up's tokens (fill, ink), their auras (dark, mid, light) and flashes
@@ -756,7 +754,8 @@ export function counterMotion(a, reach, sp) {
 
 /** FX-09's flash colours: a struck monster or Lord white (gold on a crit), the soldier red (green as a heal's gain shows). */
 const TINT = { white: '#FFFFFF', crit: '#FFD34D', soldier: '#FF6060', heal: '#4CFF7A' };
-const FLASH_MS = 150; // FX-09: the flash fades over 150 ms from contact
+const FLASH_MS = 150; // FX-09: a flash fades over 150 ms from contact (the soldier's red, a heal's green)
+const STRUCK_MS = 60; // a struck monster or Giant is lit for 60 ms (the owner's timing document)
 const VIGNETTE_MS = 250; // B4: the counter's red vignette
 /**
  * The Armored Giant's bar and its hits (Part 3 Task 5, the demo's `boss`): the track and its rings, the red fill with
@@ -855,7 +854,7 @@ export function beatFx(beat, t, reduced, speed = 1) {
     case 'bossHit': {
       const since = anim - TL.hit.contact;
       fx.tintMonster = beat.crit ? TINT.crit : TINT.white;
-      fx.flashMonster = flash(since);
+      fx.flashMonster = since >= 0 && ms - TL.hit.contact < STRUCK_MS ? 1 : 0;
       if (since >= 0) shake(beat.crit ? SHAKE.S2 : SHAKE.S1, since);
       if (beat.e === 'bossHit') {
         // Task 5: a crit on the Giant flashes the window red once its stop is over (real ms)
@@ -896,7 +895,8 @@ export function beatFx(beat, t, reduced, speed = 1) {
       break;
     }
     case 'boss':
-      if (k >= LORD_RISE[0] && k < LORD_RISE[1]) fx.shake = 2.5;
+      if (ms >= TL.boss.quake[0] && ms < TL.boss.quake[1]) fx.shake = 2.5;
+      fx.dim = 0.5 * Math.min(span(ms, 0, TL.boss.dim), 1 - span(ms, TL.boss.bar[0], TL.boss.bar[1]));
       if (isObj(beat.banner)) {
         // Task 6: S2 as the boss banner has landed (TL.banner.shake), over the rise's rumble while it is the larger
         const a = shakeAmp(SHAKE.S2, ms - TL.banner.shake);
@@ -904,8 +904,9 @@ export function beatFx(beat, t, reduced, speed = 1) {
       }
       break;
     case 'bossFall':
-      fx.flashMonster = k < 0.2 ? 1 - k / 0.2 : 0;
-      if (k < 0.3) fx.shake = 5;
+      // in slow motion, then a white flash and it breaks up
+      fx.flashMonster = ms < TL.bossFall.slow ? 0.25 : ms < TL.bossFall.flash ? 1 : 1 - span(ms, TL.bossFall.flash, TL.bossFall.flash + 300);
+      if (ms >= TL.bossFall.slow && ms < TL.bossFall.flash + 500) fx.shake = 5;
       break;
     case 'fall':
       fx.flashSoldier = k < 0.25 ? 0.8 * (1 - k / 0.25) : 0;
@@ -917,6 +918,7 @@ export function beatFx(beat, t, reduced, speed = 1) {
       if (k >= 0.1 && k < BURN[1] - 0.1) fx.shake = 2.5;
       break;
     case 'takeover':
+    case 'empower':
     case 'summon': {
       // Part 3 Task 8: a power-up flashes the window in each token's colour as it arrives, and gold for READY (not
       // under reduced motion).
@@ -1062,7 +1064,9 @@ function normalize(raw) {
     coffins: Math.max(0, Math.trunc(num(s.coffins))),
     bossTrail: isObj(s.bossTrail) ? s.bossTrail : null,
     boost: isObj(s.boost) ? s.boost : null,
+    waiting: s.waiting === true,
     held: isObj(s.held) ? s.held : null,
+    marks: { foe: isObj(s.marks?.foe) ? s.marks.foe : null, sol: isObj(s.marks?.sol) ? s.marks.sol : null },
     payIn: isObj(s.payIn) ? s.payIn : null,
   };
 }
@@ -2773,6 +2777,18 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         drawQueue(st.queue, { hidden: legion, boost: st.boost });
         drawQueueCount(st.queue.length);
       }
+    } else if (st.waiting) {
+      // The opening legion is rising: the first soldier stands at the queue's head, the others one place further back;
+      // they close up as it marches off to the fight.
+      const m = power ? easeInOut(span(ms, power.march[0], power.march[1])) : 0;
+      drawQueue(st.queue, { slots: st.queue.map((_, j) => j + 1 - m), hidden: legion, boost: st.boost });
+      if (st.queue.length + 1 - m > QUEUE_SHOWN) drawQueueCount(st.queue.length + (m < 1 ? 1 : 0));
+      // They share its power-up: each token lights them too.
+      for (const tk of power?.tokens ?? []) {
+        const u = ((ms - tk.arrive) * power.pace) / 600;
+        if (u < 0 || u >= 1 || tk.plain) continue;
+        for (let j = 0; j < Math.min(st.queue.length, QUEUE_SHOWN - 1); j++) glow(queueAt(j + 1), POWER[tk.kind].fill, Math.sin(Math.PI * u) * 0.9, u);
+      }
     } else {
       faded(worldFade, () => {
         drawQueue(st.queue, { hidden: legion, boost: st.boost });
@@ -2785,7 +2801,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     if (r6 && isObj(b.soldier)) {
       summonLanding(st, b, r6, ms, fx, t, walking);
     } else if (e === 'summon' && isObj(b.soldier) && legion) {
-      if (power) powerSummon(st, b, power, ms); else legionSummon(st, b, t, ms, walking);
+      legionSummon(st, b, t, ms, walking);
+    } else if (st.waiting && sol) {
+      if (power && ms >= power.wheel.end) powerUp(st, b, power, ms, sol, queueAt(0), { labels: span((ms - power.wheel.end) * power.pace, 0, 200) });
+      else drawSoldier(sol, queueAt(0), { labels: 0 });
     } else if (e === 'summon' && isObj(b.soldier)) {
       const up = walking ? clamp01(ms / walking.from) : t; // it rises before it walks
       const rise = easeOut(span(up, 0.05, 0.6));
@@ -2923,7 +2942,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         Object.assign(o, knocked(struck.anim, 10, 1));
         if (!reduced()) {
           o.tint = mon.struck?.crit ? TINT.crit : TINT.white;
-          o.flash = clamp01(1 - struck.anim / FLASH_MS);
+          o.flash = struck.real < STRUCK_MS ? 1 : 0;
         }
         if (isObj(mon.struck)) o.trail = trailValue(num(mon.struck.from), num(mon.hp), struck.real, TRAIL.fighter);
         bodyGlow(mid(monBox) + o.dx, bodyY(monBox), GLOW_R * L.sp, o.tint, o.flash);
@@ -2941,9 +2960,9 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const boss = st.boss;
     if (e === 'boss') {
       const m = { hp: b.hp, maxHp: b.hp };
-      const k = span(t, LORD_RISE[0], LORD_RISE[1]);
-      lordMist(Math.sin(Math.PI * span(t, 0, 0.7)), t);
-      drawLord(m, { rise: easeOut(k), labels: span(t, LORD_RISE[1], LORD_RISE[1] + 0.1) });
+      const { rise, bar } = TL.boss;
+      lordMist(Math.sin(Math.PI * span(ms, rise[0] - 200, rise[1] + 300)), t);
+      drawLord(m, { rise: easeOut(span(ms, rise[0], rise[1])), labels: span(ms, bar[0], bar[0] + 100), fill: b.hp * easeOut(span(ms, bar[0], bar[1])) });
     } else if (boss && (num(boss.hp) > 0 || e === 'bossFall')) {
       // A Lord at 0 HP has fallen: only its bossFall beat draws it (a round capped there ends with it gone).
       const o = { flash: fx.flashMonster, tint: fx.tintMonster };
@@ -2972,10 +2991,11 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       }
       if (e === 'bossFall') {
         // It sinks back into the ground it rose from.
-        lordMist(Math.sin(Math.PI * span(t, 0, 0.6)), t);
-        o.rise = 1 - easeIn(span(t, 0.1, FALL_BANNER));
-        o.alpha = 1 - span(t, 0.25, FALL_BANNER);
-        o.labels = 1 - span(t, 0, 0.1);
+        const { flash, gone } = TL.bossFall;
+        lordMist(Math.sin(Math.PI * span(ms, flash, gone + 300)), t);
+        o.rise = 1 - easeIn(span(ms, flash, gone));
+        o.alpha = 1 - span(ms, lerp(flash, gone, 0.5), gone);
+        o.labels = 1 - span(ms, 0, 250);
         o.hp = 0;
       }
       if (e === 'exitFeature') {
@@ -3045,12 +3065,33 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         { left: box === solBox ? null : L.meetX + roomGap, right: box === solBox ? soldierRightEdge() : null, ceil, life });
     };
     // Preserve the killing blow's motion across the beat boundary, then fade it before the reward.
-    const lifeFrom = contact => (b && b.e === 'hit' && b.monsterHp === 0 ? 800 : (b ? beatMs(b, spd) : 0) - contact);
+    // Any other number floats its whole time, on into the next beats (marks).
+    const lifeFor = crit => (b?.e === 'hit' && b.monsterHp === 0 ? 800 : crit ? TL.marks.crit : TL.marks.dmg);
     const roomGap = midGap();
     // A counter's red number alone (R10: no caption under it; the rule is in the rulebook).
-    const counterNumbers = ceil => numbers([{ str: S.damage(shownHp(b.dmg)), size: specFont(24), color: TINT.soldier }],
-      solBox, aboveSoldier, ms - TL.counter.contact,
-      { ceil, right: soldierRightEdge(), life: lifeFrom(TL.counter.contact) });
+    const counterNumbers = (ceil, dmg = b.dmg, age = ms - TL.counter.contact) => numbers(
+      [{ str: S.damage(shownHp(dmg)), size: specFont(24), color: TINT.soldier }], solBox, aboveSoldier, age,
+      { ceil, right: soldierRightEdge(), life: TL.marks.dmg });
+    /** A blow's number on the Giant (Task 5), `age` ms since it showed. */
+    const giantNumbers = (dmg, crit, age) => {
+      const lines = hitLines(dmg, crit);
+      const ceil = Math.max(bossMeter().bottom, L.speedBottom ?? 0) + lineGap();
+      // Reserve the widest line at peak size so the pair rises on one fixed axis.
+      const half = Math.max(...lines.map(l => textWidth(l.str, Math.round(l.size * l.pop), l.weight, l.family))) / 2;
+      const x = clamp(crit ? L.laneX + L.laneW * 0.54 : onLord.x,
+        soldierRightEdge() + midGap() + half, L.laneX + L.laneW - L.pad - half);
+      const rise = 60;
+      floatLines(lines, x, Math.max(onLord.y, risingTo(lines, ceil, rise)), age, { ceil, rise, life: crit ? TL.marks.crit : TL.marks.dmg });
+    };
+    // The numbers of the beats before, still in the air (st.marks), until this beat's own takes their place.
+    const { foe, sol: onSol } = st.marks;
+    const counterCeil = Math.max(heads, boss ? bossMeter().bottom + lineGap() : 0);
+    if (foe && !((e === 'hit' || e === 'bossHit') && ms >= TL.hit.contact)) {
+      if (boss) giantNumbers(foe.dmg, foe.crit, foe.age + ms - (foe.crit ? TL.hit.bossCritStop : 0));
+      else if (mon && e !== 'kill') numbers(hitLines(foe.dmg, foe.crit), monBox, foe.crit ? null : aboveMonster, foe.age + ms, { life: TL.marks.dmg });
+    }
+    if (onSol && sol && !((e === 'counter' || e === 'bossCounter') && ms >= TL.counter.contact)) counterNumbers(counterCeil, onSol.dmg, onSol.age + ms);
+
     const soldierBody = { x: mid(solBox), y: bodyY(solBox) };
     // A chest's popups keep right of where the fighters meet: off the soldier's labels.
     const left = L.meetX;
@@ -3068,7 +3109,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         // words over the number (a crit always kills a monster: its number goes on in the kill beat).
         const kx = knocked(sinceHit, 10, 1).dx;
         strike(monBox.left + kx, mid(monBox) + kx, bodyY(monBox), !!b.crit, hitNow);
-        numbers(hitLines(b.dmg, b.crit), monBox, b.crit ? null : aboveMonster, ms - TL.hit.contact, { life: lifeFrom(TL.hit.contact) });
+        numbers(hitLines(b.dmg, b.crit), monBox, b.crit ? null : aboveMonster, ms - TL.hit.contact, { life: lifeFor(b.crit) });
         break;
       }
       case 'bossHit': {
@@ -3089,16 +3130,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
           ctx.fillStyle = `rgba(${GIANT.flash.rgb}, ${fx.flashRed})`;
           ctx.fillRect(L.laneX - reach, L.laneTop + L.hudH - reach, L.laneW + 2 * reach, L.laneBottom - L.laneTop - L.hudH + 2 * reach);
         }
-        const lines = hitLines(b.dmg, b.crit);
-        const from = TL.hit.contact + (b.crit ? TL.hit.bossCritStop : 0);
-        const ceil = Math.max(bossMeter().bottom, L.speedBottom ?? 0) + lineGap();
-        // Reserve the widest line at peak size so the pair rises on one fixed axis.
-        const half = Math.max(...lines.map(l => textWidth(l.str, Math.round(l.size * l.pop), l.weight, l.family))) / 2;
-        const x = clamp(b.crit ? L.laneX + L.laneW * 0.54 : onLord.x,
-          soldierRightEdge() + midGap() + half, L.laneX + L.laneW - L.pad - half);
-        const rise = 60;
-        floatLines(lines, x, Math.max(onLord.y, risingTo(lines, ceil, rise)), ms - from,
-          { ceil, rise, life: lifeFrom(from) });
+        giantNumbers(b.dmg, b.crit, ms - TL.hit.contact - (b.crit ? TL.hit.bossCritStop : 0));
         break;
       }
       case 'counter':
@@ -3110,10 +3142,10 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         break;
       case 'bossCounter':
         shockwave(soldierBody.x, soldierBody.y, ms - TL.counter.contact, hitNow.seed);
-        counterNumbers(Math.max(heads, boss ? bossMeter().bottom + lineGap() : 0));
+        counterNumbers(counterCeil);
         break;
       case 'bossFall':
-        total = Math.round(lerp(st.total, num(b.total, st.total), span(t, FALL_BANNER + 0.05, 0.8)));
+        total = Math.round(lerp(st.total, num(b.total, st.total), easeOut(span(ms, TL.bossFall.pay[0], TL.bossFall.pay[1]))));
         break;
       case 'kill': {
         if (mon) {
@@ -3355,23 +3387,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   let powerLate = null; // this frame's power-up tokens and READY banner, drawn at the end of drawLane
 
   /**
-   * The first opening soldier's full power-up (`plan`, powerPlan), `ms` into its summon: nothing during the overlay's
-   * wheel; then it rises from hellfire in its type's glow at the queue's head (as an opening summon does) and powers
-   * up.
-   */
-  function powerSummon(st, b, plan, ms) {
-    if (st.soldier) drawSoldier(st.soldier, meetAt('soldier', st.soldier));
-    if (ms < plan.wheel.end) return;
-    const spot = queueAt(0);
-    const u = ((ms - plan.wheel.end) * plan.pace) / POWER.rise;
-    if (u < 1) {
-      hellfire(spot, u);
-      glow(spot, pick(GLOW, b.soldier.type) ?? GLOW[0], Math.sin(Math.PI * span(u, 0.1, 0.95)) * 0.9, u);
-    }
-    powerUp(st, b, plan, ms, b.soldier, spot, { rise: easeOut(span(u, 0.15, 0.5)), labels: span(u, 0.45, 0.55) });
-  }
-
-  /**
    * The power-up (`plan`, powerPlan; beat `b`'s `power`) of soldier `sol` standing at `from`, `ms` into its beat: its
    * aura in the last token's colour (gold from READY) behind it, scaled 1.08 / 1.14 / 1.2 as the tokens arrive, its
    * labels rolling from its base ATK and HP to its own (powerShown); each token's 40 sparks from its body as it arrives
@@ -3426,7 +3441,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     const x = Math.round(boost.x - width / 2), right = x + width, h = 5 * fs;
     const y = Math.round((top + L.laneBottom - h) / 2);
     const pad = Math.round(fs * 0.55);
-    const active = plan.tokens.findIndex(t => ms >= t.at && ms < t.roll[1] + TL.power.wait / plan.pace);
+    const active = plan.tokens.findIndex(t => ms >= t.at && ms < t.roll[1] + TL.power.wait[t.kind] / plan.pace);
     const legion = plan.tokens.find(t => t.kind === 'legion');
     const boosted = legion && ms >= legion.arrive;
     const lit = tk => (tk.plain ? POWER.plain : POWER[tk.kind]).fill; // a LEGION below ×1 is plain grey, as its token
@@ -3463,8 +3478,8 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   const tokenText = (kind, power) => (kind === 'atk' ? S.atkMult(power.atk) : kind === 'hp' ? S.hpMult(power.hp) : S.legionToken(power.legion));
 
   /**
-   * The tokens in flight `ms` into a power-up (`plan`): each drops in from above over TL.power.enter (popping 0.2 →
-   * 1.15 → 1 over POWER.pop) to its place, then flies over TL.power.fly into `target` (the soldier's body as it is
+   * The tokens in flight `ms` into a power-up (`plan`): each drops in from above over the plan's `enter` (popping 0.2 →
+   * 1.15 → 1 over POWER.pop) to its place, then flies over its `fly` into `target` (the soldier's body as it is
    * drawn, its art `box`), shrinking to 0.3× and fading to 0.3. Tokens that come together (the short one's) stand side
    * by side (stacked where the window is too narrow). Their places: right of the soldier, clear of its labels (right
    * of `labelsRight`) where the lane has the room, under `top` (the stats bar or the Giant's bar) and clear of the
@@ -3502,7 +3517,6 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
       const x0 = cx - W / 2 + m.parts.slice(0, i).reduce((n, q) => n + q.w + m.gap, 0);
       return { x: x0 + p.w / 2, y: cy };
     });
-    const T = TL.power;
     ctx.save();
     ctx.beginPath();
     ctx.rect(L.laneX, top, L.laneW, L.laneBottom - top);
@@ -3510,15 +3524,15 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
     m.parts.forEach((p, i) => {
       const tk = p.tk;
       if (!(ms >= tk.at && ms < tk.arrive)) return;
-      const since = (ms - tk.at) * plan.pace;
+      const since = ms - tk.at;
       const place = places[i];
       let x = place.x, y = place.y, sc = 1, alpha = 1;
-      if (since < T.enter) {
-        y = lerp(top - m.h, place.y, TOKEN_EASE(since / T.enter));
-        const u = since / POWER.pop;
+      if (since < plan.enter) {
+        y = lerp(top - m.h, place.y, TOKEN_EASE(since / plan.enter));
+        const u = since / Math.min(POWER.pop, plan.enter);
         if (u < 0.6) { sc = lerp(0.2, POWER.peak, easeOut(u / 0.6)); alpha = u / 0.6; } else if (u < 1) sc = lerp(POWER.peak, 1, easeInOut((u - 0.6) / 0.4));
       } else {
-        const u = TOKEN_EASE(clamp01((since - T.enter) / T.fly));
+        const u = TOKEN_EASE(clamp01((since - plan.enter) / plan.fly));
         x = lerp(place.x, target.x, u);
         y = lerp(place.y, target.y, u);
         sc = lerp(1, 0.3, u);
@@ -3646,25 +3660,26 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
   }
 
   /**
-   * A summon in a V7.2 Feature Spin. An opening soldier rises on its platform with its
-   * type line only; the first walks into the fight (`walking`, walkOf's; the entry reveal), the others walk back to
-   * the queue. A
+   * A summon in a V7.2 Feature Spin. An opening soldier rises from hellfire on its platform with its type line only and
+   * walks back to the queue, the first one (`waits`) to its head, until the whole legion stands (the `empower` beat).
+   * (One not annotated walks into the fight: `walking`, walkOf's, with the entry reveal.) A
    * Reinforcement walks in from the left to the back of the queue. Boosts stay hidden in the queue.
    */
   function legionSummon(st, b, t, ms, walking) {
     const sol = st.soldier;
     const color = pick(GLOW, b.soldier.type) ?? GLOW[0];
-    const slot = st.queue.length;
-    const queueTo = queueAt(Math.min(slot, QUEUE_SHOWN));
-    const queueAlpha = slot < QUEUE_SHOWN ? 0.7 : 0; // past the shown slots it joins the "+n" count
-    if (sol) drawSoldier(sol, meetAt('soldier', sol));
+    const slot = st.queue.length + (st.waiting ? 1 : 0);
+    const queueTo = queueAt(b.waits ? 0 : Math.min(slot, QUEUE_SHOWN));
+    const queueAlpha = b.waits ? 1 : slot < QUEUE_SHOWN ? 0.7 : 0; // past the shown slots it joins the "+n" count
+    if (sol) drawSoldier(sol, st.waiting ? queueAt(0) : meetAt('soldier', sol), st.waiting ? { labels: 0 } : {});
     if (st.coffins > 0) {
       const k = clamp(num(st.legion.count) - st.coffins, 0, 4);
       const at = standAt(k);
       const up = walking ? clamp01(ms / walking.from) : t; // it rises before it walks
+      hellfire(at, up); // every one of them (the owner, 2026-12-19)
       glow(at, color, Math.sin(Math.PI * span(up, 0.1, 0.95)) * 0.9, up);
       const rise = easeOut(span(up, 0.15, 0.5));
-      if (!b.queued) {
+      if (!b.queued && !b.waits) {
         // Into the fight, in the middle: the entry reveal.
         const to = meetAt('soldier', b.soldier);
         const w = walkIn(walking, ms, at.x - to.x, num(b.soldier.id));
@@ -3675,7 +3690,7 @@ export function createScene(canvas, { reducedMotion, now = () => globalThis.perf
         const x = snap(lerp(at.x, queueTo.x, m));
         drawSoldier(b.soldier, at, { rise, dx: x - at.x, dy: -walkBob(t, m > 0 && m < 1), alpha: lerp(1, queueAlpha, m),
           labels: (1 - span(t, 0.5, 0.6)) * span(t, 0.35, 0.45), typeOnly: true });
-        if (m >= 1 && queueAlpha > 0 && !sameBoost(st.boost, b.soldier)) hiddenMark(b.soldier, queueTo);
+        if (m >= 1 && queueAlpha > 0 && !b.waits && !sameBoost(st.boost, b.soldier)) hiddenMark(b.soldier, queueTo);
       }
       return;
     }

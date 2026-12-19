@@ -20,21 +20,26 @@ import { S } from './strings.js';
  * its walk in from its side to the middle (walkOf: when each walks).
  */
 export const TL = {
-  hit: { windup: 90, contact: 220, stop: 40, critStop: 80, bossCritStop: 60, back: [380, 560], toKill: 130 },
-  counter: { windup: 150, contact: 270, stop: 40, back: [420, 600] },
+  hit: { windup: 30, contact: 120, stop: 40, critStop: 60, bossCritStop: 60, back: [140, 260], toKill: 100 },
+  counter: { windup: 40, contact: 120, stop: 40, back: [140, 260] },
+  marks: { dmg: 900, crit: 1100 }, // a damage number's float from contact, on into the next beats (state.marks)
   kill: { fade: [60, 330], souls: [100, 650], soldierBack: [30, 210],
     stage: [300, 1900] },
   reward: { pop: [180, 530], streak: { fly: [530, 880], swell: [880, 1060] }, chest: { burst: 0, land: 300, end: 400 },
     gold: { pop: [300, 500], fly: [560, 860], swell: [860, 1040] },
-    leave: { plain: 930, streak: 1360, heal: 560, gold: 1240, featureChest: 760 }, toTotal: 450, bump: 300 },
+    leave: { plain: 930, streak: 1360, heal: 560, gold: 1240, featureChest: 760 }, toTotal: 450, bump: 250 },
   rise: { up: 320, ripple: 420, labels: [320, 450] },
-  banner: { sweep: 300, boss: [0, 1600], shake: 600 },
+  banner: { sweep: 300, boss: [0, 1900], shake: 600 },
+  // The Giant's entrance: the window darkens, the ground shakes, it rises, its bar fills; and its fall: in slow motion, a
+  // white flash, it breaks up and sinks, then its pay rolls into TOTAL.
+  boss: { dim: 500, quake: [500, 2500], rise: [1300, 2500], bar: [2500, 3100] },
+  bossFall: { slow: 500, flash: 800, gone: 2000, pay: [2000, 2600] },
   drop: { burst: 60, land: 360, end: 500 },
   heal: 315,
   walk: { soldier: 500, monster: 500 },
   fall: { slow: 300, rate: 0.5, tip: 400, fade: [400, 850], gray: [700, 1100] },
-  spin: { lever: [0, 150], back: [150, 350], spin: 150, stops: [750, 950, 1150], settle: 160, overshoot: 8, verdict: 120,
-    dim: [1270, 1520], empty: 1550, nudge: [1300, 1450], nearMiss: { slow: 1200, stop3: 2350, end: 3270 }, frame: 120, bump: 350,
+  spin: { lever: [0, 150], back: [150, 350], spin: 150, stops: [950, 1150, 1350], settle: 120, overshoot: 6, verdict: 120,
+    dim: [1470, 1720], empty: 1750, nudge: [1500, 1650], nearMiss: { slow: 1200, stop3: 2550, end: 3470 }, frame: 120, bump: 350,
     featureHold: 900 },
   summon: { frame: 120, bump: 350, toCentre: 300, l3Hold: 320, flight: 450, l3Flight: 700, l3Slow: 600, l3Rate: 0.5, drop: 220,
     tail: 300, l3Tail: 1100, l3Clear: 900 },
@@ -52,10 +57,10 @@ export const TL = {
   // march over `march`, the soldier back to its size over `shrink`. The short power-up: every token at once, rolls
   // `short.roll`, marches `short.march`, no READY.
   power: {
-    wheel: { pop: 450, start: 700, outer: 4300, inner: 5500, flash: 350, plate: 5850, platePop: 400, end: 6800, stud: 120, blink: 90 },
-    turns: [6, 7], lead: 800, enter: 550, fly: 550, roll: { atk: 800, hp: 900, legion: 700 }, wait: 450,
+    wheel: { pop: 450, start: 0, outer: 3600, inner: 4800, flash: 300, plate: 5100, platePop: 400, end: 6300, stud: 120, blink: 90 },
+    turns: [6, 7], lead: 0, enter: 275, fly: 275, roll: { atk: 800, hp: 900, legion: 700 }, wait: { atk: 450, hp: 450, legion: 0 },
     scale: [1, 1.08, 1.14, 1.2], grow: 350, shrink: 300, ready: { pop: 450, hold: 1600 }, march: 1200,
-    full: { rate: 2 }, short: { rate: 2, roll: 600, march: 600 },
+    full: { rate: 1 }, short: { rate: 2, enter: 550, fly: 550, roll: 600, march: 600 },
   },
 };
 
@@ -163,8 +168,8 @@ const powerKinds = (power) => (power.legion != null ? ['atk', 'hp', 'legion'] : 
  */
 const plainToken = (power, kind) => (kind === 'legion' && power.legion < 1 ? { plain: true } : {});
 /**
- * The wheel and the power-up of a beat with `power` (annotate's: the first Feature Spin soldier's summon, full, or a
- * later fighter's takeover, short), in beat ms from the beat's start; null for any other beat. A later fighter has the
+ * The wheel and the power-up of a beat with `power` (the `empower` beat once the opening legion stands, full, or a later
+ * fighter's takeover, short), in beat ms from the beat's start; null for any other beat. A later fighter has the
  * power-up the first one's wheel won (`shared`; the owner, 2026-12-19): no wheel (its moments are all 0), only the short
  * one's tokens, 2300 ms. { full, shared, rate (the
  * wheel's speed, × the design's: 2 for both), pace (the power-up's: 2, or 1 for the short one; a duration of TL.power or
@@ -175,30 +180,31 @@ const plainToken = (power, kind) => (kind === 'legion' && power.legion < 1 ? { p
  * beat's length, its tap marks, the overlay, the scene and the sounds all read it.
  */
 export function powerPlan(ev) {
-  if ((ev?.e !== 'summon' && ev?.e !== 'takeover') || !isPower(ev.power)) return null;
+  if ((ev?.e !== 'empower' && ev?.e !== 'takeover') || !isPower(ev.power)) return null;
   const P = TL.power;
   const full = ev.power.full === true;
   const rate = full ? P.full.rate : P.short.rate;
   const pace = full ? P.full.rate : 1;
   const shared = ev.power.shared === true;
   const wheel = Object.fromEntries(Object.entries(P.wheel).map(([k, v]) => [k, shared ? 0 : v / rate]));
-  const token = P.enter + P.fly; // from its drop to its arrival
+  const [enter, fly] = (full ? [P.enter, P.fly] : [P.short.enter, P.short.fly]).map((ms) => ms / pace); // a token's drop, and its flight
+  const token = enter + fly;
   if (!full) {
     const at = wheel.end;
     const roll = [at + token, at + token + P.short.roll];
     const march = [roll[1], roll[1] + P.short.march];
-    return { full, shared, rate, pace, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll], ...plainToken(ev.power, kind) })), ready: null, march, end: march[1] };
+    return { full, shared, rate, pace, enter, fly, wheel, tokens: powerKinds(ev.power).map((kind) => ({ kind, at, arrive: roll[0], roll: [...roll], ...plainToken(ev.power, kind) })), ready: null, march, end: march[1] };
   }
   let t = wheel.end + P.lead / pace;
   const tokens = powerKinds(ev.power).map((kind) => {
     const at = t;
-    const arrive = at + token / pace;
+    const arrive = at + token;
     const roll = [arrive, arrive + P.roll[kind] / pace];
-    t = roll[1] + P.wait / pace;
+    t = roll[1] + P.wait[kind] / pace;
     return { kind, at, arrive, roll, ...plainToken(ev.power, kind) };
   });
   const march = [t + P.ready.hold / pace, t + (P.ready.hold + P.march) / pace];
-  return { full, shared, rate, pace, wheel, tokens, ready: t, march, end: march[1] };
+  return { full, shared, rate, pace, enter, fly, wheel, tokens, ready: t, march, end: march[1] };
 }
 /**
  * Whether a tap on the battle window jumps beat `ev` (src/main.js) at beat ms `ms`: a power-up's, from its wheel's end
@@ -276,13 +282,13 @@ export function powerShown(plan, stats, ms) {
  * Health-bar trails: the old value held for `hold` ms after contact, then drained over `drain` ms. The Armored Giant's
  * is its bar's pale ghost (decision 18): it catches up 0.4 s after the red, over 0.5 s with ease-in (giantTrail).
  */
-export const TRAIL = { fighter: { hold: 120, drain: 240 }, boss: { hold: 400, drain: 500 }, gain: { hold: 120, drain: 240 } };
+export const TRAIL = { fighter: { hold: 60, drain: 80 }, boss: { hold: 400, drain: 500 }, gain: { hold: 120, drain: 240 } };
 /** The Giant's ghost `ms` after contact: `from` for TRAIL.boss.hold, then down to `to` with ease-in. */
 export const giantTrail = (from, to, ms) => trailValue(from, to, ms, TRAIL.boss, easeIn);
 
-export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, counter: 640, kill: 1380, heal: 700, gold: 800,
+export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 300, counter: 300, kill: 1380, heal: 700, gold: 800,
   featureChest: 900, enterFeature: 2000, fall: 1100, takeover: 500, exitFeature: 1400, end: 900,
-  legion: 1400, boss: 1800, horn: 1100, bossHit: 600, bossCounter: 640, revive: 1300, bossFall: 2400 };
+  legion: 1400, boss: 3100, horn: 1100, bossHit: 300, bossCounter: 300, revive: 1300, bossFall: 2600 };
 /**
  * A kill beat plays its reward out (rewardPlan): 1380 alone, 1810 when the streak multiplies it; 930 or 1280 when it
  * drops a chest (the reward waits over it for its chests' beats); at least 1900 when the stage banner rises in it; and
@@ -291,15 +297,14 @@ export const BEAT_MS = { reels: 1400, summon: 700, monster: 550, hit: 600, count
  */
 const CHESTS = { heal: 'heal', gold: 'gold', featureChest: 'feature' };
 /** The Feature Spin entry is longer at higher tiers: 2000 / 2600 / 3200 ms at 1× (an unknown tier counts as 1). */
-const ENTER_FEATURE_MS = [2000, 2600, 3200];
+const ENTER_FEATURE_MS = [2000, 2150, 2300];
 export const SPEEDS = [1, 2, 4];
 /**
- * The pace (the owner, 2026-12-17: "slow the game process down", 50 % slower): every beat of a round plays PACE times
- * its beat ms in real time, at every speed, and its animation and sounds stretch with it (the scene draws from the
- * beat's progress t). Beat ms (TL, BEAT_MS, beatMs, summonMoments, ...) stay the design's timeline units; where their
- * comments say "real ms" they mean the beat's own clock before a warp, not this. Only realMs turns them into real time.
+ * The pace: a beat plays PACE times its beat ms in real time, at every speed, its animation and sounds with it. 1 since
+ * 2026-12-19, when the owner's timing document (docs/superpowers/specs/2026-12-19-timing-document.md) set every time as
+ * it is really seen at 1× (it was 1.5 from 2026-12-17: "slow the game process down"). Only realMs uses it.
  */
-export const PACE = 1.5;
+export const PACE = 1;
 /** Beat ms as real ms at `speed`: beat ms × PACE / speed. The player (a beat's length), timeline and the sound cues. */
 export const realMs = (ms, speed = 1) => (ms * PACE) / speed;
 /**
@@ -337,7 +342,7 @@ export function beatMs(ev, speed = 1) {
   if (e === 'hit' && ev.monsterHp === 0) return TL.hit.contact + (ev.crit ? TL.hit.critStop : TL.hit.stop) + TL.hit.toKill;
   if (e === 'bossHit' && ev.crit) return BEAT_MS.bossHit + TL.hit.bossCritStop - TL.hit.stop;
   if (e === 'reels' && Array.isArray(ev.cells)) return reelsMs(ev);
-  if ((e === 'summon' || e === 'takeover') && isPower(ev.power)) return powerPlan(ev).end;
+  if ((e === 'empower' || e === 'takeover') && isPower(ev.power)) return powerPlan(ev).end;
   if (e === 'summon' && hasFrom(ev)) return summonMoments(ev).end;
   if (e === 'kill') {
     const { toTotal, chest } = rewardPlan(ev);
@@ -376,7 +381,7 @@ export function rewardPlan(ev) {
 }
 /** How much longer a beat with no other timeline of its own is for its fighter's walk in: a monster, a soldier at the front. */
 const walkMs = (ev) =>
-  ev?.e === 'monster' ? TL.walk.monster : ev?.e === 'takeover' || (ev?.e === 'summon' && ev.queued === false) ? TL.walk.soldier : 0;
+  ev?.e === 'monster' ? TL.walk.monster : ev?.e === 'takeover' || (ev?.e === 'summon' && ev.queued === false && ev.waits !== true) ? TL.walk.soldier : 0;
 const STEP_MS = 125; // a walk's step, about (beat ms)
 /**
  * The walk in of beat `ev`'s new fighter, from its side to the middle (Part 3 Task 9), beat ms into the beat: { from, to,
@@ -445,8 +450,8 @@ export function bigWinTier(x) {
  * In beat ms: the count's (minOn: at least, counting on from an earlier big win; max, base, perDecade) and the hold on
  * the final number after it.
  */
-export const BIG_WIN_MS = { hold: 1500, minOn: 1500, max: 9000, base: 2500, perDecade: 2000 };
-const countMs = (x) => Math.min(BIG_WIN_MS.max, BIG_WIN_MS.base + BIG_WIN_MS.perDecade * Math.log10(x));
+export const BIG_WIN_MS = { count: [3000, 5000, 7000, 9000], hold: [1500, 1800, 2000, 2500], minOn: 1500 };
+const tierMs = (list, x) => list[Math.max(0, bigWinTier(x))];
 /**
  * The big win's timeline in beat ms, from `from`× to `to`× (`from` 0, or what an earlier big win of the round showed):
  * { count, hold, len }. The count lasts min(9 s, 2.5 s + 2 s · log10 to); counting on from `from`, the difference of
@@ -454,8 +459,9 @@ const countMs = (x) => Math.min(BIG_WIN_MS.max, BIG_WIN_MS.base + BIG_WIN_MS.per
  * counts in full (Task 4b; there is no 4× short cut).
  */
 export function bigWinPlan(from, to) {
-  const count = from > 0 ? Math.max(BIG_WIN_MS.minOn, Math.round(countMs(to) - countMs(from))) : Math.round(countMs(to));
-  return { count, hold: BIG_WIN_MS.hold, len: count + BIG_WIN_MS.hold };
+  const count = from > 0 ? Math.max(BIG_WIN_MS.minOn, tierMs(BIG_WIN_MS.count, to) - tierMs(BIG_WIN_MS.count, from)) : tierMs(BIG_WIN_MS.count, to);
+  const hold = tierMs(BIG_WIN_MS.hold, to);
+  return { count, hold, len: count + hold };
 }
 const BIG_EASE = 2.2;
 /** The count's multiplier `ms` beat ms into the plan: from `from` to `to`, eased out (1 − (1 − k)^2.2). */
@@ -500,7 +506,7 @@ function endBig(ev, from) {
  * drawn per `step` from the veil's start: a step has bolts with chance `bolts` (maxWinBolts).
  */
 export const MAXWIN = {
-  len: 10_000, veil: [150, 550], slam: 500, slamLen: 550, hit: 830, ribbon: 1080, count: [1380, 2980],
+  len: 13_500, veil: [0, 400], slam: 750, slamLen: 550, hit: 1080, ribbon: 1300, plaque: 1600, count: [1900, 3500],
   step: 60, bolts: 0.18, flash: { slam: 500, hit: 300, done: 400 }, burst: { hit: 160, done: 220 }, rain: 120,
   pile: { every: 60, by: 2, max: 90 }, rays: 32, rayTurn: 18_000, rayAlpha: 0.28,
 };
@@ -537,9 +543,9 @@ function endMax(ev) {
  * treasure; the count eases out (1 − (1 − k)^ease).
  */
 export const RESULT = {
-  cleared: { title: 500, rows: [500, 850, 1200], flip: [1200, 3132], boss: 3532, total: [3882, 5682], collect: 5882, end: 8882 },
+  cleared: { title: 500, rows: [500, 850, 1200], flip: [1200, 2600], boss: 3000, total: [3350, 5150], collect: 5350, end: 8350 },
   failed: { title: 500, rows: [500, 850], total: [1200, 3000], collect: 3200, end: 6200 },
-  flip: { steps: 14, first: 60, grow: 12, cycle: [100, 150, 200, 300, 500] },
+  flip: { steps: 14, first: 48, grow: 8, cycle: [100, 150, 200, 300, 500] },
   ease: 2.5,
 };
 const isResult = (r) => r != null && typeof r === 'object' && typeof r.cleared === 'boolean';
@@ -616,7 +622,8 @@ export const BIG_BOOST = 1000;
  * soldier's reels, shown in the reel box while Feature Spin plays (null before the first and after leaving).
  * `legion` is { count, strength } while a Feature Spin with coffins plays and `coffins` the ones still closed; `boss`
  * is { hp, maxHp, counter } while the Undead Lord is on the lane. `boost` { hpMult, atkMult } is the power-up a V7.2
- * Feature Spin's first soldier won, which the others share.
+ * Feature Spin's first soldier won, which the others share; `waiting` while its opening legion is still rising: the
+ * first soldier stands at the queue's head until the `empower` beat sends it to the middle.
  *
  * What outlives a beat: `bossTrail` { from, age } is the Lord's health-bar trail (age: 1× ms since its contact, as of the
  * end of the last applied beat); `held` is a kill's reward waiting for its chests (from the kill to the last chest's
@@ -627,10 +634,11 @@ export const BIG_BOOST = 1000;
  * it entered, raised by a heal past it. The monster keeps its `config`, and between a killing hit and its kill
  * `struck` { dmg, crit, from } (from: its HP before that hit).
  */
+export const NO_MARKS = { foe: null, sol: null };
 export function initialState() {
   return { world: 'normal', reels: null, featureReels: null, soldier: null, queue: [], monster: null, kills: 0, stage: 1,
     streak: 0, streakMult: 100, total: 0, featureTier: 0, banner: null, paused: [], boss: null, legion: null, coffins: 0, bossTrail: null,
-    boost: null, held: null, payIn: null };
+    boost: null, waiting: false, held: null, payIn: null, marks: NO_MARKS };
 }
 
 const TRAIL_END = TRAIL.boss.hold + TRAIL.boss.drain;
@@ -639,9 +647,29 @@ const PAY_END = TL.reward.bump;
 const sinceLanding = (ev) => beatMs(ev) - rewardPlan(ev).toTotal[1];
 const aged = (v, ms, end) => (v && v.age + ms < end ? { ...v, age: v.age + ms } : null);
 
+/**
+ * The damage numbers still in the air after `ev` (state.marks): the last one on the foe (a monster's or the Giant's) and
+ * on the soldier, each { dmg, crit, age (since its contact) }, so a number floats its whole time (TL.marks) though its
+ * beat is shorter. A new one replaces it; it goes with the fighter it is over.
+ */
+function marksAfter(state, ev) {
+  const ms = beatMs(ev);
+  const on = (m) => aged(m, ms, m?.crit ? TL.marks.crit : TL.marks.dmg);
+  const { foe, sol } = state.marks ?? NO_MARKS;
+  const struck = (from) => ({ dmg: ev.dmg, crit: ev.crit === true, age: ms - from });
+  switch (ev?.e) {
+    case 'hit': case 'bossHit': return { foe: ev.monsterHp === 0 || ev.bossHp === 0 ? null : struck(TL.hit.contact), sol: on(sol) };
+    case 'counter': case 'bossCounter': return { foe: on(foe), sol: struck(TL.counter.contact) };
+    case 'kill': case 'monster': case 'boss': case 'bossFall': return { foe: null, sol: on(sol) };
+    case 'fall': return { foe: on(foe), sol: null };
+    case 'enterFeature': case 'exitFeature': case 'end': return NO_MARKS;
+    default: return foe || sol ? { foe: on(foe), sol: on(sol) } : NO_MARKS;
+  }
+}
+
 /** The next state; the input is never mutated. The event's own change, then what outlives a beat ages by its length. */
 export function apply(state, ev) {
-  const next = fold(state, ev);
+  const next = { ...fold(state, ev), marks: marksAfter(state, ev) };
   const { bossTrail, payIn } = next;
   if (bossTrail == null && payIn == null) return next;
   const ms = beatMs(ev);
@@ -681,8 +709,10 @@ function fold(state, ev) {
       // The Feature Spin's power-up: its first soldier's.
       const boost = state.boost ?? (state.world === 'feature' && state.legion && Number.isFinite(soldier.hpMult) && Number.isFinite(soldier.atkMult)
         ? { hpMult: soldier.hpMult, atkMult: soldier.atkMult } : null);
-      return ev.queued ? { ...state, coffins, boost, queue: [...state.queue, soldier] } : { ...state, coffins, boost, soldier, streak: 0, streakMult: 100 };
+      return ev.queued ? { ...state, coffins, boost, queue: [...state.queue, soldier] } : { ...state, coffins, boost, soldier, streak: 0, streakMult: 100, waiting: ev.waits === true };
     }
+    case 'empower':
+      return { ...state, waiting: false };
     case 'boss':
       return { ...state, monster: null, boss: { hp: ev.hp, maxHp: ev.hp, counter: ev.counter }, bossTrail: null };
     case 'bossHit':
@@ -695,7 +725,7 @@ function fold(state, ev) {
       // The fallen soldier (its streak is still in state.streak) goes to the back of the queue with its new view and keeps the streak.
       return { ...state, queue: [...state.queue, { ...withMax(ev.soldier), keptStreak: state.streak, keptMult: state.streakMult }] };
     case 'monster':
-      return { ...state, stage: ev.stage,
+      return { ...state, stage: ev.stage, waiting: false,
         monster: { tier: ev.tier, config: ev.config, hp: ev.hp, maxHp: ev.hp, pay: ev.pay, protected: ev.protected } };
     case 'hit': {
       if (!state.monster) return state;
@@ -801,12 +831,12 @@ export function annotate(events, rules = RULES) {
       // all open, as the scene tells them apart. It is the battle's: it plays at the button's speed (beatSpeed).
       // The first opening soldier of a V7.2 Feature Spin (its first coffin) gets the full wheel and power-up (`power`).
       stageUp = null;
-      const { reinforcement: _, power: __, ...rest } = ev;
+      const { reinforcement: _, power: __, waits: ___, ...rest } = ev;
       const late = ev.world === 'feature' && ev.queued === true && was.world === 'feature' && was.legion != null && was.coffins === 0;
       const first = ev.world === 'feature' && ev.queued === false && was.world === 'feature' && was.legion != null && was.coffins > 0
         && was.coffins === was.legion.count;
       const power = first ? powerOf(true, was, ev.soldier, rules) : null;
-      out.push(late ? { ...rest, reinforcement: true } : power ? { ...rest, power } : 'reinforcement' in ev || 'power' in ev ? rest : ev);
+      out.push(late ? { ...rest, reinforcement: true } : power ? { ...rest, power, waits: true } : 'reinforcement' in ev || 'power' in ev ? rest : ev);
     } else if (ev?.e === 'takeover') {
       // A V7.2 Feature Spin's later fighter taking over (not a revived one) gets the short wheel and power-up.
       stageUp = null;
@@ -928,11 +958,14 @@ function wheelTable(rules, tier, drawn) {
  * The beats as the player plays them: annotate's, with the recruitment spins put in. In a V7.2 Feature Spin the reels
  * spin up each opening soldier, then come up empty; and a purple chest's or the War Horn's soldier (the owner,
  * 2026-12-19) is spun up too, right after the chest or the horn, at the battle's speed (`reinforcement`). These cosmetic draws never consume game RNG: the
- * soldier is the round's own. annotate stays one-to-one for tools that address the original event indexes.
+ * soldier is the round's own. Once the whole opening legion has risen, an `empower` beat { soldier, power } plays the
+ * first soldier's wheel and power-up (the owner, 2026-12-19: "wait for all to spawn"), which annotate left on its
+ * summon (`power`, `waits`). annotate stays one-to-one for tools that address the original event indexes.
  */
 export function playbackBeats(events, rules) {
   const beats = [];
   let remaining = 0;
+  let empower = null; // the opening legion's, until it has risen
   let called = false; // the beat before was a Feature chest or the War Horn: a soldier comes
   for (const ev of annotate(events, rules)) {
     const reinforced = called;
@@ -941,15 +974,17 @@ export function playbackBeats(events, rules) {
       const draw = seededDraw(seed);
       return result => ({ e: 'reels', world: 'feature', recruit: true, ...more, cells: layoutReels(result, draw) });
     };
-    if (ev?.e === 'legion') remaining = ev.count;
+    if (ev?.e === 'legion') [remaining, empower] = [ev.count, null];
     else if (reinforced && ev?.e === 'summon' && ev.reinforcement === true) {
       const { id, type, level } = ev.soldier;
       beats.push(spins(id * 7919 + level * 101 + type, { reinforcement: true })({ kind: 'soldier', type, level }));
     } else if (remaining > 0 && ev?.e === 'summon' && ev.world === 'feature') {
       const { id, type, level } = ev.soldier;
       const spin = spins(id * 7919 + level * 101 + type + remaining);
-      beats.push(spin({ kind: 'soldier', type, level }), ev);
-      if (--remaining === 0) beats.push(spin({ kind: 'blank' }));
+      const { power, ...summon } = ev;
+      if (power) empower = { e: 'empower', world: 'feature', soldier: ev.soldier, power };
+      beats.push(spin({ kind: 'soldier', type, level }), power ? summon : ev);
+      if (--remaining === 0) beats.push(spin({ kind: 'blank' }), ...(empower ? [empower] : []));
       continue;
     } else remaining = 0;
     beats.push(ev);

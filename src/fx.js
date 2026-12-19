@@ -17,7 +17,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 /** Screen-shake levels: peak px, peak degrees, length in ms. */
 export const SHAKE = {
   S1: { px: 2, deg: 0, ms: 80 },
-  S2: { px: 5, deg: 0.3, ms: 150 },
+  S2: { px: 5, deg: 0.3, ms: 250 },
   S3: { px: 10, deg: 1.5, ms: 250 },
   S4: { px: 16, deg: 2, ms: 400 },
   land: { px: 4, deg: 0, ms: 120 },

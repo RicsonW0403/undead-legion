@@ -40,7 +40,7 @@ export function beatCues(ev, before, { i, speed }) {
       note('wheelStop', W.outer, { ring: 0 });
       note('wheelStop', W.inner, { ring: 1 });
     }
-    plan.tokens.forEach((tk) => add('tokenIn', tk.at, { sec: s(TL.power.enter / plan.pace) }));
+    plan.tokens.forEach((tk) => add('tokenIn', tk.at, { sec: s(plan.enter) }));
     plan.tokens.forEach((tk, k) => { if (!tk.plain) note('powerUp', tk.arrive, { k }); });
     if (plan.ready != null) note('readyFanfare', plan.ready);
   };
@@ -78,20 +78,19 @@ export function beatCues(ev, before, { i, speed }) {
     }
     case 'summon': {
       const m = summonMoments(ev);
-      const plan = powerPlan(ev);
-      if (plan) {
-        // The first opening soldier: its chime as the wheel pops (its boosts are the tokens', not the big-boost
-        // bells').
-        old('summon');
-        power(plan);
-      } else if (m) {
+      if (m) {
         // The normal world's opening summon (R6): a tick per framed cell, the orbs leave, the flight, the landing.
         ev.from.forEach((_, k) => note('countTick', k * TL.summon.frame, { k }));
         add('orbWhoosh', m.head);
         add('orbFly', m.flight, { sec: s(m.drop - m.flight) }); // the flight, to the stand
         note('summonLand', m.land, { level: m.level });
         if (m.level === 3) note('levelThree', m.land);
-      } else old((!legion || !ev.queued) && big(ev.soldier) ? 'boostBig' : 'summon');
+      } else old((!legion || !ev.queued) && ev.waits !== true && big(ev.soldier) ? 'boostBig' : 'summon'); // (a waiting one's boosts are the wheel's to tell)
+      break;
+    }
+    case 'empower': {
+      const plan = powerPlan(ev);
+      if (plan) power(plan);
       break;
     }
     case 'takeover': {

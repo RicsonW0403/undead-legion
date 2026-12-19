@@ -188,7 +188,11 @@ Object.assign(S, {
   speed: 'Playback speed',
   autoMenu: 'Auto-spin: how many spins',
   autoCount: (n) => `${n}`,
-  autoStop: (n) => `Stop · ${n}`,
+  /** Under the Spin button's ■ STOP while Auto runs: the spins left. */
+  autoLeft: (n) => `Auto · ${n}`,
+  stopAuto: 'Stop Auto',
+  /** The Auto button through a Manual fight: ends the round at once. */
+  skip: 'SKIP',
   featureTests: 'Test: force a Feature Spin',
   featureTest: (k) => (k === 'chest' ? 'From a chest' : `Tier ${k}`),
   featureTestOff: 'The test rules give that Feature Spin a 0% chance',

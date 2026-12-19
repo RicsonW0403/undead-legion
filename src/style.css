@@ -83,7 +83,7 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 @keyframes buy-pop { from { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.06); opacity: 1; } to { transform: scale(1); opacity: 1; } }
 @keyframes buy-breathe { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.3); } }
 @media (prefers-reduced-motion: no-preference) {
-  .buy-card { animation: buy-pop .4s calc(var(--i) * 120ms) backwards; transition: scale .12s; }
+  .buy-card { animation: buy-pop .4s calc(var(--i) * 120ms) backwards; transition: scale .25s; }
   .buy-card:hover .buy-go:not(:disabled), .buy-card:focus-within .buy-go:not(:disabled) { animation: buy-breathe 1.2s infinite; }
 }
 
@@ -129,7 +129,6 @@ button { font-family: inherit; cursor: pointer; color: inherit; }
 .auto-wrap { position: relative; flex: 0 0 84px; display: flex; }
 .auto-btn { flex: 1; border: 2px solid var(--line); background: var(--chip); color: var(--bone); padding: 0 8px; font-size: 15px;
   letter-spacing: .06em; text-transform: uppercase; }
-.auto-btn.on { border-color: var(--ember); color: var(--ember); font-size: 12px; letter-spacing: .02em; white-space: normal; line-height: 1.1; }
 .auto-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; display: grid; grid-template-columns: repeat(2, 1fr);
   gap: 6px; padding: 6px; border-radius: 12px; background: #15111f; border: 1px solid var(--line); box-shadow: 0 8px 24px var(--shade); width: 132px; height: auto; }
 #controls .auto-menu button { height: 38px; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); font-size: 15px; }
@@ -337,7 +336,7 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
   box-shadow: inset 0 3px #ba80c4,inset 3px 0 #9961a8,inset -3px -4px #442451,0 2px #170d17;
   color:#ffe7ab;
 }
-#controls .auto-btn.on {color:#ffce6a;font-size:16px}
+#controls .auto-btn.skip {color:#ffce6a}
 #controls .act-name,.auto-btn {font-size:21px;letter-spacing:.035em;line-height:.92}
 #controls .spin-btn .act-name {font-size:30px}
 .act-price {font-size:11px;line-height:1.15}
@@ -436,6 +435,10 @@ button:focus-visible,.icon-btn:focus-visible { outline: 2px solid #ffdb78; outli
 }
 .battle-dialog[data-tier="2"] { --art: url('./art/warning-2.webp'); }
 .battle-dialog[data-tier="3"] { --art: url('./art/warning-3.webp'); }
+@media (prefers-reduced-motion: no-preference) {
+  .battle-dialog:not([hidden]) { animation: warn-in .4s cubic-bezier(.34, 1.56, .64, 1); }
+}
+@keyframes warn-in { from { scale: .3; opacity: 0; } 60% { opacity: 1; } to { scale: 1; opacity: 1; } }
 .battle-dialog::after {
   content: ''; position: absolute; inset: 1%; pointer-events: none;
   border: max(2px, .8cqw) solid #f00; border-top: 0; top: 6%;

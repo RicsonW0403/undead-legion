@@ -134,7 +134,7 @@ function wheelWedges(table, tier, ring) {
  * a replay lands where the round did.
  */
 function wheelSeed(b) {
-  const id = Number(b.e === 'summon' ? b.soldier?.id : b.soldier) || 0;
+  const id = Number(b.e === 'takeover' ? b.soldier : b.soldier?.id) || 0;
   const p = b.power;
   return Math.floor(hash(Math.imul(id, 7919) ^ Math.imul(Math.round(p.atk * 100), 31) ^ Math.imul(Math.round(p.hp * 100), 131) ^ (p.tier * 17) ^ (p.full ? 1 : 0)) * 1e6);
 }
@@ -675,7 +675,7 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     // crown and the ribbon), each coming in with its own.
     const pw = Math.min(1104, (L.DW - 2 * M) / 1.18 - 2 * 58);
     if (ms >= T.slam) goldGlow(cx, titleY, 600, 0.5, slam(ms - T.slam, T.slamLen).a);
-    if (ms >= T.count[0]) goldGlow(cx, plqTop + plqH / 2, pw / 2 + 90, 0.5, pop(ms - T.count[0], 400).a);
+    if (ms >= T.plaque) goldGlow(cx, plqTop + plqH / 2, pw / 2 + 90, 0.5, pop(ms - T.plaque, 400).a);
 
     // The crown (pops at the ribbon, 500 ms), on a glow.
     if (ms >= T.ribbon) {
@@ -725,8 +725,8 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
     }
     // The plaque (pops at 1380): rings #07040a, red, #07040a, gold round a #07040a border, a dark red panel (four
     // bands), a red gem each side; the count in it, bumped at its end.
-    if (ms >= T.count[0]) {
-      const p = pop(ms - T.count[0], 400);
+    if (ms >= T.plaque) {
+      const p = pop(ms - T.plaque, 400);
       const pad = L.portrait ? 50 : 90;
       const x = cx - pw / 2, oy = plqTop + plqH / 2;
       ctx.save();
@@ -749,7 +749,7 @@ export function createOverlay(canvas, { reducedMotion } = {}) {
       ctx.restore();
     }
     // "MAXIMUM WIN REACHED" (48 px gold on #07040a in a gold border) from 1380.
-    if (ms >= T.count[0]) {
+    if (ms >= T.plaque) {
       const tsize = fitSize(S.maxWinReached, 48 * L.s, (L.DW - 2 * M - 80) * L.s);
       ctx.font = `${tsize}px ${FONT}`;
       const tw = ctx.measureText(S.maxWinReached).width / L.s;

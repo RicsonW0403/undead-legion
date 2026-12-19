@@ -495,6 +495,7 @@ function startGame(backend, { local = false, forceNext = null, test = null, hubU
     },
     auto() {
       if (st.auto) return game.stopAuto('user');
+      if (player.playing && battle.view.mode === 'manual') return game.skip(); // SKIP: Spin is Strike in a Manual fight
       if (!st.loadFailed && spinAllowed()) toggleAutoMenu();
     },
     autoPick(n) {
