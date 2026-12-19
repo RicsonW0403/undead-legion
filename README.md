@@ -278,7 +278,7 @@ ambient embers and the fighters' idle frames follow the clock instead. The desig
 - **Pace.** Waits are short and effects overlap where they don't compete. Since 2026-12-17 every round plays 50 %
   slower (the owner's choice): a beat of `beatMs` beat ms lasts `realMs` = beat ms × `PACE` (1.5) / speed real ms, its
   animation and sounds with it. Over seeds 1–2000 the 90th percentile of a round at 1× (`timeline` over the beats the
-  player plays, `playbackBeats(events)`) is just under 33 s; a test pins it at 33 s or less (the limit was 30 s until
+  player plays, `playbackBeats(events)`) is 32.97 s; a test pins it at 33 s or less (the limit was 30 s until
   2026-12-18, when the owner raised it for the half-second walk-ins). The Boss fight's 10 s choice and 8 s Strike,
   Auto's waits and the idle SPIN button keep their real time.
 - **`annotate(events, rules)`** gives the beats their look-ahead without changing the script: a kill learns the chests
