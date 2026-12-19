@@ -104,8 +104,8 @@ Object.assign(S, {
 });
 Object.assign(S, {
   // Part 3 Task 5: the Armored Giant's bar across the battle window's top, and a crit's word over its number.
-  /** The bar's title: "ARMORED GIANT · TIER 3". */
-  giantBar: (tier) => `ARMORED GIANT · TIER ${tier}`,
+  /** The bar's title: "UNDEAD LORD · TIER III". */
+  giantBar: (tier) => `UNDEAD LORD · TIER ${['I', 'II', 'III'][tier - 1]}`,
   critShout: 'CRIT!',
 });
 Object.assign(S, {

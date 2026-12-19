@@ -583,7 +583,7 @@ describe('V7.2 copy', () => {
     expect(S.warHorn).toBe('📯 War Horn')
     expect(S.reinforcement).toBe('Reinforcement!')
     expect(S.lordHp(24_829, 26_090)).toBe('24,829 / 26,090')
-    expect(S.giantBar(1)).toBe('ARMORED GIANT · TIER 1')
+    expect(S.giantBar(1)).toBe('UNDEAD LORD · TIER I')
     expect(S).not.toHaveProperty('critTimes') // Task 5: the Giant's crit says "CRIT!"
   })
 
@@ -726,7 +726,7 @@ describe('V7.2 beats', () => {
   })
 
   it('the Undead Lord: its name and HP as numbers, never a percentage; lunges, CRIT!', () => {
-    expect(everywhere(lord, null, 0, 'ARMORED GIANT · TIER 3')).toBe(true)
+    expect(everywhere(lord, null, 0, 'UNDEAD LORD · TIER III')).toBe(true)
     expect(everywhere(lord, null, 0, '24,829 / 26,090')).toBe(true)
     expect(drawn(lord, null, 0).every((x) => !x.some((s) => s.includes('%')))).toBe(true)
     expect(everywhere(cases[7][1], cases[7][2], 1, '26,090 / 26,090')).toBe(true)
@@ -973,7 +973,7 @@ describe('the cabinet and the battle window', () => {
     expect(lit([4, 5, 4, 0, 5, 1, 0, 3, 0])).toHaveLength(3)
   })
 
-  it('the reels show the owner\'s Infantry, Heavy Armour and Knight fitted to a cell; the feature orb; both blanks as one X', () => {
+  it('the reels show the owner\'s Infantry, Heavy Armour and Knight fitted to a cell; the feature orb; both blanks as crossed bones', () => {
     const L = L390
     const r = L.rs
     const manifest = readManifest()
@@ -1532,12 +1532,12 @@ describe('hit feel', () => {
       [st, crit, 320, ['CRIT!', '−50'], ['Infantry Ⅰ · ATK 50', '180 / 180', 'Slime Lv4 · 1.00×', '0 / 130']],
       [st, { e: 'hit', dmg: 40, crit: false, monsterHp: 25 }, 300, ['−40'], ['Infantry Ⅰ · ATK 50', '180 / 180', 'Slime Lv4 · 1.00×', '25 / 130']],
       [st, { e: 'counter', dmg: 65, soldierHp: 115 }, 380, ['−65'], ['Infantry Ⅰ · ATK 50', '115 / 180', 'Slime Lv4 · 1.00×', '65 / 130']],
-      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour Ⅰ', '100 / 700', 'ARMORED GIANT · TIER 3', '24,829 / 26,090']],
-      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT!', '−360'], ['Heavy Armour Ⅰ', '700 / 700', 'ARMORED GIANT · TIER 3', '24,469 / 26,090']],
+      [lord, { e: 'bossCounter', dmg: 600, soldierHp: 100 }, 380, ['−600'], ['Heavy Armour Ⅰ', '100 / 700', 'UNDEAD LORD · TIER III', '24,829 / 26,090']],
+      [lord, { e: 'bossHit', dmg: 360, crit: true, bossHp: 24_469 }, 350, ['CRIT!', '−360'], ['Heavy Armour Ⅰ', '700 / 700', 'UNDEAD LORD · TIER III', '24,469 / 26,090']],
       // long numbers on the Lord (too wide beside its labels: on its robe under them), mid-pop and after
-      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 290, ['CRIT!', '−38,880'], ['Heavy Armour Ⅰ', '700 / 700', 'ARMORED GIANT · TIER 3', '0 / 26,090']],
-      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT!', '−38,880'], ['Heavy Armour Ⅰ', '700 / 700', 'ARMORED GIANT · TIER 3', '0 / 26,090']],
-      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour Ⅰ', '700 / 700', 'ARMORED GIANT · TIER 3', '1,261 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 290, ['CRIT!', '−38,880'], ['Heavy Armour Ⅰ', '700 / 700', 'UNDEAD LORD · TIER III', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 38_880, crit: true, bossHp: 0 }, 350, ['CRIT!', '−38,880'], ['Heavy Armour Ⅰ', '700 / 700', 'UNDEAD LORD · TIER III', '0 / 26,090']],
+      [strong, { e: 'bossHit', dmg: 24_829, crit: false, bossHp: 1_261 }, 280, ['−24,829'], ['Heavy Armour Ⅰ', '700 / 700', 'UNDEAD LORD · TIER III', '1,261 / 26,090']],
     ]
     for (const [w, h] of [[390, 673], [320, 397], [844, 293]] as const) {
       for (const [state, beat, ms, words, labels] of shots) {
@@ -2829,10 +2829,9 @@ describe('the Armored Giant\'s bar and its hits (Part 3 Task 5)', () => {
       try { createScene(fakeCanvas(w, h, calls, { em: 0.6 }), { reducedMotion: false, lineRoom: 40 }).render(giantState(tier)) } finally { delete (globalThis as any).devicePixelRatio }
       const [rx, ry, rw, rh] = rectsIn(calls, RING)[0]
       expect(rx, at).toBeGreaterThan(L.laneX)
-      expect(rx - L.laneX, at).toBeLessThanOrEqual(L.font)
+      expect(rw, at).toBeCloseTo(Math.min(L.laneW * 0.8, L.laneW - 64 * dpr - L.pad) - 2 * dpr, -1)
       // no button in a unit test: its room is the 64 px fallback
       expect(rx + rw, at).toBeLessThanOrEqual(L.laneX + L.laneW - 64 * dpr)
-      expect(rx + rw, at).toBeGreaterThanOrEqual(L.laneX + L.laneW - 64 * dpr - L.font)
       expect(ry, at).toBeGreaterThan(L.laneTop + L.hudH)
       const [art] = artDraws(calls, `boss-${tier}`)
       expect(ry + rh, at).toBeLessThanOrEqual(art.y)
@@ -2854,18 +2853,19 @@ describe('the Armored Giant\'s bar and its hits (Part 3 Task 5)', () => {
       expect(styleOf(calls, title)!.font, at).toContain('Jersey')
       expect(styleOf(calls, S.lordHp(max, max))!.font, at).toContain('Jersey')
     }
-    expect(S.giantBar(3)).toBe('ARMORED GIANT · TIER 3')
+    expect(S.giantBar(3)).toBe('UNDEAD LORD · TIER III')
   })
 
-  it('the fill is #ff3a2a with #c8201a stripes (28/4) and its light and dark rows; the old gold frame, ticks and finials are gone', () => {
+  it('the fill is #ff3a2a with #c8201a segment dividers and its light and dark rows; the old gold frame, ticks and finials are gone', () => {
     const calls = callsAt(st, null, 0)
     const [tx, ty, , th] = rectsIn(calls, TRACK)[0]
     expect(onTrack(calls, FILL)).toEqual([[tx, ty, widthAt(calls, 24_829), th]])
     const stripes = onTrack(calls, '#c8201a')
     expect(stripes.length).toBeGreaterThan(3)
-    const period = stripes[1][0] - stripes[0][0]
-    expect(stripes[0][2] * 8).toBe(period) // 4 of 32
-    expect(stripes[0][0] - tx).toBe(period - stripes[0][2]) // 28 red first
+    expect(stripes).toHaveLength(Math.floor(46 * 24_829 / 26_090))
+    stripes.forEach(([x, , width], i) => {
+      expect(x + width - tx).toBe(Math.round((i + 1) * trackW(calls) / 46))
+    })
     expect(stripes.every(([x, , w]) => x + w <= tx + widthAt(calls, 24_829))).toBe(true)
     expect(rectsIn(calls, '#ff8a6a').some(([x, y]) => x === tx && y === ty)).toBe(true) // light along its top
     expect(rectsIn(calls, '#8a1010').some(([x, y, , h]) => x === tx && y + h === ty + th)).toBe(true) // dark along its bottom
